@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Josefin+Sans:ital,wght@0,600;0,700;1,600;1,700&family=Jost:ital,wght@0,400;0,500;0,600;0,700;1,600;1,700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Josefin+Sans:ital,wght@0,600;0,700;1,600;1,700&family=Jost:ital,wght@0,400;0,500;0,600;0,700;1,600;1,700&family=Pacifico&display=swap");
 /* SCRUFFY BUTT DIGITAL DESIGNS */
 /* Individual book sales page styling */
 
@@ -109,3 +109,14 @@ body { font-size: clamp(16px, 1.2vw, 18px); font-weight: 500; }
 body h1, body h2, body h3, body h4, body h5, body h6 { font-family: "Josefin Sans", "Jost", Arial, sans-serif !important; font-style: italic; font-weight: 700; }
 body nav a, body button, body input[type="submit"] { font-style: italic; font-weight: 600; }
 body button, body input, body select, body textarea { font-size: max(16px, 1em); }
+
+/* Pacifico signature headings; preserve readable supporting typography. */
+body h1, body h2 {
+  font-family: "Pacifico", "Josefin Sans", cursive !important;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+body h1 { font-size: clamp(2rem, 4vw, 3rem); }
+body h2 { font-size: clamp(1.625rem, 3vw, 2.125rem); }
