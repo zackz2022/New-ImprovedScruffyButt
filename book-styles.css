@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Josefin+Sans:ital,wght@0,600;0,700;1,600;1,700&family=Jost:ital,wght@0,400;0,500;0,600;0,700;1,600;1,700&display=swap");
 /* SCRUFFY BUTT DIGITAL DESIGNS */
 /* Individual book sales page styling */
 
@@ -15,7 +16,7 @@
 body {
     background-color: var(--scruffy-black);
     color: var(--scruffy-white);
-    font-family: "Comic Sans MS", "Comic Sans", sans-serif;
+    font-family: "Jost", Arial, sans-serif;
     margin: 0;
     line-height: 1.7;
 }
@@ -102,3 +103,9 @@ img {
         overflow-wrap: break-word;
     }
 }
+/* Approved responsive brand typography */
+body, body * { font-family: "Jost", Arial, sans-serif !important; }
+body { font-size: clamp(16px, 1.2vw, 18px); font-weight: 500; }
+body h1, body h2, body h3, body h4, body h5, body h6 { font-family: "Josefin Sans", "Jost", Arial, sans-serif !important; font-style: italic; font-weight: 700; }
+body nav a, body button, body input[type="submit"] { font-style: italic; font-weight: 600; }
+body button, body input, body select, body textarea { font-size: max(16px, 1em); }
