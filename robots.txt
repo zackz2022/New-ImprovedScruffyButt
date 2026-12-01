@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://zackz2022.github.io/New-ImprovedScruffyButt/sitemap.xml
