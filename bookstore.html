@@ -1616,6 +1616,11 @@ function renderShop() {
     `${filteredProducts.length} digital product${filteredProducts.length === 1 ? "" : "s"} found`;
 
 
+  if (!filteredProducts.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No books match your search in this category.";
+    shopGrid.appendChild(empty);
+  }
   filteredProducts.forEach(product => {
 
     const card =
@@ -1624,6 +1629,7 @@ function renderShop() {
 
     card.className =
       "shop-card";
+    card.dataset.category = product.category;
 
 
     const bookId = product.id;
@@ -1695,38 +1701,20 @@ function renderShop() {
    CATEGORY FILTERS
 ================================================ */
 
-document
-  .querySelectorAll(
-    ".shop-filter"
-  )
-  .forEach(button => {
-
-    button.addEventListener(
-      "click",
-      () => {
-
-        document
-          .querySelectorAll(
-            ".shop-filter"
-          )
-          .forEach(btn => {
-
-            btn.classList.toggle("active", btn === button);
-            btn.setAttribute("aria-pressed", String(btn === button));
-
-          });
-
-
-        activeCategory =
-          button.dataset.shopFilter;
-
-
-        renderShop();
-
-      }
-    );
-
+const categoryBar = document.querySelector(".shop-filters");
+categoryBar.addEventListener("click", event => {
+  const button = event.target.closest("button[data-shop-filter]");
+  if (!button || !categoryBar.contains(button)) return;
+  const category = button.dataset.shopFilter;
+  if (category !== "all" && !scruffyProducts.some(p => p.category === category)) return;
+  activeCategory = category;
+  shopSearch.value = "";
+  categoryBar.querySelectorAll("button[data-shop-filter]").forEach(btn => {
+    btn.classList.toggle("active", btn === button);
+    btn.setAttribute("aria-pressed", String(btn === button));
   });
+  renderShop();
+});
 
 
 /* ================================================
