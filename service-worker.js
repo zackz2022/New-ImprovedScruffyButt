@@ -7,7 +7,7 @@ export default {async fetch(request,env){
  if(!allowed)return json({error:"Origin not allowed"},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(request.method==="POST"&&url.pathname==="/api/services/estimate"){
- try{const body=await request.json();return json({estimate:estimateServiceCart(body.items),paymentEnabled:false});}catch{return json({error:"Invalid service cart"},400);}
+ try{const {items,projectType,pageCount}=await request.json();return json({estimate:estimateServiceCart(items,{projectType,pageCount}),paymentEnabled:false});}catch{return json({error:"Invalid service cart"},400);}
  }
  return json({error:"Payment endpoints disabled pending approval and sandbox verification"},503);
 }};

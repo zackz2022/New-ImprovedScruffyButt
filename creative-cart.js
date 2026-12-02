@@ -1,7 +1,10 @@
 import { estimateServiceCart, serviceCatalog } from "./service-pricing.mjs";
 
 const key = "scruffy-creative-cart-v1";
+const scopeKey = "scruffy-creative-cart-scope-v1";
 const cart = {};
+let projectType = "individual";
+let pageCount;
 try {
   const saved = JSON.parse(localStorage.getItem(key) || "{}");
   for (const [id, quantity] of Object.entries(saved)) {
@@ -9,6 +12,9 @@ try {
       cart[id] = quantity;
     }
   }
+  const scope = JSON.parse(localStorage.getItem(scopeKey) || "{}");
+  if (scope?.projectType === "corporate") projectType = "corporate";
+  if (Number.isSafeInteger(scope?.pageCount) && scope.pageCount >= 1) pageCount = scope.pageCount;
 } catch {
   // Invalid or unavailable storage starts with an empty cart.
 }
@@ -20,6 +26,7 @@ let step = 0;
 function save() {
   try {
     localStorage.setItem(key, JSON.stringify(cart));
+    localStorage.setItem(scopeKey, JSON.stringify({ projectType, pageCount }));
     document.dispatchEvent(new Event("scruffy-cart-change"));
     $("cart-storage").textContent = "Selections saved on this device.";
   } catch {
@@ -30,23 +37,32 @@ function save() {
 function render() {
   const entries = Object.entries(cart);
   const estimate = entries.length
-    ? estimateServiceCart(entries.map(([id, quantity]) => ({ id, quantity })))
+    ? estimateServiceCart(entries.map(([id, quantity]) => ({ id, quantity })), { projectType, pageCount })
     : { subtotal: 0, hours: 0, labor: 0, deposit: 0, initial: 0, remaining: 0, minimumTotal: 0 };
 
   const { subtotal, hours, labor, deposit, initial, remaining, minimumTotal } = estimate;
+  $("cart-website-scope").hidden = !estimate.websitePages;
+  if (estimate.websitePages) {
+    $("cart-page-count").min = estimate.minimumWebsitePages;
+    $("cart-page-count").value = estimate.websitePages;
+  } else {
+    pageCount = undefined;
+  }
   const lines = entries.map(([id, quantity]) => {
     const service = serviceCatalog.get(id);
     return service.name + " × " + quantity + " — " + money(service.price * 100 * quantity);
   });
   $("cart-summary").value = [
+    "Project type: " + (estimate.corporate || projectType === "corporate" ? "Corporate" : "Individual / non-corporate"),
+    ...(estimate.websitePages ? ["Website pages: " + estimate.websitePages] : []),
     ...lines,
     "Subtotal: " + money(subtotal),
-    (estimate.structured ? "35% service deposit: " : "Service payment: ") + money(deposit),
+    "35% service deposit: " + money(deposit),
     "Required labor: " + hours + " hours / " + money(labor),
     "Due upfront: " + money(initial),
     "Remaining base balance: " + money(remaining),
     "Minimum total: " + money(minimumTotal),
-    "Estimate only; additional authorized labor $35/hour; final approval required."
+    "Estimate only. Prepaid labor is $100/hour. Final approval required."
   ].join("\n");
   $("cart-totals").textContent = "Subtotal " + money(subtotal) + " | Due upfront " + money(initial) +
     " | Remaining base " + money(remaining) + " | Prepaid labor " + hours + " hrs (" + money(labor) +
@@ -100,6 +116,17 @@ for (const [id, service] of serviceCatalog) {
   $("cart-catalog").append(option);
 }
 
+$("cart-project-type").value = projectType;
+$("cart-project-type").addEventListener("change", () => {
+  projectType = $("cart-project-type").value;
+  render();
+});
+$("cart-page-count").addEventListener("change", () => {
+  const pages = $("cart-page-count").valueAsNumber;
+  if (Number.isSafeInteger(pages) && pages >= 1) pageCount = pages;
+  render();
+});
+
 $("cart-add").addEventListener("click", () => {
   const id = $("cart-catalog").value;
   if (!serviceCatalog.has(id)) return;
@@ -124,6 +151,8 @@ $("cart-next").onclick = () => {
 };
 $("cart-clear").onclick = () => {
   for (const id of Object.keys(cart)) delete cart[id];
+  projectType = "individual";
+  $("cart-project-type").value = projectType;
   step = 0;
   render();
 };
