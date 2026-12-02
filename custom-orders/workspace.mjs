@@ -3,6 +3,7 @@ import { decisionStatus, renderAnswers, reviewLead } from "./lead-decisions.mjs"
 import { receiveTally } from "./tally-intake.mjs";
 import { receiveResend } from "./resend-intake.mjs";
 import { sendAgreementEmail } from "./agreement-email.mjs";
+import { projectCloseout } from "./project-closeout.mjs";
 
 const ascii = new TextEncoder();
 const decode = new TextDecoder();
@@ -79,6 +80,15 @@ export default {
     }
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });
     if (!await isOwner(request, env)) return new Response("Access denied", { status: 403, headers });
+    const projectRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})\/project(?:\/(rights\.pdf|completion\.txt))?$/.exec(url.pathname);
+    if (projectRoute) {
+      const formHeaders = { ...headers, "Content-Security-Policy": headers["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'") };
+      try {
+        return await projectCloseout(request, env, projectRoute[1], projectRoute[2], formHeaders, escapeHtml);
+      } catch {
+        return new Response("Project closeout is temporarily unavailable.", { status: 503, headers });
+      }
+    }
     const emailRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})\/agreement\/email$/.exec(url.pathname);
     if (emailRoute && request.method === "POST") {
       try {

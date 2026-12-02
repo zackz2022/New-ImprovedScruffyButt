@@ -119,6 +119,7 @@ function page(path, lead, action, formId, escape, notice, files, email) {
     ${action ? renderForm(path, lead, action, escape) : ""}
     ${saved}
     ${files ? renderAgreement(path, lead, files, escape, email) : ""}
+    ${files ? `<p><a href="${path}/project">Open project closeout</a></p>` : ""}
     <h2>Customer inquiry</h2>${renderAnswers(lead, escape)}
     <p><a href="https://tally.so/forms/${escape(formId)}/submissions">Open Tally submissions for attachments</a></p>
     </main></body></html>`;

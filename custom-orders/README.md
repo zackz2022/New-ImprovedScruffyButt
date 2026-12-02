@@ -42,3 +42,15 @@ The dedicated test address only records the provider email ID and time. It does 
 4. Reply from the inquiry's email address with one signed PDF up to 1.5 MB. A matching reply files the PDF in the current agreement record. Download it from the inquiry and verify the signatures before advancing. A sender or PO mismatch, missing or ambiguous PDF, or stale revision requires manual review in Resend. Existing signed files are never replaced automatically.
 
 Use a fictional inquiry and sample PDF for the first end-to-end test. This integration covers agreements. Payment verification, copyright assignment, and project closeout use separate workflow steps.
+
+## Sandbox payment verification and closeout
+
+Apply the updated schema to the existing Orders database before deploying the Custom Orders Worker. Deploy `paypal-invoice-worker.mjs` and `paypal-invoice.mjs` to the separate `scruffybutt-services-paypal` Worker. Configure the Custom Orders Worker service binding `SERVICE_INVOICES` to its named `CustomOrderInvoices` entrypoint. The verifier uses the existing PayPal sandbox app credentials and performs read-only invoice lookups.
+
+1. Submit a fictional inquiry through the Design Project Inquiry form using the workspace owner email. Approve the inquiry and file the owner and customer sample agreement PDFs. Open **Project closeout** and confirm the signatures. Keep sample files and payments in sandbox.
+2. In PayPal sandbox, prepare an upfront invoice with the PO in its **Reference** field and the approved upfront amount in USD. Use the approved Creative Cart terms for that amount. After the sandbox buyer pays, enter its `INV2-…` ID and the exact amount and select **Verify upfront invoice**. **Start design** becomes available once the amount is verified.
+3. Select **Finish project**, record the work, and enter the approved final job total. Custom Orders subtracts the verified upfront payment. If there is a balance, use a separate sandbox invoice for that balance, with the same PO in its **Reference** field. A zero balance can proceed using the cleared upfront payment.
+4. File the required copyright assignment PDF and verify its signatures, or record that a transfer is unnecessary. Record final delivery and confirm that the recipient acknowledged it.
+5. Select **Complete**. The Worker checks the invoices again, saves the completion text and status in the same database update, and makes `{PO}-completion-record.txt` downloadable from the private **Completed** view. The recorded project remains a sandbox record.
+
+The sandbox verifier does not create invoices or charge customers. Owner-triggered invoice verification and manual copyright filing are available in this flow. Payment webhooks, copyright email routing, delivery emails, and live payments are separate integrations.
