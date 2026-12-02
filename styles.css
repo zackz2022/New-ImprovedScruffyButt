@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Josefin+Sans:ital,wght@0,600;0,700;1,600;1,700&family=Jost:ital,wght@0,400;0,500;0,600;0,700;1,600;1,700&family=Pacifico&display=swap");
 :root {
   --bg: #12070d;
   --bg-2: #1d1018;
@@ -17,20 +18,20 @@
 /* Storefront and book page typography */
 body,
 body * {
-  font-family: "Comic Sans MS", "Comic Sans", Arial, sans-serif !important;
+  font-family: "Jost", Arial, sans-serif;
 }
 *,
 *::before,
 *::after {
   box-sizing: border-box;
-  font-family: "Comic Sans MS", "Comic Sans", cursive;
+  font-family: "Jost", Arial, sans-serif;
 }
 
 html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
-  font-family: "Comic Sans MS", "Comic Sans", cursive;
+  font-family: "Jost", Arial, sans-serif;
   font-size: 12pt;
   color: var(--text);
   line-height: 1.6;
@@ -2535,7 +2536,7 @@ img { max-width: 100%; display: block; }
 .book-title-link { color: inherit; }
 
 .book-sales { max-width: 62rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
-.book-sales-page { background: #100c13; color: #f9edf5; font-family: "Comic Sans MS", "Comic Sans", system-ui, sans-serif; }
+.book-sales-page { background: #100c13; color: #f9edf5; font-family: "Jost", Arial, sans-serif; }
 .book-sales-nav { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin-bottom: 2rem; }
 .book-sales-nav a, .book-sales-category, .book-sales-price { color: #f5cd7b; }
 .book-sales-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 2rem; align-items: start; }
@@ -2798,3 +2799,21 @@ img { max-width: 100%; display: block; }
 .book-hook { font-size: 1.2rem; line-height: 1.5; }
 .book-note { font-size: .9rem; }
 .book-sales form input[type=number] { width: 5rem; margin: .5rem; }
+
+/* Approved responsive brand typography */
+body, body * { font-family: "Jost", Arial, sans-serif !important; }
+body { font-size: clamp(16px, 1.2vw, 18px); font-weight: 500; }
+body h1, body h2, body h3, body h4, body h5, body h6 { font-family: "Josefin Sans", "Jost", Arial, sans-serif !important; font-style: italic; font-weight: 700; }
+body nav a, body button, body input[type="submit"] { font-style: italic; font-weight: 600; }
+body button, body input, body select, body textarea { font-size: max(16px, 1em); }
+
+/* Pacifico signature headings; preserve readable supporting typography. */
+body h1, body h2 {
+  font-family: "Pacifico", "Josefin Sans", cursive !important;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+body h1 { font-size: clamp(2rem, 4vw, 3rem); }
+body h2 { font-size: clamp(1.625rem, 3vw, 2.125rem); }

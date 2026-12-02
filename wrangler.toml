@@ -1,4 +1,4 @@
-name = "scruffybuttpaypal"
+name = "scruffybuttpaypal-sandbox"
 main = "worker.js"
 compatibility_date = "2026-11-22"
 

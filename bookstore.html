@@ -664,6 +664,8 @@ html {
 
 </style>
 
+<link rel="icon" type="image/png" href="logo.png">
+  <link rel="canonical" href="https://zackz2022.github.io/New-ImprovedScruffyButt/bookstore.html">
 </head>
 
 
@@ -693,10 +695,9 @@ html {
 <a href="creative-services.html">Creative Services</a>
 
 <a href="forms.html">Wishes &amp; Requests Vault</a>
-<a href="customer-agreement-center.html">Customer Agreement Center</a>
 <a href="bundled-packages.html">The Sparkle &amp; Save Bundled Packages</a>
 <a href="partnerships.html">The Pink Collar Collective</a>
-<a href="policies.html">The Fine Print</a>
+<a href="policies.html">The Fine Print &amp; Customer Agreement Center</a>
 <a href="faq.html">FAQ</a>
 <a href="contact.html">The Luxe Lounge</a>
 </nav>
@@ -1633,7 +1634,7 @@ function renderShop() {
 
 
         <a class="shop-cover book-cover-link" href="books/book-${bookId}.html" aria-label="Details for ${product.title}">
-          <img src="covers/book-${bookId}.${bookId === 57 ? "png" : "webp"}" alt="" loading="lazy">
+          <img src="${bookId === 57 ? "covers/book-57.png" : `covers/book-${bookId}.webp`}" alt="" loading="lazy">
         </a>
 
         <!-- PRODUCT INFORMATION -->
@@ -1950,6 +1951,7 @@ loadPayPalCheckout();
 </script>
 
 
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"8d6de6c7e8f84395bb03f87fc8dcb738"}'></script>
 </body>
 
 </html>
