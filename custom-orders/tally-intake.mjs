@@ -24,7 +24,7 @@ function inquiryAnswers(fields) {
   });
 }
 
-async function readWebhookBody(request, maxPayloadBytes) {
+export async function readWebhookBody(request, maxPayloadBytes) {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks = [];

@@ -1,6 +1,7 @@
 import { agreementStatus, handleAgreement } from "./agreements.mjs";
 import { decisionStatus, renderAnswers, reviewLead } from "./lead-decisions.mjs";
 import { receiveTally } from "./tally-intake.mjs";
+import { receiveResend } from "./resend-intake.mjs";
 
 const ascii = new TextEncoder();
 const decode = new TextDecoder();
@@ -72,7 +73,9 @@ function renderLead(lead, formId) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.hostname === env.INTAKE_TEST_HOST) return receiveTally(request, env);
+    if (url.hostname === env.INTAKE_TEST_HOST) {
+      return url.pathname === "/webhooks/resend" ? receiveResend(request, env) : receiveTally(request, env);
+    }
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });
     if (!await isOwner(request, env)) return new Response("Access denied", { status: 403, headers });
     const leadRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})$/.exec(url.pathname);

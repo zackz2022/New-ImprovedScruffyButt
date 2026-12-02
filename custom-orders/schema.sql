@@ -6,6 +6,11 @@ CREATE TABLE IF NOT EXISTS custom_order_leads (
   PRIMARY KEY (source, source_id)
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS custom_order_resend_receipts (
+  email_id TEXT PRIMARY KEY NOT NULL,
+  recorded_at TEXT NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS custom_order_lead_details (
   source TEXT NOT NULL,
   source_id TEXT NOT NULL,
