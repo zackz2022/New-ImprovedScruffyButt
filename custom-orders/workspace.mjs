@@ -1,4 +1,4 @@
-import { receiveTallyTest } from "./tally-intake.mjs";
+import { receiveTally } from "./tally-intake.mjs";
 
 const ascii = new TextEncoder();
 const decode = new TextDecoder();
@@ -53,28 +53,46 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
+function renderLead(lead, formId) {
+  const title = escapeHtml(lead.title);
+  if (lead.source !== "tally-live") return `<li><strong>Sample lead</strong><br>${title}</li>`;
+
+  const answers = lead.answers ? JSON.parse(lead.answers) : [];
+  const entries = answers.map(([label, value]) => `<dt><strong>${escapeHtml(label)}</strong></dt><dd>${escapeHtml(value)}</dd>`).join("");
+  return `<li><strong>New lead</strong><br>${title}
+    <br><time datetime="${escapeHtml(lead.submitted_at)}">${escapeHtml(lead.submitted_at.slice(0, 10))}</time>
+    <details><summary>View inquiry</summary>${entries ? `<dl>${entries}</dl>` : ""}
+    <p><a href="https://tally.so/forms/${escapeHtml(formId)}/submissions">Open Tally submissions for attachments</a></p></details></li>`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.hostname === env.INTAKE_TEST_HOST) return receiveTallyTest(request, env);
+    if (url.hostname === env.INTAKE_TEST_HOST) return receiveTally(request, env);
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });
     if (!await isOwner(request, env)) return new Response("Access denied", { status: 403, headers });
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", {
       status: 405, headers: { ...headers, Allow: "GET, HEAD" }
     });
-    if (url.pathname === "/setup/tally") {
-      if (!env.TALLY_TEST_SECRET || !env.INTAKE_TEST_HOST || !env.TALLY_TEST_FORM_ID) {
-        return new Response("Tally test setup is unavailable.", { status: 503, headers });
+    if (url.pathname === "/setup/tally" || url.pathname === "/setup/tally-live") {
+      const isLive = url.pathname === "/setup/tally-live";
+      const secret = isLive ? env.TALLY_LIVE_SECRET : env.TALLY_TEST_SECRET;
+      const formId = isLive ? env.TALLY_LIVE_FORM_ID : env.TALLY_TEST_FORM_ID;
+      const formName = isLive ? "Design Project Inquiry" : "Custom Orders Intake Test";
+      const title = isLive ? "Live Tally setup" : "Tally test setup";
+      const endpoint = isLive ? "/tally/live" : "/tally";
+      if (!secret || !env.INTAKE_TEST_HOST || !formId) {
+        return new Response("Tally setup is unavailable.", { status: 503, headers });
       }
       const body = `<!doctype html><html lang="en"><meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1"><title>Tally test setup</title>
+      <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
       <style>body { background:#100c13; color:#fff6ef; margin:2rem auto; width:min(92%,42rem); font:1rem/1.6 system-ui,sans-serif; }
       h1 { color:#f5d57a; } input { width:100%; box-sizing:border-box; padding:.5rem; } a { color:#f5d57a; }</style>
-      <main><h1>Tally test setup</h1><p>Use these values on the Custom Orders Intake Test form only.</p>
-      <p><label>Endpoint URL<input readonly value="https://${escapeHtml(env.INTAKE_TEST_HOST)}/tally"></label></p>
-      <p><label>Signing secret<input readonly value="${escapeHtml(env.TALLY_TEST_SECRET)}" autocomplete="off" spellcheck="false"></label></p>
+      <main><h1>${title}</h1><p>Use these values on the ${formName} form.</p>
+      <p><label>Endpoint URL<input readonly value="https://${escapeHtml(env.INTAKE_TEST_HOST)}${endpoint}"></label></p>
+      <p><label>Signing secret<input readonly value="${escapeHtml(secret)}" autocomplete="off" spellcheck="false"></label></p>
       <p>Keep this value private. Paste it directly into the Tally webhook signing secret field.</p>
-      <p><a href="https://tally.so/forms/${escapeHtml(env.TALLY_TEST_FORM_ID)}/integrations">Open test form integrations</a></p>
+      <p><a href="https://tally.so/forms/${escapeHtml(formId)}/integrations">Open form integrations</a></p>
       <p><a href="/">Back to Custom Orders</a></p></main></html>`;
       return new Response(request.method === "HEAD" ? null : body, {
         headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" }
@@ -85,7 +103,12 @@ export default {
     let leads;
     try {
       ({ results: leads } = await env.ORDERS.prepare(
-        "SELECT title FROM custom_order_leads WHERE source IN ('sample', 'tally-test') ORDER BY submitted_at DESC LIMIT 30"
+        `SELECT leads.source, leads.title, leads.submitted_at, details.answers
+         FROM custom_order_leads AS leads
+         LEFT JOIN custom_order_lead_details AS details USING (source, source_id)
+         WHERE leads.source IN ('sample', 'tally-test', 'tally-live')
+         ORDER BY CASE WHEN leads.source = 'tally-live' THEN 0 ELSE 1 END, leads.submitted_at DESC
+         LIMIT 30`
       ).all());
     } catch {
       return new Response("Order workspace is temporarily unavailable.", { status: 503, headers });
@@ -100,11 +123,13 @@ export default {
       main { width: min(92%, 42rem); margin: 3rem auto; }
       h1, h2, strong { color: #f5d57a; }
       ul { padding: 0; list-style: none; }
+      a { color: #f5d57a; }
+      dd { margin: 0 0 .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
       li { background: #241520; border: 1px solid #9f7443; padding: 1rem; border-radius: .65rem; }
       </style></head><body><main><h1>Custom Orders</h1>
-      <p>Scruffy Butt Digital Designs</p><p><a style="color:#f5d57a" href="/setup/tally">Tally test setup</a></p>
-      <h2>New leads</h2><p>This workspace is set up for sample inquiries.</p>
-      ${leads.length ? `<ul>${leads.map(({ title }) => `<li><strong>New lead</strong><br>${escapeHtml(title)}</li>`).join("")}</ul>` : "<p>No sample inquiries yet.</p>"}
+      <p>Scruffy Butt Digital Designs</p><p><a href="/setup/tally-live">Live Tally setup</a> · <a href="/setup/tally">Tally test setup</a></p>
+      <h2>New leads</h2>
+      ${leads.length ? `<ul>${leads.map(lead => renderLead(lead, env.TALLY_LIVE_FORM_ID)).join("")}</ul>` : "<p>No inquiries yet.</p>"}
       </main></body></html>`;
     return new Response(request.method === "HEAD" ? null : body, {
       headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" }
