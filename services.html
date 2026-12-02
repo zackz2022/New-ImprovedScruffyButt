@@ -6,6 +6,7 @@
     <meta name="description" content="Explore the digital bookstore, custom graphic design, website, marketing, confidentiality, partnership, and creative services from Scruffy Butt Digital Designs." />
     <title>Our Services | Scruffy Butt Digital Designs</title>
     <link rel="stylesheet" href="styles.css" />
+    <script src="creative-cart.js" defer></script>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="canonical" href="https://zackz2022.github.io/New-ImprovedScruffyButt/services.html">
 </head>
@@ -66,10 +67,341 @@
               Digital Designs. Discover digital resources and personalized creative services tailored
               to individuals and businesses.
             </p>
+            <div class="creative-cart-buttons">
+              <a class="btn btn-primary" href="#service-price-list">View Service Price List</a>
+              <a class="btn btn-secondary" href="#creative-cart-heading">View Creative Cart</a>
+            </div>
           </div>
           <div class="service-hero-card">
             <strong>Education. Design. Growth.</strong>
             <span>Your Vision. Our Creativity. Your Ownership.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-spacing" aria-labelledby="price-list-heading">
+        <div class="container">
+          <div class="service-category creative-price-list" id="service-price-list">
+            <h2 id="price-list-heading">Service Price List</h2>
+            <p>Choose a job tier and any add-ons. Tap a base price to add the service by itself at the selected tier. Apparel and merchandise artwork is delivered digitally. We’ll confirm your project scope and payment schedule in your quote.</p>
+            <div class="creative-price-group">
+              <h3>Personalized design</h3>
+              <form class="creative-price-row" data-service="hats" data-default-tier="individual" data-base-price="45">
+                <div>
+                  <h4>Hats</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $45. Add Hats without add-ons">Base price $45</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Hats</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Hats add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Customized design" data-addon-price="50"> <span>Customized design (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized logo" data-addon-price="75"> <span>Customized logo (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized monogram" data-addon-price="35"> <span>Customized monogram (+$35)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-hats">Job tier</label>
+                  <select id="creative-tier-hats" name="jobTier" aria-label="Job tier for Hats"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Hats">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="hoodies" data-default-tier="individual" data-base-price="65">
+                <div>
+                  <h4>Hoodies</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $65. Add Hoodies without add-ons">Base price $65</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Hoodies</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Hoodies add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Customized design" data-addon-price="50"> <span>Customized design (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized logo" data-addon-price="75"> <span>Customized logo (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized monogram" data-addon-price="35"> <span>Customized monogram (+$35)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-hoodies">Job tier</label>
+                  <select id="creative-tier-hoodies" name="jobTier" aria-label="Job tier for Hoodies"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Hoodies">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="totes" data-default-tier="individual" data-base-price="45">
+                <div>
+                  <h4>Tote bags</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $45. Add Tote bags without add-ons">Base price $45</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Tote bags</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Tote bags add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Customized design" data-addon-price="50"> <span>Customized design (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized logo" data-addon-price="75"> <span>Customized logo (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized monogram" data-addon-price="35"> <span>Customized monogram (+$35)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-totes">Job tier</label>
+                  <select id="creative-tier-totes" name="jobTier" aria-label="Job tier for Tote bags"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Tote bags">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="canvas" data-default-tier="individual" data-base-price="125">
+                <div>
+                  <h4>Canvas art</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $125. Add Canvas art without add-ons">Base price $125</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Canvas art</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Canvas art add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Personalized artwork" data-addon-price="60"> <span>Personalized artwork (+$60)</span></label>
+                    <label><input type="checkbox" name="addon" value="Photo collage" data-addon-price="55"> <span>Photo collage (+$55)</span></label>
+                    <label><input type="checkbox" name="addon" value="Name or monogram" data-addon-price="35"> <span>Name or monogram (+$35)</span></label>
+                    <label><input type="checkbox" name="addon" value="Print-ready artwork layout" data-addon-price="85"> <span>Print-ready artwork layout (+$85)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-canvas">Job tier</label>
+                  <select id="creative-tier-canvas" name="jobTier" aria-label="Job tier for Canvas art"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Canvas art">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="tributes" data-default-tier="individual" data-base-price="125">
+                <div>
+                  <h4>Memorials and tributes</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $125. Add Memorials and tributes without add-ons">Base price $125</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Memorials and tributes</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Memorials and tributes add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Memorial portrait" data-addon-price="75"> <span>Memorial portrait (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Photo collage" data-addon-price="55"> <span>Photo collage (+$55)</span></label>
+                    <label><input type="checkbox" name="addon" value="Tribute announcement" data-addon-price="45"> <span>Tribute announcement (+$45)</span></label>
+                    <label><input type="checkbox" name="addon" value="Print-ready memorial layout" data-addon-price="105"> <span>Print-ready memorial layout (+$105)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-tributes">Job tier</label>
+                  <select id="creative-tier-tributes" name="jobTier" aria-label="Job tier for Memorials and tributes"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Memorials and tributes">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="stationery" data-default-tier="individual" data-base-price="100">
+                <div>
+                  <h4>Wedding and event stationery</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $100. Add Wedding and event stationery without add-ons">Base price $100</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Wedding and event stationery</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Wedding and event stationery add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Invitation" data-addon-price="50"> <span>Invitation (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Save-the-date" data-addon-price="40"> <span>Save-the-date (+$40)</span></label>
+                    <label><input type="checkbox" name="addon" value="Program or menu" data-addon-price="45"> <span>Program or menu (+$45)</span></label>
+                    <label><input type="checkbox" name="addon" value="Matching place cards" data-addon-price="140"> <span>Matching place cards (+$140)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-stationery">Job tier</label>
+                  <select id="creative-tier-stationery" name="jobTier" aria-label="Job tier for Wedding and event stationery"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Wedding and event stationery">Add to Creative Cart</button>
+              </form>
+            </div>
+            <div class="creative-price-group">
+              <h3>Business, creator and author services</h3>
+              <form class="creative-price-row" data-service="websites" data-default-tier="individual" data-base-price="850">
+                <div>
+                  <h4>Website design</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $850. Add Website design without add-ons">Base price $850</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Website design</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Website design add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Custom graphics" data-addon-price="150"> <span>Custom graphics (+$150)</span></label>
+                    <label><input type="checkbox" name="addon" value="Branding" data-addon-price="300"> <span>Branding (+$300)</span></label>
+                    <label><input type="checkbox" name="addon" value="Product catalog" data-addon-price="250"> <span>Product catalog (+$250)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-websites">Job tier</label>
+                  <select id="creative-tier-websites" name="jobTier" aria-label="Job tier for Website design"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Website design">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="branding" data-default-tier="individual" data-base-price="225">
+                <div>
+                  <h4>Logo and brand identity</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $225. Add Logo and brand identity without add-ons">Base price $225</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Logo and brand identity</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Logo and brand identity add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Customized logo" data-addon-price="75"> <span>Customized logo (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Logo variations" data-addon-price="65"> <span>Logo variations (+$65)</span></label>
+                    <label><input type="checkbox" name="addon" value="Color palette and typography" data-addon-price="90"> <span>Color palette and typography (+$90)</span></label>
+                    <label><input type="checkbox" name="addon" value="Brand guidelines document" data-addon-price="275"> <span>Brand guidelines document (+$275)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-branding">Job tier</label>
+                  <select id="creative-tier-branding" name="jobTier" aria-label="Job tier for Logo and brand identity"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Logo and brand identity">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="social" data-default-tier="individual" data-base-price="125">
+                <div>
+                  <h4>Social media and advertising</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $125. Add Social media and advertising without add-ons">Base price $125</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Social media and advertising</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Social media and advertising add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Social media kit" data-addon-price="125"> <span>Social media kit (+$125)</span></label>
+                    <label><input type="checkbox" name="addon" value="Digital advertisement" data-addon-price="50"> <span>Digital advertisement (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Campaign artwork" data-addon-price="100"> <span>Campaign artwork (+$100)</span></label>
+                    <label><input type="checkbox" name="addon" value="Branded templates" data-addon-price="75"> <span>Branded templates (+$75)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-social">Job tier</label>
+                  <select id="creative-tier-social" name="jobTier" aria-label="Job tier for Social media and advertising"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Social media and advertising">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="promotions" data-default-tier="individual" data-base-price="100">
+                <div>
+                  <h4>Print and promotional graphics</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $100. Add Print and promotional graphics without add-ons">Base price $100</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Print and promotional graphics</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Print and promotional graphics add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Flyer" data-addon-price="50"> <span>Flyer (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Banner" data-addon-price="65"> <span>Banner (+$65)</span></label>
+                    <label><input type="checkbox" name="addon" value="Packaging artwork" data-addon-price="110"> <span>Packaging artwork (+$110)</span></label>
+                    <label><input type="checkbox" name="addon" value="Event branding kit" data-addon-price="200"> <span>Event branding kit (+$200)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-promotions">Job tier</label>
+                  <select id="creative-tier-promotions" name="jobTier" aria-label="Job tier for Print and promotional graphics"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Print and promotional graphics">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="merch" data-default-tier="individual" data-base-price="100">
+                <div>
+                  <h4>Sports, music and gaming merchandise graphics</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $100. Add Sports, music and gaming merchandise graphics without add-ons">Base price $100</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Sports, music and gaming merchandise graphics</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Sports, music and gaming merchandise graphics add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Customized design" data-addon-price="50"> <span>Customized design (+$50)</span></label>
+                    <label><input type="checkbox" name="addon" value="Customized logo" data-addon-price="75"> <span>Customized logo (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Name or personalization" data-addon-price="70"> <span>Name or personalization (+$70)</span></label>
+                    <label><input type="checkbox" name="addon" value="Matching secondary graphic" data-addon-price="150"> <span>Matching secondary graphic (+$150)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-merch">Job tier</label>
+                  <select id="creative-tier-merch" name="jobTier" aria-label="Job tier for Sports, music and gaming merchandise graphics"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Sports, music and gaming merchandise graphics">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="author" data-default-tier="individual" data-base-price="150">
+                <div>
+                  <h4>Author and publishing design</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $150. Add Author and publishing design without add-ons">Base price $150</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Author and publishing design</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Author and publishing design add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Ebook cover" data-addon-price="75"> <span>Ebook cover (+$75)</span></label>
+                    <label><input type="checkbox" name="addon" value="Journal or planner" data-addon-price="125"> <span>Journal or planner (+$125)</span></label>
+                    <label><input type="checkbox" name="addon" value="Children’s illustrations" data-addon-price="200"> <span>Children’s illustrations (+$200)</span></label>
+                    <label><input type="checkbox" name="addon" value="Interior graphics" data-addon-price="175"> <span>Interior graphics (+$175)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-author">Job tier</label>
+                  <select id="creative-tier-author" name="jobTier" aria-label="Job tier for Author and publishing design"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Author and publishing design">Add to Creative Cart</button>
+              </form>
+              <form class="creative-price-row" data-service="multi-job" data-default-tier="corporate" data-base-price="350">
+                <div>
+                  <h4>Multi-job design package</h4>
+                  <button class="creative-price" type="button" data-add-base aria-label="Base price $350. Add Multi-job design package without add-ons">Base price $350</button>
+                </div>
+                <details class="creative-option">
+                  <summary><span class="creative-addon-summary">Choose add-ons</span><span class="creative-sr-only"> for Multi-job design package</span></summary>
+                  <fieldset>
+                    <legend class="creative-sr-only">Multi-job design package add-ons</legend>
+                    <label><input type="checkbox" name="addon" value="Personalized design set" data-addon-price="100"> <span>Personalized design set (+$100)</span></label>
+                    <label><input type="checkbox" name="addon" value="Business graphics set" data-addon-price="150"> <span>Business graphics set (+$150)</span></label>
+                    <label><input type="checkbox" name="addon" value="Website graphics set" data-addon-price="350"> <span>Website graphics set (+$350)</span></label>
+                    <label><input type="checkbox" name="addon" value="Additional design set" data-addon-price="175"> <span>Additional design set (+$175)</span></label>
+                    <button class="creative-toggle-addons" type="button" data-toggle-addons>Select all</button>
+                  </fieldset>
+                </details>
+                <div class="creative-tier">
+                  <label for="creative-tier-multi-job">Job tier</label>
+                  <select id="creative-tier-multi-job" name="jobTier" aria-label="Job tier for Multi-job design package"></select>
+                </div>
+                <button class="btn btn-secondary" type="submit" aria-label="Add to Creative Cart for Multi-job design package">Add to Creative Cart</button>
+              </form>
+            </div>
+            <aside class="service-detail-card creative-cart" aria-labelledby="creative-cart-heading">
+              <h3 id="creative-cart-heading" tabindex="-1">Creative Cart</h3>
+              <section class="creative-deposit" id="creative-cart-deposit" aria-labelledby="creative-deposit-heading" hidden>
+                <div class="creative-deposit-total">
+                  <h4 id="creative-deposit-heading">Total due upfront</h4>
+                  <strong id="creative-deposit-total"></strong>
+                </div>
+                <dl>
+                  <div id="creative-pay-in-full-row" hidden><dt>Services paid in full</dt><dd id="creative-pay-in-full-amount"></dd></div>
+                  <div id="creative-deposit-row" hidden><dt>35% project deposit</dt><dd id="creative-deposit-amount"></dd></div>
+                  <div><dt id="creative-deposit-hours-label">Required project hours</dt><dd id="creative-deposit-hours-amount"></dd></div>
+                </dl>
+              </section>
+              <p id="creative-cart-empty">Your Creative Cart is empty.</p>
+              <ul id="creative-cart-items" hidden></ul>
+              <p id="creative-cart-subtotal" hidden></p>
+              <p id="creative-cart-status" role="status" aria-atomic="true"></p>
+              <div id="creative-cart-actions" hidden>
+                <p>Copy your selections and paste them into <strong>Project Description</strong> when you request your quote.</p>
+                <div class="creative-cart-buttons">
+                  <button class="btn btn-secondary" id="creative-cart-copy" type="button">Copy selections</button>
+                  <a class="btn btn-primary" href="https://tally.so/r/Dq7W9l">Open quote request</a>
+                </div>
+                <div id="creative-cart-manual-copy" hidden>
+                  <label for="creative-cart-summary">Cart selections</label>
+                  <textarea id="creative-cart-summary" rows="6" readonly></textarea>
+                </div>
+              </div>
+              <noscript><p>Enable JavaScript to use the Creative Cart, or <a href="https://tally.so/r/Dq7W9l">open the quote request</a>.</p></noscript>
+            </aside>
           </div>
         </div>
       </section>

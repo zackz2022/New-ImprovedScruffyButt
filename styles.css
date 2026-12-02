@@ -2817,3 +2817,229 @@ body h1, body h2 {
 }
 body h1 { font-size: clamp(2rem, 4vw, 3rem); }
 body h2 { font-size: clamp(1.625rem, 3vw, 2.125rem); }
+
+/* Services price list and quote cart */
+.creative-price-list,
+#creative-cart-heading {
+  scroll-margin-top: 6rem;
+}
+
+.creative-price-group {
+  margin: 2rem 0;
+}
+
+.creative-price-group h3 {
+  margin: 0 0 0.6rem;
+  color: var(--gold-soft);
+}
+
+.creative-price-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.creative-price-row h4,
+.creative-price-row p {
+  margin: 0;
+}
+
+.creative-price,
+.creative-toggle-addons {
+  padding: 0.35rem 0;
+  border: 0;
+  background: none;
+  color: var(--gold-soft);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.creative-option summary {
+  padding: 0.5rem 0.65rem;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  cursor: pointer;
+}
+
+.creative-option fieldset {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  margin: 0.4rem 0 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+}
+
+.creative-option label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.creative-option input {
+  accent-color: var(--pink-strong);
+}
+
+.creative-toggle-addons {
+  justify-self: start;
+  min-height: 2.5rem;
+}
+
+.creative-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#creative-cart-manual-copy label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+}
+
+#creative-cart-summary {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  font-size: 1rem;
+}
+
+.creative-option summary:focus-visible,
+.creative-price:focus-visible,
+.creative-toggle-addons:focus-visible,
+#creative-cart-summary:focus-visible {
+  outline: 2px solid var(--gold-soft);
+  outline-offset: 3px;
+}
+
+.creative-cart-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+#creative-cart-items {
+  padding: 0;
+  list-style: none;
+}
+
+#creative-cart-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#creative-cart-status:empty {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .creative-price-row,
+  #creative-cart-items li {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .creative-option {
+    width: 100%;
+  }
+}
+
+.creative-tier label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+}
+
+.creative-tier select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  font: inherit;
+}
+
+.creative-tier select:focus-visible {
+  outline: 2px solid var(--gold-soft);
+  outline-offset: 3px;
+}
+
+.creative-deposit {
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg-2);
+}
+
+.creative-deposit-total,
+.creative-deposit dl div:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 1rem;
+}
+
+.creative-deposit-total h4,
+.creative-deposit dd {
+  margin: 0;
+}
+
+.creative-deposit-total strong {
+  color: var(--gold-soft);
+  font-size: clamp(1.3rem, 4vw, 1.8rem);
+}
+
+.creative-deposit dl {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+}
+
+#creative-cart-items small {
+  display: block;
+  color: var(--muted);
+}
+
+@media (min-width: 901px) {
+  .creative-price-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.1fr) auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .creative-price-row {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .creative-tier,
+  .creative-option {
+    width: 100%;
+  }
+}
