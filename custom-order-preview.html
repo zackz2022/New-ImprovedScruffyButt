@@ -21,6 +21,10 @@
     .workflow-mail { white-space: pre-wrap; overflow-wrap: anywhere; }
     .invoice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; }
     progress { width: 100%; accent-color: #f5d57a; }
+    .workflow-card fieldset { margin-block: 1rem; padding: .75rem; }
+    #payment-notification, #workflow-banner { padding: .65rem; border: 1px solid #d4af37; border-radius: .5rem; }
+    #workflow-banner { margin-block: .75rem; color: #f5d57a; background: #281520; }
+    #workflow-banner a { display: inline-block; margin-inline-start: .5rem; }
     [hidden] { display: none !important; }
     :focus-visible { outline: 2px solid #f5d57a; outline-offset: .2rem; }
     @media (max-width: 550px) { .workflow-entry { grid-template-columns: 1fr; gap: .25rem; } }
@@ -34,6 +38,8 @@
     <p>Workflow preview using a sample order. Email, signing, filing, and payment actions use demonstration data.</p>
     <section class="resource-card workflow-card" aria-labelledby="order-title">
       <p class="workflow-title" id="order-status" role="status"></p>
+      <p id="payment-notification" role="status" hidden></p>
+      <div id="workflow-banner" role="status" hidden></div>
       <h2 id="order-title">Birthday Party Design Package</h2>
       <p>Jamie Example · <span id="client-email">jamie@example.test</span></p>
       <div id="order-actions"></div>
@@ -50,6 +56,7 @@
       <h3 id="email-subject"></h3>
       <p class="workflow-mail" id="email-body"></p>
       <a id="email-attachment" hidden></a>
+      <a id="email-checkout-link" href="#invoice-checkout" hidden>Open invoice checkout preview</a>
     </section>
   </main>
 </body>

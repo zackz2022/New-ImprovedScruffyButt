@@ -35,6 +35,8 @@ const labels = {
   queued: "Design queued",
   invoice: "Final invoice draft",
   billed: "Invoice ready for payment",
+  tradeoff: "Tradeoff",
+  ready: "Ready to complete",
   deny: "Review denial",
   negotiate: "Draft counteroffer",
   waiting: "Awaiting client response",
@@ -47,7 +49,7 @@ let current;
 const projectFiles = new Map();
 
 function resetOrder() {
-  if (current?.fileUrl) URL.revokeObjectURL(current.fileUrl);
+  for (const url of current?.objectUrls ?? []) URL.revokeObjectURL(url);
   projectFiles.clear();
   current = {
     stage: "lead",
@@ -56,11 +58,14 @@ function resetOrder() {
     version: 1,
     payment: null,
     transfer: false,
-    delivered: false,
+    rightsPdfs: [],
+    rightsRequested: false,
+    objectUrls: [],
+    completion: null,
+    notification: "",
     signingPages: 0,
     signingStartedAt: null,
     returnedPdf: null,
-    fileUrl: null,
     purchaseOrder: null,
     depositPaid: null,
     notes: [],
@@ -206,13 +211,20 @@ function acceptSampleCounteroffer() {
   setStage("review", `Sample client accepted the counteroffer. Agreement version ${current.version} is ready for review.`);
 }
 
-function recordPayment() {
-  current.payment = new Date();
-  const reviewDate = new Date(current.payment.getTime() + 72 * 60 * 60 * 1000);
-  current.history.push(`Sample payment recorded. Review email is due ${reviewDate.toLocaleString()}.`);
-  recordEmail("How was your Scruffy Butt Digital Designs purchase?",
-    "Hi Jamie,\n\nThank you for shopping with us. You’re invited to leave a review. You can share a star rating, your feedback, and an optional picture.\n\nScruffy Butt Digital Designs");
-  render();
+function recordPayment(method, amount) {
+  const balance = current.invoice.balance;
+  if (current.stage !== "billed" || current.payment || balance.credit || amount !== balance.due) return;
+
+  const at = new Date();
+  current.payment = { at, method, amount };
+  if (amount) {
+    const reviewDate = new Date(at.getTime() + 72 * 60 * 60 * 1000);
+    current.history.push(`Verified sample payment received · ${usd(amount)} via ${method}. Review email is due ${reviewDate.toLocaleString()}.`);
+  } else {
+    current.history.push("Confirmed required payment was already covered by cleared payments.");
+  }
+  current.notification = `${current.purchaseOrder} · ${amount ? `Payment received · ${usd(amount)}` : "Invoice already paid"} · Balance due ${usd(0)}.`;
+  setStage("tradeoff", "Invoice settled. Verify copyright assignment paperwork.");
 }
 
 const signingPageCount = 4;
@@ -240,6 +252,10 @@ function rememberReturnedPdf(file) {
   recordEmail("Re: Your customer agreement is ready to sign",
     "Hi, the signed customer agreement is attached. Thank you!", file, businessEmail);
   setStage("returned", "Signed customer agreement received. Ready to create a purchase order.");
+}
+
+async function validPdf(file) {
+  return file.size <= 10 * 1024 * 1024 && await file.slice(0, 5).text() === "%PDF-";
 }
 
 function showClientSigning() {
@@ -272,13 +288,12 @@ function showClientSigning() {
   upload.addEventListener("change", async () => {
     const file = upload.files[0];
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024 || await file.slice(0, 5).text() !== "%PDF-") {
+    if (!await validPdf(file)) {
       uploadStatus.textContent = "Choose a signed PDF up to 10 MB.";
       return;
     }
     if (current.stage !== "clientSigning") return;
-    current.fileUrl = URL.createObjectURL(file);
-    rememberReturnedPdf({ name: file.name, url: current.fileUrl });
+    rememberReturnedPdf({ name: file.name, url: keepObjectUrl(file) });
   });
   actionPanel.append(paragraph("Secure signing page"), progress, paragraph(`${current.signingPages} of ${signingPageCount} pages signed · ${estimated}`),
     actions(next, reply), labeledField("Add a signed PDF received by email", upload), uploadStatus);
@@ -464,6 +479,7 @@ function showBilled() {
   const sendInvoice = button("Prepare invoice email", () => {
     recordEmail(`Invoice for your custom project · ${current.purchaseOrder}`,
       `Hi Jamie,\n\nYour itemized invoice for ${packageName} is ready.\n\n${breakdown.textContent}\n\nThank you,\nScruffy Butt Digital Designs`);
+    current.email.checkout = balance.due > 0;
     current.history.push(`Invoice email prepared for ${clientEmail}.`);
     render();
   });
@@ -476,25 +492,184 @@ function showBilled() {
     actionPanel.append(paragraph("Payment QR preview"), qr,
       paragraph("Live checkout options depend on merchant setup and buyer eligibility. PayPal and cards use the hosted invoice. Apple Pay and Google Pay can appear on an eligible checkout."));
   }
-  const paid = button(current.payment ? "Payment recorded" : "Record cleared payment", recordPayment);
-  paid.disabled = Boolean(current.payment) || balance.credit > 0;
-  const delivery = button(current.delivered ? "Design delivered" : "Record design delivery", () => {
-    current.delivered = true;
-    current.history.push("Final design delivery recorded.");
-    render();
-  });
-  delivery.disabled = current.delivered;
-  const copyright = button(current.transfer ? "Rights transfer recorded" : "Record signed rights transfer", () => {
-    current.transfer = true;
-    current.history.push("Signed copyright transfer recorded.");
-    render();
-  });
-  copyright.disabled = current.transfer || !current.payment;
-  const complete = button("Complete order", () => setStage("completed", "Order marked complete."), true);
-  complete.disabled = !(current.payment && current.transfer && current.delivered);
   const edit = button("Edit invoice", () => setStage("invoice"));
-  edit.disabled = Boolean(current.payment);
-  actionPanel.append(actions(edit, sendInvoice, paid, delivery, copyright, complete));
+  if (balance.credit) {
+    actionPanel.append(actions(edit, sendInvoice),
+      paragraph("Resolve the credit before proceeding to project handoff."));
+    return;
+  }
+  if (!balance.due) {
+    actionPanel.append(actions(edit, sendInvoice, button("Confirm invoice already paid", () => {
+      recordPayment("Cleared payments", 0);
+    }, true)));
+    return;
+  }
+
+  const checkout = document.createElement("details");
+  checkout.id = "invoice-checkout";
+  const summary = document.createElement("summary");
+  summary.textContent = "Open invoice checkout preview";
+  const methods = document.createElement("select");
+  for (const method of ["PayPal", "Apple Pay", "Google Pay", "Debit card", "Credit card"]) {
+    methods.add(new Option(method, method));
+  }
+  checkout.append(summary, paragraph(`Amount due · ${usd(balance.due)}. The invoice sets the payment amount.`),
+    labeledField("Payment method", methods),
+    button("Simulate verified payment", () => recordPayment(methods.value, balance.due), true));
+  actionPanel.append(actions(edit, sendInvoice), checkout);
+}
+
+function keepObjectUrl(blob) {
+  const url = URL.createObjectURL(blob);
+  current.objectUrls.push(url);
+  return url;
+}
+
+const rightsSample = { name: "copyright-assignment-sample.pdf", url: "preview-assets/copyright-assignment-sample.pdf" };
+
+function addRightsForms(forms) {
+  const folder = `Customer Projects / ${current.purchaseOrder} / Copyright Assignment`;
+  for (const form of forms) {
+    current.rightsPdfs.push({
+      name: `${current.purchaseOrder}-copyright-assignment-${current.rightsPdfs.length + 1}.pdf`,
+      url: form.url
+    });
+  }
+  projectFiles.set(`${current.purchaseOrder}/Copyright Assignment`, current.rightsPdfs);
+  current.history.push(`Filed ${forms.length} signed form${forms.length === 1 ? "" : "s"} under ${folder}.`);
+  render();
+}
+
+function fileLink(file, label = file.name) {
+  const link = document.createElement("a");
+  link.href = file.url;
+  link.download = file.name;
+  link.textContent = label;
+  return link;
+}
+
+function showTradeoff() {
+  showFiledAgreement();
+  const folder = `Customer Projects / ${current.purchaseOrder} / Copyright Assignment`;
+  actionPanel.append(paragraph(folder), paragraph("Review every required copyright assignment and confirm all signatures are present."));
+  const request = button("Send copyright assignment form", () => {
+    current.rightsRequested = true;
+    recordEmail(`Copyright assignment for your project · ${current.purchaseOrder}`,
+      `Hi Jamie,\n\nPlease review and sign the attached copyright assignment. Reply to this email with the signed PDF so we can file it with purchase order ${current.purchaseOrder}.\n\nScruffy Butt Digital Designs`,
+      rightsSample);
+    current.history.push("Copyright assignment request prepared for the client.");
+    render();
+  });
+  const receive = button("Simulate client returning signed form", () => {
+    recordEmail(`Re: Copyright assignment · ${current.purchaseOrder}`, "Hi, the signed copyright assignment is attached.",
+      rightsSample, businessEmail);
+    addRightsForms([rightsSample]);
+  });
+  receive.disabled = !current.rightsRequested || Boolean(current.rightsPdfs.length);
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "application/pdf,.pdf";
+  input.multiple = true;
+  const uploadStatus = paragraph("");
+  uploadStatus.setAttribute("role", "status");
+  input.addEventListener("change", async () => {
+    const files = Array.from(input.files);
+    const order = current;
+    if (!files.length) return;
+    const checks = await Promise.all(files.map(file => validPdf(file)));
+    if (!checks.every(Boolean)) {
+      uploadStatus.textContent = "Choose PDF documents up to 10 MB each.";
+      return;
+    }
+    if (current !== order || current.stage !== "tradeoff") return;
+    addRightsForms(files.map(file => ({ url: keepObjectUrl(file) })));
+  });
+  actionPanel.append(actions(request, receive), labeledField("File signed copyright PDFs already received", input), uploadStatus);
+
+  if (current.rightsPdfs.length) {
+    const list = document.createElement("ul");
+    for (const file of current.rightsPdfs) {
+      const item = document.createElement("li");
+      item.append(fileLink(file));
+      list.append(item);
+    }
+    actionPanel.append(list, actions(button("Verify all required forms are signed", () => {
+      current.transfer = true;
+      setStage("ready", "All required copyright forms verified and filed.");
+    }, true)));
+  }
+}
+
+const completionChecks = [
+  "Final invoice is paid",
+  "All required copyright forms are signed and filed",
+  "Final design files were delivered to the client",
+  "Client received the agreed files and any usage instructions",
+  "Project notes and documents are filed under the purchase order"
+];
+
+function showCompletionChecklist() {
+  showFiledAgreement();
+  const form = document.createElement("form");
+  const group = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = "Completion checklist";
+  group.append(legend);
+  const checks = completionChecks.map(labelText => {
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.required = true;
+    const label = document.createElement("label");
+    label.append(check, document.createTextNode(` ${labelText}`));
+    group.append(label);
+    return check;
+  });
+  checks[0].checked = Boolean(current.payment);
+  checks[1].checked = current.transfer;
+  const work = document.createElement("textarea");
+  work.required = true;
+  work.rows = 3;
+  const delivery = document.createElement("textarea");
+  delivery.required = true;
+  delivery.rows = 2;
+  const followUp = document.createElement("textarea");
+  followUp.rows = 2;
+  const finish = button("Complete", () => {}, true);
+  finish.type = "submit";
+  finish.disabled = true;
+  form.append(group, labeledField("What work did you complete?", work),
+    labeledField("What files did you deliver and how?", delivery),
+    labeledField("Any exceptions or follow-up notes? (optional)", followUp), finish);
+  form.addEventListener("input", () => {
+    finish.disabled = !checks.every(check => check.checked) || !work.value.trim() || !delivery.value.trim();
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (finish.disabled || !current.payment || !current.transfer) return;
+    const completedAt = new Date().toISOString();
+    const completedNote = `Order marked complete · ${completedAt}`;
+    const record = [
+      `Purchase order: ${current.purchaseOrder}`,
+      `Completed: ${completedAt}`,
+      `Invoice total: ${usd(current.invoice.balance.subtotal)}`,
+      `Previously cleared credits: ${usd(current.invoice.balance.paid)}`,
+      `Final payment: ${usd(current.payment.amount)} · ${current.payment.method}`,
+      "Remaining balance: $0.00",
+      "", "Signed agreement", projectFiles.get(current.purchaseOrder).name,
+      "", "Copyright Assignment", ...current.rightsPdfs.map(file => file.name),
+      "", "Completion checklist", ...completionChecks.map(text => `Done · ${text}`),
+      "", "Work completed", work.value.trim(), "", "Files and delivery", delivery.value.trim(),
+      "", "Follow-up notes", followUp.value.trim(), "", "Project notes", ...current.notes,
+      "", "Order history", ...current.history, completedNote
+    ].join("\n");
+    current.completion = {
+      name: `${current.purchaseOrder}-completion-record.txt`,
+      url: keepObjectUrl(new Blob([record], { type: "text/plain" }))
+    };
+    projectFiles.set(`${current.purchaseOrder}/Completed`, current.completion);
+    setStage("completed", completedNote);
+  });
+  actionPanel.append(form);
 }
 
 function showWork() {
@@ -503,8 +678,31 @@ function showWork() {
   actionPanel.append(actions(button("Finish project", () => setStage("invoice", "Project marked finished. Final invoice opened."), true)));
 }
 
+function updateWorkflowBanner() {
+  const banner = document.getElementById("workflow-banner");
+  const latestSignedForm = current.rightsPdfs.at(-1);
+  const detail = {
+    returned: "The signed agreement is available. Create a purchase order.",
+    tradeoff: latestSignedForm ? "The returned copyright paperwork is filed. Verify all signatures to continue." : "",
+    ready: "The signed copyright forms are verified. The completion checklist is ready.",
+    completed: "The completed workflow record is filed under this purchase order."
+  }[current.stage];
+  banner.replaceChildren();
+  banner.hidden = !detail;
+  if (!detail) return;
+  const title = document.createElement("strong");
+  title.textContent = "Ready to move on";
+  banner.append(title, document.createTextNode(` · ${detail}`));
+  if (current.stage === "tradeoff") banner.append(fileLink(latestSignedForm, "View filed PDF"));
+  if (current.stage === "completed") banner.append(fileLink(current.completion, "View completion record"));
+}
+
 function render() {
   document.getElementById("order-status").textContent = labels[current.stage];
+  const notification = document.getElementById("payment-notification");
+  notification.hidden = !current.notification;
+  notification.textContent = current.notification;
+  updateWorkflowBanner();
   historyList.replaceChildren(...current.history.map(entry => {
     const item = document.createElement("li");
     item.textContent = entry;
@@ -518,6 +716,7 @@ function render() {
     replyAddress.textContent = current.email.replyTo ? `Reply to · ${current.email.replyTo}` : "";
     document.getElementById("email-subject").textContent = current.email.subject;
     document.getElementById("email-body").textContent = current.email.body;
+    document.getElementById("email-checkout-link").hidden = !(current.stage === "billed" && current.email.checkout);
     const emailAttachment = document.getElementById("email-attachment");
     emailAttachment.hidden = !current.email.attachment;
     if (current.email.attachment) {
@@ -570,6 +769,12 @@ function render() {
     case "billed":
       showBilled();
       break;
+    case "tradeoff":
+      showTradeoff();
+      break;
+    case "ready":
+      showCompletionChecklist();
+      break;
     case "deny":
       showDenial();
       break;
@@ -583,14 +788,21 @@ function render() {
     case "work":
       showWork();
       break;
-    case "completed":
-      actionPanel.append(paragraph("Final delivery, cleared payment, and signed rights transfer are recorded."));
+    case "completed": {
+      const record = projectFiles.get(`${current.purchaseOrder}/Completed`);
+      actionPanel.append(paragraph(`Customer Projects / ${current.purchaseOrder} / Completed / ${record.name}`),
+        fileLink(record, "Download completion record"));
       break;
+    }
     case "declined":
       actionPanel.append(paragraph("The reason and client-facing email are saved in the order record."));
       break;
   }
 }
 
+document.getElementById("email-checkout-link").addEventListener("click", () => {
+  const checkout = document.getElementById("invoice-checkout");
+  if (checkout) checkout.open = true;
+});
 document.getElementById("reset-order").addEventListener("click", resetOrder);
 resetOrder();
