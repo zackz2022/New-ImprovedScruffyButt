@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {estimateServiceCart as e} from "./service-pricing.mjs";
+const item=(id,quantity=1)=>({id,quantity});
+assert.equal(e([item("p:Websites:0:0")]).initial,85000);
+assert.equal(e([item("p:Individuals:0:2",5)]).initial,50000);
+assert.equal(e([item("p:Individuals:0:2",6)]).initial,56000);
+assert.equal(e([item("p:Websites:0:1")]).initial,105000);
+assert.equal(e([item("p:Businesses:3:0")]).initial,278250);
+assert.equal(e([item("b:9")]).initial,444500);
+assert.throws(()=>e([item("unknown")]));
+assert.throws(()=>e([item("b:9",0)]));
+assert.throws(()=>e([item("b:9"),item("b:9")]));
+assert.equal(e([{id:"b:9",quantity:1,price:1}]).subtotal,550000);
+console.log("Service pricing checks passed");
