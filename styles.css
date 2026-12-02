@@ -2832,3 +2832,5 @@ body h2 { font-size: clamp(1.625rem, 3vw, 2.125rem); }
 .client-experience .resource-grid { gap:16px; }
 @media(max-width:600px){.client-experience .resource-grid{grid-template-columns:minmax(0,1fr)}.client-experience .resource-card{padding:16px}}
 @media(prefers-reduced-motion:reduce){.client-experience main *{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+.scruffy-quote-float{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:20;background:#f5d57a;color:#12070d!important;border:2px solid #d4af37;border-radius:14px;padding:12px 16px;font-weight:700;text-decoration:none;box-shadow:0 4px 16px #0006}.scruffy-quote-float:focus-visible{outline:3px solid #ff80bf;outline-offset:3px}@media(max-width:600px){.scruffy-quote-float{position:static;display:block;width:fit-content;margin:16px auto}}
