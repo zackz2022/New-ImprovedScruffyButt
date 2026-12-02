@@ -1708,7 +1708,6 @@ categoryBar.addEventListener("click", event => {
   const category = button.dataset.shopFilter;
   if (category !== "all" && !scruffyProducts.some(p => p.category === category)) return;
   activeCategory = category;
-  shopSearch.value = "";
   categoryBar.querySelectorAll("button[data-shop-filter]").forEach(btn => {
     btn.classList.toggle("active", btn === button);
     btn.setAttribute("aria-pressed", String(btn === button));
