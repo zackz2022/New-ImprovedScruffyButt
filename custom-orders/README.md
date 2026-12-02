@@ -13,3 +13,7 @@ The test route stores only the test title, submission identifier, and submission
 Open **Live Tally setup** in the owner workspace. In the **Design Project Inquiry** form's Integrations tab, connect **Webhooks** with the endpoint and signing secret from that page. The live endpoint uses a distinct signing key and accepts only the live form ID. The test webhook keeps its current settings.
 
 Customer answers appear under **New leads**. The lead record retains answered questions and a website package selection when present. Tally remains the source for uploaded reference images. Duplicate deliveries leave the existing lead untouched.
+
+## Review an inquiry
+
+Open a live lead and select **Approve**, **Decline**, or **Negotiate**. A saved decision moves the lead to **Reviewed inquiries**. The decision history is recorded in D1. Approval marks the inquiry ready for the owner's signature. Decline and negotiation prepare a client email for manual sending. The signature and outbound email integrations are pending.

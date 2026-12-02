@@ -1,3 +1,4 @@
+import { decisionStatus, renderAnswers, reviewLead } from "./lead-decisions.mjs";
 import { receiveTally } from "./tally-intake.mjs";
 
 const ascii = new TextEncoder();
@@ -57,11 +58,10 @@ function renderLead(lead, formId) {
   const title = escapeHtml(lead.title);
   if (lead.source !== "tally-live") return `<li><strong>Sample lead</strong><br>${title}</li>`;
 
-  const answers = lead.answers ? JSON.parse(lead.answers) : [];
-  const entries = answers.map(([label, value]) => `<dt><strong>${escapeHtml(label)}</strong></dt><dd>${escapeHtml(value)}</dd>`).join("");
-  return `<li><strong>New lead</strong><br>${title}
+  return `<li><strong>${escapeHtml(decisionStatus(lead.decision))}</strong><br>${title}
     <br><time datetime="${escapeHtml(lead.submitted_at)}">${escapeHtml(lead.submitted_at.slice(0, 10))}</time>
-    <details><summary>View inquiry</summary>${entries ? `<dl>${entries}</dl>` : ""}
+    <p><a href="/leads/${encodeURIComponent(lead.source_id)}">Open inquiry</a></p>
+    <details><summary>View inquiry</summary>${renderAnswers(lead, escapeHtml)}
     <p><a href="https://tally.so/forms/${escapeHtml(formId)}/submissions">Open Tally submissions for attachments</a></p></details></li>`;
 }
 
@@ -71,6 +71,17 @@ export default {
     if (url.hostname === env.INTAKE_TEST_HOST) return receiveTally(request, env);
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });
     if (!await isOwner(request, env)) return new Response("Access denied", { status: 403, headers });
+    const leadRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})$/.exec(url.pathname);
+    if (leadRoute && ["GET", "HEAD", "POST"].includes(request.method)) {
+      const reviewHeaders = {
+        ...headers, "Content-Security-Policy": headers["Content-Security-Policy"].replace("form-action 'none'", "form-action 'self'")
+      };
+      try {
+        return await reviewLead(request, env, leadRoute[1], reviewHeaders, escapeHtml);
+      } catch {
+        return new Response("Inquiry is temporarily unavailable.", { status: 503, headers });
+      }
+    }
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", {
       status: 405, headers: { ...headers, Allow: "GET, HEAD" }
     });
@@ -103,9 +114,15 @@ export default {
     let leads;
     try {
       ({ results: leads } = await env.ORDERS.prepare(
-        `SELECT leads.source, leads.title, leads.submitted_at, details.answers
+        `SELECT leads.source, leads.source_id, leads.title, leads.submitted_at, details.answers, latest.decision
          FROM custom_order_leads AS leads
          LEFT JOIN custom_order_lead_details AS details USING (source, source_id)
+         LEFT JOIN custom_order_lead_decisions AS latest
+           ON latest.source = leads.source AND latest.source_id = leads.source_id
+           AND latest.revision = (
+             SELECT MAX(revision) FROM custom_order_lead_decisions
+             WHERE source = leads.source AND source_id = leads.source_id
+           )
          WHERE leads.source IN ('sample', 'tally-test', 'tally-live')
          ORDER BY CASE WHEN leads.source = 'tally-live' THEN 0 ELSE 1 END, leads.submitted_at DESC
          LIMIT 30`
@@ -114,6 +131,9 @@ export default {
       return new Response("Order workspace is temporarily unavailable.", { status: 503, headers });
     }
 
+    const newLeads = leads.filter(lead => !lead.decision);
+    const reviewed = leads.filter(lead => lead.decision);
+    const renderList = rows => `<ul>${rows.map(lead => renderLead(lead, env.TALLY_LIVE_FORM_ID)).join("")}</ul>`;
     const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>Custom Orders | Scruffy Butt Digital Designs</title>
@@ -129,7 +149,8 @@ export default {
       </style></head><body><main><h1>Custom Orders</h1>
       <p>Scruffy Butt Digital Designs</p><p><a href="/setup/tally-live">Live Tally setup</a> · <a href="/setup/tally">Tally test setup</a></p>
       <h2>New leads</h2>
-      ${leads.length ? `<ul>${leads.map(lead => renderLead(lead, env.TALLY_LIVE_FORM_ID)).join("")}</ul>` : "<p>No inquiries yet.</p>"}
+      ${newLeads.length ? renderList(newLeads) : "<p>No new inquiries.</p>"}
+      ${reviewed.length ? `<h2>Reviewed inquiries</h2>${renderList(reviewed)}` : ""}
       </main></body></html>`;
     return new Response(request.method === "HEAD" ? null : body, {
       headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" }
