@@ -1544,6 +1544,11 @@ class="shop-results">
         <label for="feedback-name">Name to display (optional)</label>
         <input id="feedback-name" name="displayName" type="text" maxlength="40" placeholder="Bookstore customer">
       </div>
+      <div id="feedback-photo-field" hidden>
+        <label for="feedback-photo">Add a picture (optional)</label>
+        <input id="feedback-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="feedback-photo-help">
+        <p id="feedback-photo-help">JPG, PNG, or WebP up to 5 MB. Your picture stays private.</p>
+      </div>
       <button class="btn btn-primary" type="submit">Send feedback</button>
     </form>
     <p id="feedback-status" role="status"></p>

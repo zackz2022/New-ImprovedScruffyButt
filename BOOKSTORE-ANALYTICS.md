@@ -36,3 +36,9 @@ Set `RESEND_API_KEY` as a Worker secret. Set `BOOKSTORE_FEEDBACK_FROM` to the ve
 The public link becomes visible after the first eligible live review. A review can appear when the buyer opts in, rates the experience four or five stars, and leaves written feedback that the word filter classifies as positive. Low ratings and flagged wording are sent privately to the business. All valid live checkout ratings feed the displayed average. The word filter is intentionally conservative with mixed wording.
 
 If the review API is hosted at a different Worker URL, update the endpoint on `index.html`, `bookstore.html`, `index.github.html`, and `reviews.html`.
+
+## Send a review request three days after purchase
+
+The worker schedules one email to the PayPal buyer email 72 hours after a verified live capture. A completed review cancels the pending reminder. Sandbox orders do not queue emails. The existing Cron Trigger also sends due reminders and retries transient email failures.
+
+Bind a private R2 bucket as `BOOKSTORE_REVIEW_PHOTOS` to enable one optional JPG, PNG, or WebP upload up to 5 MB. Images stay in the private bucket and are referenced from the review record. The public page displays ratings and approved written feedback.

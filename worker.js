@@ -2,6 +2,7 @@ import { affiliateApi, rememberAffiliateOrder, creditAffiliateOrder } from "./af
 import { recordBookstoreActivity, recordBookstorePurchase } from "./bookstore-analytics-worker.js";
 import { bookstoreReviews, createReviewToken } from "./bookstore-reviews-worker.js";
 import { deliverFeedbackAlerts } from "./bookstore-feedback-alerts.js";
+import { deliverReviewReminders, queueReviewReminder } from "./bookstore-review-reminders.js";
 
 const BOOK_PRICE = 29;
 const BOOK_COUNT = 55;
@@ -127,6 +128,7 @@ function isVerifiedCapture(order, capture) {
 export default {
   scheduled(_controller, env, ctx) {
     ctx.waitUntil(deliverFeedbackAlerts(env).catch(() => console.error("Unable to retry bookstore feedback alerts")));
+    ctx.waitUntil(deliverReviewReminders(env).catch(() => console.error("Unable to deliver bookstore review reminders")));
   },
 
   async fetch(request, env, ctx) {
@@ -279,6 +281,7 @@ export default {
         ).catch(() => console.error("Unable to record verified bookstore purchase")));
       }
 
+      ctx.waitUntil(queueReviewReminder(env, order, capture, orderId).catch(() => console.error("Unable to schedule bookstore review reminder")));
       const reviewToken = await createReviewToken(env, orderId).catch(() => undefined);
       return json({
         verified: true,

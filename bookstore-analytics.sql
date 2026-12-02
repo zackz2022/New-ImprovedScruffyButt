@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS bookstore_checkout_reviews (
   display_name TEXT NOT NULL,
   is_public INTEGER NOT NULL CHECK (is_public IN (0, 1)),
   needs_alert INTEGER NOT NULL CHECK (needs_alert IN (0, 1)),
+  photo_key TEXT,
   created_at INTEGER NOT NULL
 );
 
@@ -77,3 +78,15 @@ WHEN NEW.needs_alert = 1 AND NEW.payment_environment = 'live'
 BEGIN
   INSERT INTO bookstore_feedback_alerts (review_id) VALUES (NEW.id);
 END;
+
+CREATE TABLE IF NOT EXISTS bookstore_review_reminders (
+  order_key TEXT PRIMARY KEY,
+  buyer_email TEXT,
+  due_at INTEGER NOT NULL,
+  next_attempt INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  send_state TEXT NOT NULL DEFAULT 'pending' CHECK (send_state IN ('pending', 'sent', 'reviewed'))
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS bookstore_review_reminders_pending
+ON bookstore_review_reminders (send_state, next_attempt);

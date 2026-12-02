@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
   <title>Customer Reviews | Scruffy Butt Digital Designs</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="stylesheet" href="styles.css">
@@ -13,6 +14,34 @@
   <main class="container section-spacing">
     <nav aria-label="Quick links"><a href="index.html">Home</a> · <a href="bookstore.html">Bookstore</a></nav>
     <h1>Customer Reviews</h1>
+    <form id="checkout-feedback" class="review-form" hidden>
+      <h4>How was your checkout experience?</h4>
+      <fieldset>
+        <legend>Rate your experience</legend>
+        <div class="rating-choices">
+          <label class="rating-choice"><input type="radio" name="stars" value="1" aria-label="1 star" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="2" aria-label="2 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="3" aria-label="3 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="4" aria-label="4 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="5" aria-label="5 stars" required><span aria-hidden="true">★</span></label>
+        </div>
+      </fieldset>
+      <label for="feedback-comment">Tell us what worked or what we could improve (optional)</label>
+      <textarea id="feedback-comment" name="feedback" rows="3" maxlength="500" aria-describedby="feedback-help"></textarea>
+      <p id="feedback-help">Please leave out payment details and personal information. Your rating counts toward our overall average. We review concerns privately.</p>
+      <p><label><input type="checkbox" name="sharePublicly"> Allow us to publish my feedback if it qualifies.</label></p>
+      <div data-display-name hidden>
+        <label for="feedback-name">Name to display (optional)</label>
+        <input id="feedback-name" name="displayName" type="text" maxlength="40" placeholder="Bookstore customer">
+      </div>
+      <div id="feedback-photo-field" hidden>
+        <label for="feedback-photo">Add a picture (optional)</label>
+        <input id="feedback-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="feedback-photo-help">
+        <p id="feedback-photo-help">JPG, PNG, or WebP up to 5 MB. Your picture stays private.</p>
+      </div>
+      <button class="btn btn-primary" type="submit">Send feedback</button>
+    </form>
+    <p id="feedback-status" role="status"></p>
     <p id="reviews-summary" aria-live="polite">Loading customer reviews…</p>
     <p id="reviews-explanation" hidden>The average includes all verified checkout ratings. The reviews below were shared publicly.</p>
     <ul class="review-list" id="reviews-list"></ul>

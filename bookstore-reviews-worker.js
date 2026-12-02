@@ -4,6 +4,7 @@ import { deliverFeedbackAlerts } from "./bookstore-feedback-alerts.js";
 
 const encoder = new TextEncoder();
 const maxAge = 30 * 24 * 60 * 60;
+const photoLimit = 5 * 1024 * 1024;
 const toHex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 
 function importKey(secret) {
@@ -13,8 +14,14 @@ function importKey(secret) {
 export async function createReviewToken(env, orderId) {
   if (!env.BOOKSTORE_ANALYTICS_DB || !env.BOOKSTORE_REVIEW_SIGNING_KEY) return undefined;
   const environment = env.PAYPAL_ENVIRONMENT;
-  const orderKey = toHex(await crypto.subtle.digest("SHA-256", encoder.encode(`${environment}:${orderId}`)));
-  const expiresAt = Math.floor(Date.now() / 1000) + maxAge;
+  return signReviewToken(env, await reviewOrderKey(environment, orderId), environment);
+}
+
+export async function reviewOrderKey(environment, orderId) {
+  return toHex(await crypto.subtle.digest("SHA-256", encoder.encode(`${environment}:${orderId}`)));
+}
+
+export async function signReviewToken(env, orderKey, environment = "live", expiresAt = Math.floor(Date.now() / 1000) + maxAge) {
   const body = `${orderKey}.${environment}.${expiresAt}`;
   const key = await importKey(env.BOOKSTORE_REVIEW_SIGNING_KEY);
   const signature = toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(body)));
@@ -30,6 +37,39 @@ async function verifyReviewToken(token, secret) {
   const signatureBytes = Uint8Array.from(signature.match(/../g), byte => parseInt(byte, 16));
   const valid = await crypto.subtle.verify("HMAC", key, signatureBytes, encoder.encode(`${orderKey}.${environment}.${expiresAt}`));
   return valid ? { orderKey, environment } : null;
+}
+
+
+async function readReview(request) {
+  const type = request.headers.get("Content-Type") || "";
+  if (!type.startsWith("multipart/form-data;")) return readSmallJson(request, 4096);
+  let size = 0;
+  const bounded = request.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      size += chunk.byteLength;
+      if (size > photoLimit + 16384) throw new Error("Photo exceeded size limit");
+      controller.enqueue(chunk);
+    }
+  }));
+  const fields = await new Response(bounded, { headers: { "Content-Type": type } }).formData();
+  return {
+    token: fields.get("token"),
+    stars: Number(fields.get("stars")),
+    feedback: fields.get("feedback"),
+    displayName: fields.get("displayName"),
+    sharePublicly: fields.get("sharePublicly") === "true",
+    photo: fields.get("photo")
+  };
+}
+
+async function photoFormat(photo) {
+  if (!(photo instanceof File) || !photo.size || photo.size > photoLimit) return null;
+  const bytes = new Uint8Array(await photo.slice(0, 16).arrayBuffer());
+  const ascii = new TextDecoder("ascii").decode(bytes);
+  if (photo.type === "image/jpeg" && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
+  if (photo.type === "image/png" && bytes[0] === 0x89 && ascii.slice(1, 4) === "PNG") return "png";
+  if (photo.type === "image/webp" && ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return "webp";
+  return null;
 }
 
 async function listReviews(db, url) {
@@ -76,14 +116,17 @@ export async function bookstoreReviews(request, env, storeOrigin, ctx) {
   if (!db) return reply(503, { error: "Reviews are unavailable right now." });
 
   try {
-    if (request.method === "GET") return reply(200, await listReviews(db, new URL(request.url)));
+    if (request.method === "GET") return reply(200, {
+      ...await listReviews(db, new URL(request.url)),
+      acceptsPhoto: Boolean(env.BOOKSTORE_REVIEW_PHOTOS)
+    });
     if (request.method !== "POST") return reply(405);
     if (!origin) return reply(403);
     if (!env.BOOKSTORE_REVIEW_SIGNING_KEY) return reply(503, { error: "Feedback is unavailable right now." });
 
     let body;
     try {
-      body = await readSmallJson(request, 4096);
+      body = await readReview(request);
     } catch {
       return reply(400, { error: "Please check your feedback and try again." });
     }
@@ -102,12 +145,25 @@ export async function bookstoreReviews(request, env, storeOrigin, ctx) {
       return reply(400, { error: "Choose one to five stars and check the comment and display-name limits." });
     }
 
+    let photoKey = null;
+    if (body.photo) {
+      if (!env.BOOKSTORE_REVIEW_PHOTOS) return reply(503, { error: "Picture uploads are temporarily unavailable. You can still send your review without a picture." });
+      const extension = await photoFormat(body.photo);
+      if (!extension) return reply(400, { error: "Please choose a JPG, PNG, or WebP picture up to 5 MB." });
+      photoKey = `${token.environment}/${crypto.randomUUID()}.${extension}`;
+      await env.BOOKSTORE_REVIEW_PHOTOS.put(photoKey, body.photo, {
+        httpMetadata: { contentType: body.photo.type }
+      });
+    }
     const result = await db.prepare(`
-      INSERT INTO bookstore_checkout_reviews (order_key, payment_environment, stars, feedback, display_name, is_public, needs_alert, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO bookstore_checkout_reviews (order_key, payment_environment, stars, feedback, display_name, is_public, needs_alert, photo_key, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(order_key) DO NOTHING
-    `).bind(token.orderKey, token.environment, stars, feedback, isPublic ? displayName || "Bookstore customer" : "", Number(isPublic), Number(needsAlert), Date.now()).run();
-    if (!result.meta.changes) return reply(409, { error: "Feedback for this purchase was already submitted." });
+    `).bind(token.orderKey, token.environment, stars, feedback, isPublic ? displayName || "Bookstore customer" : "", Number(isPublic), Number(needsAlert), photoKey, Date.now()).run();
+    if (!result.meta.changes) {
+      if (photoKey) ctx.waitUntil(env.BOOKSTORE_REVIEW_PHOTOS.delete(photoKey).catch(() => {}));
+      return reply(409, { error: "Feedback for this purchase was already submitted." });
+    }
     if (needsAlert && token.environment === "live") {
       ctx.waitUntil(deliverFeedbackAlerts(env).catch(() => console.error("Unable to send bookstore feedback alert")));
     }

@@ -8,6 +8,7 @@
   const more = document.getElementById("reviews-more");
   const feedbackForm = document.getElementById("checkout-feedback");
   const status = document.getElementById("feedback-status");
+  const photoField = document.getElementById("feedback-photo-field");
   let token;
   let next;
 
@@ -19,6 +20,7 @@
       const response = await fetch(url, { credentials: "omit" });
       if (!response.ok) throw new Error("Reviews are unavailable");
       const data = await response.json();
+      if (photoField) photoField.hidden = !data.acceptsPhoto;
       if (data.publicCount) reviewLinks.forEach(link => { link.hidden = false; });
       if (!summary) return;
       if (!data.publicCount) {
@@ -62,13 +64,19 @@
   const displayName = feedbackForm.querySelector("[data-display-name]");
   const publicChoice = feedbackForm.querySelector("[name='sharePublicly']");
   publicChoice.addEventListener("change", () => { displayName.hidden = !publicChoice.checked; });
-  document.addEventListener("bookstore:verified-checkout", event => {
-    token = event.detail;
+  function openFeedback(reviewToken) {
+    token = reviewToken;
     feedbackForm.reset();
     displayName.hidden = true;
     status.textContent = "";
     feedbackForm.hidden = !token;
-  });
+  }
+
+  document.addEventListener("bookstore:verified-checkout", event => openFeedback(event.detail));
+  if (summary) {
+    const invitation = new URLSearchParams(location.hash.slice(1)).get("review");
+    if (invitation && /^[a-f0-9]{64}\.live\.\d{10}\.[a-f0-9]{64}$/.test(invitation)) openFeedback(invitation);
+  }
 
   feedbackForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -78,18 +86,25 @@
     status.textContent = "Sending your feedback…";
     const fields = new FormData(feedbackForm);
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        credentials: "omit",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token,
-          stars: Number(fields.get("stars")),
-          feedback: fields.get("feedback"),
-          sharePublicly: publicChoice.checked,
-          displayName: publicChoice.checked ? fields.get("displayName") : ""
-        })
-      });
+      const values = {
+        token,
+        stars: Number(fields.get("stars")),
+        feedback: fields.get("feedback"),
+        sharePublicly: publicChoice.checked,
+        displayName: publicChoice.checked ? fields.get("displayName") : ""
+      };
+      const photo = fields.get("photo");
+      let body = JSON.stringify(values);
+      let headers = { "Content-Type": "application/json" };
+      if (photo instanceof File && photo.size) {
+        if (photo.size > 5 * 1024 * 1024) throw new Error("Choose a picture up to 5 MB.");
+        const upload = new FormData();
+        for (const [key, value] of Object.entries(values)) upload.set(key, String(value));
+        upload.set("photo", photo);
+        body = upload;
+        headers = undefined;
+      }
+      const response = await fetch(endpoint, { method: "POST", credentials: "omit", headers, body });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "There was a problem sending your feedback.");
       token = undefined;
