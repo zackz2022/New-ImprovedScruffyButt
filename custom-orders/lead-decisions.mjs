@@ -1,3 +1,5 @@
+import { agreementFiles, agreementStatus, renderAgreement } from "./agreements.mjs";
+
 const actions = {
   approve: { label: "Approve", status: "Ready for owner signature" },
   decline: { label: "Decline", status: "Declined · Email draft ready" },
@@ -94,7 +96,7 @@ function renderForm(path, lead, action, escape) {
     <p><button type="submit">${action === "approve" ? "Save approval" : "Save decision and email draft"}</button></p></form>`;
 }
 
-function page(path, lead, action, formId, escape, notice) {
+function page(path, lead, action, formId, escape, notice, files) {
   const nav = Object.entries(actions).map(([key, { label }]) => `<a href="${path}?action=${key}">${label}</a>`).join(" · ");
   const saved = lead.decision && lead.decision !== "approve" ? draftEmail(lead, JSON.parse(lead.details), escape) : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -107,11 +109,12 @@ function page(path, lead, action, formId, escape, notice) {
       dd,.answer { margin:0 0 .75rem;overflow-wrap:anywhere;white-space:pre-wrap; }
       .reason { display:block; } button { background:#f5d57a;color:#100c13;padding:.65rem 1rem;font:inherit;border:0;border-radius:.4rem; }
     </style></head><body><main><p><a href="/">Back to Custom Orders</a></p>
-    <h1>${escape(lead.title)}</h1><p><strong>${escape(decisionStatus(lead.decision))}</strong></p>
+    <h1>${escape(lead.title)}</h1><p><strong>${escape(files ? agreementStatus(files) : decisionStatus(lead.decision))}</strong></p>
     ${notice ? `<p role="status">${escape(notice)}</p>` : ""}
     <p>${nav}</p>
     ${action ? renderForm(path, lead, action, escape) : ""}
     ${saved}
+    ${files ? renderAgreement(path, lead, files, escape) : ""}
     <h2>Customer inquiry</h2>${renderAnswers(lead, escape)}
     <p><a href="https://tally.so/forms/${escape(formId)}/submissions">Open Tally submissions for attachments</a></p>
     </main></body></html>`;
@@ -169,8 +172,10 @@ export async function reviewLead(request, env, id, headers, escape) {
   }
   const option = url.searchParams.get("action");
   const action = Object.hasOwn(actions, option) ? option : null;
-  const notice = url.searchParams.get("saved") === "1" ? "Decision saved." : "";
-  return new Response(request.method === "HEAD" ? null : page(url.pathname, lead, action, env.TALLY_LIVE_FORM_ID, escape, notice), {
+  const notice = url.searchParams.get("agreement") === "filed" ? "Signed agreement filed."
+    : url.searchParams.get("saved") === "1" ? "Decision saved." : "";
+  const files = lead.decision === "approve" ? await agreementFiles(env.ORDERS, id, lead.revision) : null;
+  return new Response(request.method === "HEAD" ? null : page(url.pathname, lead, action, env.TALLY_LIVE_FORM_ID, escape, notice, files), {
     headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" }
   });
 }

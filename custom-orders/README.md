@@ -17,3 +17,9 @@ Customer answers appear under **New leads**. The lead record retains answered qu
 ## Review an inquiry
 
 Open a live lead and select **Approve**, **Decline**, or **Negotiate**. A saved decision moves the lead to **Reviewed inquiries**. The decision history is recorded in D1. Approval marks the inquiry ready for the owner's signature. Decline and negotiation prepare a client email for manual sending. The signature and outbound email integrations are pending.
+
+## File signed customer agreements
+
+Approve the inquiry, open the published Sections 1–3 template, and finalize the project-specific Section 4 privately. Complete and sign the applicable pages outside Custom Orders. Upload the complete owner-signed packet as one PDF, then send it from the business mailbox. The customer can reply with the signed PDF for the owner to file under the same inquiry. The private workspace accepts files up to 1.5 MB per PDF and ties each file to the approval revision. Uploading records receipt of a file. The signer and signature must be checked before advancing the job.
+
+Automatic sending and automated filing from the business inbox require Google Workspace authorization. The connected Gmail tooling does not grant the deployed Worker mailbox access.

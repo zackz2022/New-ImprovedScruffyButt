@@ -1,3 +1,4 @@
+import { agreementStatus, handleAgreement } from "./agreements.mjs";
 import { decisionStatus, renderAnswers, reviewLead } from "./lead-decisions.mjs";
 import { receiveTally } from "./tally-intake.mjs";
 
@@ -58,7 +59,10 @@ function renderLead(lead, formId) {
   const title = escapeHtml(lead.title);
   if (lead.source !== "tally-live") return `<li><strong>Sample lead</strong><br>${title}</li>`;
 
-  return `<li><strong>${escapeHtml(decisionStatus(lead.decision))}</strong><br>${title}
+  const status = lead.decision === "approve"
+    ? agreementStatus({ owner: lead.owner_signed, customer: lead.customer_signed })
+    : decisionStatus(lead.decision);
+  return `<li><strong>${escapeHtml(status)}</strong><br>${title}
     <br><time datetime="${escapeHtml(lead.submitted_at)}">${escapeHtml(lead.submitted_at.slice(0, 10))}</time>
     <p><a href="/leads/${encodeURIComponent(lead.source_id)}">Open inquiry</a></p>
     <details><summary>View inquiry</summary>${renderAnswers(lead, escapeHtml)}
@@ -80,6 +84,14 @@ export default {
         return await reviewLead(request, env, leadRoute[1], reviewHeaders, escapeHtml);
       } catch {
         return new Response("Inquiry is temporarily unavailable.", { status: 503, headers });
+      }
+    }
+    const agreementRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})\/agreement\/(owner|customer)$/.exec(url.pathname);
+    if (agreementRoute && ["GET", "HEAD", "POST"].includes(request.method)) {
+      try {
+        return await handleAgreement(request, env.ORDERS, agreementRoute[1], agreementRoute[2], headers);
+      } catch {
+        return new Response("Agreement filing is temporarily unavailable.", { status: 503, headers });
       }
     }
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", {
@@ -114,7 +126,8 @@ export default {
     let leads;
     try {
       ({ results: leads } = await env.ORDERS.prepare(
-        `SELECT leads.source, leads.source_id, leads.title, leads.submitted_at, details.answers, latest.decision
+        `SELECT leads.source, leads.source_id, leads.title, leads.submitted_at, details.answers, latest.decision,
+           owner.recorded_at AS owner_signed, customer.recorded_at AS customer_signed
          FROM custom_order_leads AS leads
          LEFT JOIN custom_order_lead_details AS details USING (source, source_id)
          LEFT JOIN custom_order_lead_decisions AS latest
@@ -123,6 +136,10 @@ export default {
              SELECT MAX(revision) FROM custom_order_lead_decisions
              WHERE source = leads.source AND source_id = leads.source_id
            )
+         LEFT JOIN custom_order_agreements AS owner
+           ON owner.source = leads.source AND owner.source_id = leads.source_id AND owner.revision = latest.revision AND owner.party = 'owner'
+         LEFT JOIN custom_order_agreements AS customer
+           ON customer.source = leads.source AND customer.source_id = leads.source_id AND customer.revision = latest.revision AND customer.party = 'customer'
          WHERE leads.source IN ('sample', 'tally-test', 'tally-live')
          ORDER BY CASE WHEN leads.source = 'tally-live' THEN 0 ELSE 1 END, leads.submitted_at DESC
          LIMIT 30`
