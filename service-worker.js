@@ -1,6 +1,6 @@
 import { estimateServiceCart } from "./service-pricing.mjs";
 export default {async fetch(request,env){
- const url=new URL(request.url),origin=request.headers.get("Origin"),allowed=env.STORE_ORIGIN==="https://zackz2022.github.io"&&origin===env.STORE_ORIGIN;
+ const url=new URL(request.url),origin=request.headers.get("Origin"),allowed=env.STORE_ORIGIN==="https://scruffybuttdigitaldesigns.com"&&origin===env.STORE_ORIGIN;
  const headers={"Content-Type":"application/json","Cache-Control":"no-store","Vary":"Origin",...(allowed?{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type"}:{})};
  const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});
  if(url.pathname==="/health"&&request.method==="GET")return json({service:"creative-cart",paymentsEnabled:false,mode:"setup"});
