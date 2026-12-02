@@ -2,6 +2,7 @@ import { agreementStatus, handleAgreement } from "./agreements.mjs";
 import { decisionStatus, renderAnswers, reviewLead } from "./lead-decisions.mjs";
 import { receiveTally } from "./tally-intake.mjs";
 import { receiveResend } from "./resend-intake.mjs";
+import { sendAgreementEmail } from "./agreement-email.mjs";
 
 const ascii = new TextEncoder();
 const decode = new TextDecoder();
@@ -78,6 +79,14 @@ export default {
     }
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });
     if (!await isOwner(request, env)) return new Response("Access denied", { status: 403, headers });
+    const emailRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})\/agreement\/email$/.exec(url.pathname);
+    if (emailRoute && request.method === "POST") {
+      try {
+        return await sendAgreementEmail(request, env, emailRoute[1], headers);
+      } catch {
+        return new Response("Resend did not confirm the agreement email. Check Resend or try again.", { status: 503, headers });
+      }
+    }
     const leadRoute = /^\/leads\/([A-Za-z0-9_-]{1,100})$/.exec(url.pathname);
     if (leadRoute && ["GET", "HEAD", "POST"].includes(request.method)) {
       const reviewHeaders = {

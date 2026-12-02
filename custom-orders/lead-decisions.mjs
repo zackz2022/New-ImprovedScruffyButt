@@ -1,4 +1,5 @@
 import { agreementFiles, agreementStatus, renderAgreement } from "./agreements.mjs";
+import { agreementEmailInfo } from "./agreement-email.mjs";
 
 const actions = {
   approve: { label: "Approve", status: "Ready for owner signature" },
@@ -36,9 +37,10 @@ function negotiableAnswers(lead) {
 
 async function loadLead(db, id) {
   return db.prepare(`
-    SELECT leads.title, details.answers, latest.decision, latest.details, COALESCE(latest.revision, 0) AS revision
+    SELECT leads.title, details.answers, latest.decision, latest.details, orders.purchase_order, COALESCE(latest.revision, 0) AS revision
     FROM custom_order_leads AS leads
     LEFT JOIN custom_order_lead_details AS details USING (source, source_id)
+    LEFT JOIN custom_order_purchase_orders AS orders USING (source, source_id)
     LEFT JOIN custom_order_lead_decisions AS latest
       ON latest.source = leads.source AND latest.source_id = leads.source_id
       AND latest.revision = (
@@ -52,7 +54,8 @@ async function loadLead(db, id) {
 function draftEmail(lead, decision, escape) {
   const { declines = [], note = "", terms = [] } = decision;
   const recipient = inquiryAnswers(lead).find(([label]) => label.toLowerCase() === "your email address")?.[1];
-  const subject = lead.decision === "decline" ? "Update on your design inquiry" : "Proposed terms for your design project";
+  const subject = (lead.purchase_order ? `[PO ${lead.purchase_order}] ` : "") +
+    (lead.decision === "decline" ? "Update on your design inquiry" : "Proposed terms for your design project");
   const intro = lead.decision === "decline"
     ? "Thank you for considering Scruffy Butt Digital Designs. We’re unable to accept your request for the following reason:"
     : "Thank you for sharing your project with us. Here are the revised terms we can agree to:";
@@ -96,7 +99,7 @@ function renderForm(path, lead, action, escape) {
     <p><button type="submit">${action === "approve" ? "Save approval" : "Save decision and email draft"}</button></p></form>`;
 }
 
-function page(path, lead, action, formId, escape, notice, files) {
+function page(path, lead, action, formId, escape, notice, files, email) {
   const nav = Object.entries(actions).map(([key, { label }]) => `<a href="${path}?action=${key}">${label}</a>`).join(" · ");
   const saved = lead.decision && lead.decision !== "approve" ? draftEmail(lead, JSON.parse(lead.details), escape) : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -110,11 +113,12 @@ function page(path, lead, action, formId, escape, notice, files) {
       .reason { display:block; } button { background:#f5d57a;color:#100c13;padding:.65rem 1rem;font:inherit;border:0;border-radius:.4rem; }
     </style></head><body><main><p><a href="/">Back to Custom Orders</a></p>
     <h1>${escape(lead.title)}</h1><p><strong>${escape(files ? agreementStatus(files) : decisionStatus(lead.decision))}</strong></p>
+    ${lead.purchase_order ? `<p>Purchase order ${escape(lead.purchase_order)}</p>` : ""}
     ${notice ? `<p role="status">${escape(notice)}</p>` : ""}
     <p>${nav}</p>
     ${action ? renderForm(path, lead, action, escape) : ""}
     ${saved}
-    ${files ? renderAgreement(path, lead, files, escape) : ""}
+    ${files ? renderAgreement(path, lead, files, escape, email) : ""}
     <h2>Customer inquiry</h2>${renderAnswers(lead, escape)}
     <p><a href="https://tally.so/forms/${escape(formId)}/submissions">Open Tally submissions for attachments</a></p>
     </main></body></html>`;
@@ -173,9 +177,14 @@ export async function reviewLead(request, env, id, headers, escape) {
   const option = url.searchParams.get("action");
   const action = Object.hasOwn(actions, option) ? option : null;
   const notice = url.searchParams.get("agreement") === "filed" ? "Signed agreement filed."
+    : url.searchParams.get("agreement") === "emailed" ? "Agreement sent through Resend."
     : url.searchParams.get("saved") === "1" ? "Decision saved." : "";
   const files = lead.decision === "approve" ? await agreementFiles(env.ORDERS, id, lead.revision) : null;
-  return new Response(request.method === "HEAD" ? null : page(url.pathname, lead, action, env.TALLY_LIVE_FORM_ID, escape, notice, files), {
+  const email = files ? {
+    ...await agreementEmailInfo(env.ORDERS, id, lead.revision),
+    enabled: Boolean(env.RESEND_API_KEY && env.RESEND_PROJECT_FROM && env.RESEND_TEST_RECIPIENT)
+  } : null;
+  return new Response(request.method === "HEAD" ? null : page(url.pathname, lead, action, env.TALLY_LIVE_FORM_ID, escape, notice, files, email), {
     headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" }
   });
 }

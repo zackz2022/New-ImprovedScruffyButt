@@ -1,4 +1,5 @@
 import { readWebhookBody } from "./tally-intake.mjs";
+import { fileAgreementReply } from "./agreement-email.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -57,15 +58,15 @@ export async function receiveResend(request, env) {
   const { email_id: emailId, to } = event.data ?? {};
   if (typeof emailId !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(emailId) ||
       !Array.isArray(to)) return reply(400);
-  if (!to.some(address => typeof address === "string" && address.trim().toLowerCase() === testRecipient)) {
-    return reply(200);
-  }
-
   try {
-    await env.ORDERS.prepare(`
-      INSERT INTO custom_order_resend_receipts (email_id, recorded_at)
-      VALUES (?, ?) ON CONFLICT(email_id) DO NOTHING
-    `).bind(emailId, new Date().toISOString()).run();
+    if (to.some(address => typeof address === "string" && address.trim().toLowerCase() === testRecipient)) {
+      await env.ORDERS.prepare(`
+        INSERT INTO custom_order_resend_receipts (email_id, recorded_at)
+        VALUES (?, ?) ON CONFLICT(email_id) DO NOTHING
+      `).bind(emailId, new Date().toISOString()).run();
+    } else {
+      await fileAgreementReply(env, event.data);
+    }
   } catch {
     return reply(503);
   }

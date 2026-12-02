@@ -40,3 +40,36 @@ CREATE TABLE IF NOT EXISTS custom_order_agreements (
   PRIMARY KEY (source, source_id, revision, party),
   FOREIGN KEY (source, source_id, revision) REFERENCES custom_order_lead_decisions (source, source_id, revision)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_purchase_orders (
+  source TEXT NOT NULL CHECK (source = 'tally-live'),
+  source_id TEXT NOT NULL,
+  purchase_order TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (source, source_id),
+  FOREIGN KEY (source, source_id) REFERENCES custom_order_leads (source, source_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_agreement_email (
+  source TEXT NOT NULL CHECK (source = 'tally-live'),
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  recipient TEXT NOT NULL,
+  reply_to TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  resend_id TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (source, source_id, revision),
+  FOREIGN KEY (source, source_id, revision) REFERENCES custom_order_lead_decisions (source, source_id, revision)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_agreement_replies (
+  email_id TEXT PRIMARY KEY NOT NULL,
+  source TEXT NOT NULL CHECK (source = 'tally-live'),
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('filed', 'needs-review')),
+  recorded_at TEXT NOT NULL,
+  FOREIGN KEY (source, source_id, revision) REFERENCES custom_order_agreement_email (source, source_id, revision)
+) WITHOUT ROWID;

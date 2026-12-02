@@ -32,4 +32,13 @@ Apply `custom-orders/schema.sql` to the Custom Orders Worker’s existing `ORDER
 2. In **Webhooks → Add Webhook**, enter the callback URL above and select `email.received`. Copy the signing secret from the webhook details into Cloudflare as the Worker secret `RESEND_WEBHOOK_SECRET`.
 3. Send a test message containing no customer data to that address. Check **Emails → Receiving** for the message and the webhook’s event log for an HTTP 200. The D1 table `custom_order_resend_receipts` should contain one row for that email ID. Replaying the event should leave the row count unchanged.
 
-This test only records the provider email ID and time for the configured test address. It does not fetch attachments or act on customer orders. The existing Tally routes continue to use their own signing secrets.
+The dedicated test address only records the provider email ID and time. It does not fetch attachments or act on customer orders. The existing Tally routes continue to use their own signing secrets.
+
+## Route agreement replies to a purchase order
+
+1. Apply the updated schema to the existing `ORDERS` database before deploying the updated Worker. New live Tally inquiries get a stable PO number at intake. Existing inquiries get a PO when the owner first sends an agreement via Resend.
+2. Add `RESEND_API_KEY` as a Worker secret. Use a key on the same Resend account that can send email and retrieve received email and attachments. Set `RESEND_PROJECT_FROM` to an address on a verified Resend sending domain. The reply address uses the receiving domain from `RESEND_TEST_RECIPIENT`.
+3. In the private workspace, approve an inquiry and upload the owner-signed PDF for its current revision. Select **Send owner-signed agreement via Resend**. The email includes the PO and revision and has a unique Reply-To address for that approval.
+4. Reply from the inquiry's email address with one signed PDF up to 1.5 MB. A matching reply files the PDF in the current agreement record. Download it from the inquiry and verify the signatures before advancing. A sender or PO mismatch, missing or ambiguous PDF, or stale revision requires manual review in Resend. Existing signed files are never replaced automatically.
+
+Use a fictional inquiry and sample PDF for the first end-to-end test. This integration covers agreements. Payment verification, copyright assignment, and project closeout use separate workflow steps.
