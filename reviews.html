@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Customer Reviews | Scruffy Butt Digital Designs</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="bookstore-reviews.css">
+</head>
+<body class="book-sales-page">
+  <main class="container section-spacing">
+    <nav aria-label="Quick links"><a href="index.html">Home</a> · <a href="bookstore.html">Bookstore</a></nav>
+    <h1>Customer Reviews</h1>
+    <p id="reviews-summary" aria-live="polite">Loading customer reviews…</p>
+    <p id="reviews-explanation" hidden>The average includes all verified checkout ratings. The reviews below were shared publicly.</p>
+    <ul class="review-list" id="reviews-list"></ul>
+    <button class="btn btn-secondary" type="button" id="reviews-more" hidden>See older reviews</button>
+  </main>
+  <script defer src="bookstore-reviews.js" data-endpoint="https://scruffybuttpaypal.zackswifey1202.workers.dev/api/bookstore-reviews"></script>
+<script defer src="bookstore-analytics.js" data-endpoint="https://scruffybuttpaypal.zackswifey1202.workers.dev/api/bookstore-analytics"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"8d6de6c7e8f84395bb03f87fc8dcb738"}'></script>
+</body>
+</html>

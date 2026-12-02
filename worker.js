@@ -1,4 +1,7 @@
 import { affiliateApi, rememberAffiliateOrder, creditAffiliateOrder } from "./affiliate-api.js";
+import { recordBookstoreActivity, recordBookstorePurchase } from "./bookstore-analytics-worker.js";
+import { bookstoreReviews, createReviewToken } from "./bookstore-reviews-worker.js";
+import { deliverFeedbackAlerts } from "./bookstore-feedback-alerts.js";
 
 const BOOK_PRICE = 29;
 const BOOK_COUNT = 55;
@@ -122,10 +125,22 @@ function isVerifiedCapture(order, capture) {
 }
 
 export default {
-  async fetch(request, env) {
+  scheduled(_controller, env, ctx) {
+    ctx.waitUntil(deliverFeedbackAlerts(env).catch(() => console.error("Unable to retry bookstore feedback alerts")));
+  },
+
+  async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const storeOrigin = env.STORE_ORIGIN || "";
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/bookstore-reviews") {
+      return bookstoreReviews(request, env, storeOrigin, ctx);
+    }
+
+    if (url.pathname === "/api/bookstore-analytics") {
+      return recordBookstoreActivity(request, env, storeOrigin, ACTIVE_BOOK_IDS);
+    }
 
     if (request.method === "OPTIONS") {
       if (!storeOrigin || origin !== storeOrigin) {
@@ -258,11 +273,19 @@ export default {
       } catch {
         console.error("Affiliate commission needs reconciliation for order", orderId);
       }
+      if (env.BOOKSTORE_ANALYTICS_DB) {
+        ctx.waitUntil(recordBookstorePurchase(
+          env.BOOKSTORE_ANALYTICS_DB, request, order, orderId, env.PAYPAL_ENVIRONMENT, ACTIVE_BOOK_IDS, MAX_QUANTITY
+        ).catch(() => console.error("Unable to record verified bookstore purchase")));
+      }
+
+      const reviewToken = await createReviewToken(env, orderId).catch(() => undefined);
       return json({
         verified: true,
         orderId,
         status: "COMPLETED",
-        amount
+        amount,
+        reviewToken
       }, 200, origin, storeOrigin);
     } catch (error) {
       console.error("Payment backend error:", error);
