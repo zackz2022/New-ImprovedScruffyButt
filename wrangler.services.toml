@@ -5,4 +5,4 @@ workers_dev = true
 
 [vars]
 PAYPAL_ENVIRONMENT = "sandbox"
-STORE_ORIGIN = "https://zackz2022.github.io"
+STORE_ORIGIN = "https://scruffybuttdigitaldesigns.com"
