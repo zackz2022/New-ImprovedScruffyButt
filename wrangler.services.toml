@@ -6,3 +6,8 @@ workers_dev = true
 [vars]
 PAYPAL_ENVIRONMENT = "sandbox"
 STORE_ORIGIN = "https://scruffybuttdigitaldesigns.com"
+
+[[d1_databases]]
+binding = "SERVICE_ORDERS_DB"
+database_name = "scruffybutt-service-orders"
+database_id = "dc349dd3-c3bd-445e-aec9-2afa2f180669"
