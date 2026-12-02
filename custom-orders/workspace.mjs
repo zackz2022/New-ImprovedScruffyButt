@@ -4,6 +4,7 @@ import { receiveTally } from "./tally-intake.mjs";
 import { receiveResend } from "./resend-intake.mjs";
 import { sendAgreementEmail } from "./agreement-email.mjs";
 import { projectCloseout } from "./project-closeout.mjs";
+import { handlePayPalEvent } from "./payment-webhook.mjs";
 
 const ascii = new TextEncoder();
 const decode = new TextDecoder();
@@ -76,6 +77,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.hostname === env.INTAKE_TEST_HOST) {
+      if (url.pathname === "/webhooks/paypal-invoices") return handlePayPalEvent(request, env);
       return url.pathname === "/webhooks/resend" ? receiveResend(request, env) : receiveTally(request, env);
     }
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });

@@ -1,6 +1,8 @@
 import { invoiceIdPattern, usdCents } from "./paypal-invoice.mjs";
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
+import { registerInvoice, settleRegisteredInvoice } from "./payment-webhook.mjs";
+import { sendCompletionNotice, sendRightsRequest } from "./project-email.mjs";
 
 const pdfLimit = 1_500_000;
 const format = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -14,6 +16,10 @@ async function loadProject(db, id) {
            project.started_at, project.work_summary, project.final_total_cents, project.final_invoice_id,
            project.final_balance_cents, project.final_payment_refs, project.settled_at, project.rights_status,
            project.delivery_summary, project.receipt_confirmed_at, project.completed_at, project.completion_record,
+           upfront.invoice_id AS pending_upfront, final.invoice_id AS pending_final,
+           rights.created_at AS rights_email_started_at, rights.resend_id AS rights_email_id, completion.resend_id AS completion_email_id,
+           EXISTS (SELECT 1 FROM custom_order_rights_replies AS reply WHERE reply.source_id = lead.source_id
+             AND reply.revision = approval.revision AND reply.outcome = 'needs-review') AS rights_reply_needs_review,
            project.rights_pdf IS NOT NULL AS has_rights_pdf, customer.recorded_at AS agreement_filed_at
     FROM custom_order_leads AS lead
     JOIN custom_order_lead_details AS details USING (source, source_id)
@@ -23,6 +29,12 @@ async function loadProject(db, id) {
       project.source_id = approval.source_id AND project.revision = approval.revision
     LEFT JOIN custom_order_agreements AS customer ON customer.source = approval.source AND
       customer.source_id = approval.source_id AND customer.revision = approval.revision AND customer.party = 'customer'
+    LEFT JOIN custom_order_pending_invoices AS upfront ON upfront.source_id = lead.source_id AND
+      upfront.revision = approval.revision AND upfront.phase = 'upfront'
+    LEFT JOIN custom_order_pending_invoices AS final ON final.source_id = lead.source_id AND
+      final.revision = approval.revision AND final.phase = 'final'
+    LEFT JOIN custom_order_rights_email AS rights ON rights.source_id = lead.source_id AND rights.revision = approval.revision
+    LEFT JOIN custom_order_completion_mail AS completion ON completion.source_id = lead.source_id AND completion.revision = approval.revision
     WHERE lead.source = 'tally-live' AND lead.source_id = ? AND approval.decision = 'approve'
       AND approval.revision = (SELECT MAX(revision) FROM custom_order_lead_decisions WHERE source = lead.source AND source_id = lead.source_id)
   `).bind(id).first();
@@ -46,26 +58,35 @@ function renderProject(id, project, env, escape) {
     next = "<p>PayPal verification is in sandbox. Use a fictional inquiry with the owner’s email address for workflow testing.</p>";
   } else if (project.completed_at) {
     next = `<p><strong>Complete</strong></p><p>Customer Projects / ${escape(project.purchase_order)} / Completed</p>
-      <p><a href="${path}/completion.txt">Download completion record</a></p>`;
+      <p><a href="${path}/completion.txt">Download completion record</a></p>
+      ${project.completion_email_id ? "<p>Completion email sent through Resend.</p>" :
+        `<p>Completion email has not been confirmed by Resend.</p>${form("send-completion", "Retry completion email")}`}`;
   } else if (!project.agreement_filed_at) {
     next = "<p>File the customer’s signed agreement before continuing.</p>";
   } else if (!project.agreement_verified_at) {
     next = `<p>Open the filed agreement and check all required signatures.</p>${form("verify-agreement", "Confirm agreement signatures")}`;
   } else if (!project.upfront_payment_refs) {
     next = `<h2>Upfront payment</h2><p>Use an existing sandbox PayPal invoice. Set its Reference to this PO and enter the agreed amount including the deposit and prepaid labor.</p>
-      ${form("verify-upfront", "Verify upfront invoice", field("invoice", "PayPal invoice ID") + field("amount", "Agreed upfront amount in USD"))}`;
+      ${project.pending_upfront ? `<p>Waiting for PayPal payment on ${escape(project.pending_upfront)}.</p>` : ""}
+      ${form("verify-upfront", "Register or verify upfront invoice", field("invoice", "PayPal invoice ID") + field("amount", "Agreed upfront amount in USD"))}`;
   } else if (!project.started_at) {
     next = form("start", "Start design");
   } else if (!project.work_summary) {
     next = form("finish", "Finish project", note("summary", "Work completed"));
   } else if (!project.settled_at) {
     next = `<h2>Final invoice</h2><p>Upfront credit ${money(project.upfront_cents)}. Enter the approved job total, including labor and extras. Use a sandbox invoice for the remaining balance and set its Reference to this PO. Leave the invoice ID blank when the balance is zero.</p>
-      ${form("verify-final", "Verify final balance", field("amount", "Approved job total in USD") +
+      ${project.pending_final ? `<p>Waiting for PayPal payment on ${escape(project.pending_final)}.</p>` : ""}
+      ${form("verify-final", "Register or verify final invoice", field("amount", "Approved job total in USD") +
         '<p><label>Final PayPal invoice ID <input name="invoice"></label></p>')}`;
   } else if (!project.rights_status) {
+    const upload = label => `<p><label>${label} <input type="file" name="pdf" accept="application/pdf,.pdf" required></label></p>`;
     next = `<h2>Copyright assignment</h2>
       ${project.has_rights_pdf ? `<p><a href="${path}/rights.pdf">Download filed assignment</a></p>${form("verify-rights", "Confirm copyright signatures")}` :
-        form("file-rights", "File copyright PDF", '<p><label>Signed assignment PDF <input type="file" name="pdf" accept="application/pdf,.pdf" required></label></p>', true)}
+        (project.rights_email_id ? "<p>Copyright request sent. A matching reply with a PDF will be filed here.</p>" :
+          project.rights_email_started_at ? form("send-rights", "Retry copyright email") :
+            form("send-rights", "Send copyright form to the test inbox", upload("Approved assignment PDF"), true)) +
+        form("file-rights", "File copyright PDF", upload("Signed assignment PDF"), true)}
+      ${project.rights_reply_needs_review ? "<p>A copyright reply needs review in Resend.</p>" : ""}
       ${form("skip-rights", "No copyright transfer required")}`;
   } else if (!project.delivery_summary) {
     next = form("deliver", "Record delivery", note("summary", "Files delivered, method, and usage instructions"));
@@ -119,6 +140,8 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
   const input = name => typeof fields.get(name) === "string" ? fields.get(name).trim() : "";
   const revision = project.revision;
   const redirect = () => respond(null, 303, { Location: path });
+  const validPdf = async pdf => pdf instanceof Blob && pdf.size >= 5 && pdf.size <= pdfLimit &&
+    await pdf.slice(0, 5).text() === "%PDF-";
 
   if (action === "verify-agreement") {
     if (!project.agreement_filed_at) return respond("File the signed agreement before verification.", 409);
@@ -136,6 +159,10 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
   }
 
   if (!project.agreement_verified_at) return respond("Confirm the agreement first.", 409);
+  if (action === "send-completion" && project.completed_at) {
+    await sendCompletionNotice(env, id, revision);
+    return redirect();
+  }
   if (action === "complete" && project.completed_at) return redirect();
   if (project.completed_at) return respond("The purchase order is already Complete.", 409);
 
@@ -155,21 +182,22 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
     if (total === null || total <= 0 || total < credit) return respond("Check the total and resolve any overpayment first.", 422);
     const due = total - credit;
     const invoiceId = input("invoice").toUpperCase();
-    let payment = null;
     if (due) {
       if (!invoiceIdPattern.test(invoiceId) || invoiceId === project.upfront_invoice_id) return respond("Enter the correct PayPal invoice ID.", 422);
       if (!env.SERVICE_INVOICES) return respond("The PayPal sandbox verifier is unavailable.", 503);
-      payment = await env.SERVICE_INVOICES.verifyInvoice({ id: invoiceId, purchaseOrder: project.purchase_order, amount: due });
-      if (!payment) return respond("PayPal has not confirmed the full invoice amount, currency, and purchase-order reference.", 409);
-    } else if (invoiceId) {
+      const invoice = await env.SERVICE_INVOICES.inspectInvoice({ id: invoiceId, amount: due, purchaseOrder: project.purchase_order });
+      if (!invoice) return respond("PayPal did not find an invoice with this PO reference and USD amount.", 409);
+      const pending = await registerInvoice(db, id, revision, final ? "final" : "upfront", invoiceId, due, total);
+      if (!pending) return respond("A different invoice or amount is registered for this step. Review the project record.", 409);
+      await settleRegisteredInvoice(env, pending, invoice.payment);
+      return redirect();
+    }
+    if (invoiceId) {
       return respond("A zero balance does not need a final invoice ID.", 422);
     }
-    const unused = "NOT EXISTS (SELECT 1 FROM custom_order_project_closeout WHERE upfront_invoice_id = ? OR final_invoice_id = ?)";
-    if (final) return update("final_total_cents = ?, final_invoice_id = ?, final_balance_cents = ?, final_payment_refs = ?, settled_at = ?",
-      "work_summary IS NOT NULL AND settled_at IS NULL AND " + unused, total, invoiceId || null, due,
-      payment ? JSON.stringify(payment.transactionIds) : "[]", timestamp(), invoiceId || null, invoiceId || null);
-    return update("upfront_invoice_id = ?, upfront_cents = ?, upfront_payment_refs = ?", "upfront_payment_refs IS NULL AND " + unused,
-      invoiceId, due, JSON.stringify(payment.transactionIds), invoiceId, invoiceId);
+    return update("final_total_cents = ?, final_balance_cents = 0, final_payment_refs = '[]', settled_at = ?",
+      "work_summary IS NOT NULL AND settled_at IS NULL AND NOT EXISTS (SELECT 1 FROM custom_order_pending_invoices AS pending " +
+      "WHERE pending.source_id = project.source_id AND pending.revision = project.revision AND pending.phase = 'final')", total, timestamp());
   }
 
   const note = input("summary");
@@ -180,9 +208,18 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
       return update("started_at = ?", "upfront_payment_refs IS NOT NULL AND started_at IS NULL", timestamp());
     case "finish":
       return update("work_summary = ?", "started_at IS NOT NULL AND work_summary IS NULL", note);
+    case "send-rights": {
+      if (!project.settled_at || project.rights_status || project.has_rights_pdf) {
+        return respond("Copyright email is unavailable for this step.", 409);
+      }
+      const pdf = fields.get("pdf");
+      if ((!project.rights_email_started_at || pdf) && !await validPdf(pdf)) return respond("Upload an approved PDF up to 1.5 MB.", 422);
+      await sendRightsRequest(env, id, project, pdf);
+      return redirect();
+    }
     case "file-rights": {
       const pdf = fields.get("pdf");
-      if (!(pdf instanceof Blob) || pdf.size < 5 || pdf.size > pdfLimit || await pdf.slice(0, 5).text() !== "%PDF-") {
+      if (!await validPdf(pdf)) {
         return respond("Upload a PDF up to 1.5 MB.", 422);
       }
       return update("rights_pdf = ?", "settled_at IS NOT NULL AND rights_status IS NULL AND rights_pdf IS NULL", await pdf.arrayBuffer());
@@ -218,8 +255,10 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
         `Receipt confirmed: ${project.receipt_confirmed_at}`, "", "Work completed", project.work_summary,
         "", "Files and delivery", project.delivery_summary, "", "Follow-up notes", note
       ].join("\n");
-      return update("completed_at = ?, completion_record = ?",
+      const done = await update("completed_at = ?, completion_record = ?",
         "settled_at IS NOT NULL AND rights_status IS NOT NULL AND delivery_summary IS NOT NULL AND receipt_confirmed_at IS NOT NULL", completed, record);
+      if (done.status === 303) await sendCompletionNotice(env, id, revision).catch(() => {});
+      return done;
     }
     default:
       return respond("Invalid project action.", 400);
