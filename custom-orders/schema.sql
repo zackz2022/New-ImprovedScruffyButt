@@ -98,3 +98,41 @@ CREATE TABLE IF NOT EXISTS custom_order_project_closeout (
   PRIMARY KEY (source, source_id, revision),
   FOREIGN KEY (source, source_id, revision) REFERENCES custom_order_lead_decisions (source, source_id, revision)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_pending_invoices (
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  phase TEXT NOT NULL CHECK (phase IN ('upfront', 'final')),
+  invoice_id TEXT NOT NULL UNIQUE,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  total_cents INTEGER NOT NULL CHECK (total_cents >= amount_cents),
+  PRIMARY KEY (source_id, revision, phase)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_rights_email (
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  sender TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  reply_to TEXT NOT NULL,
+  pdf BLOB NOT NULL,
+  created_at TEXT NOT NULL,
+  resend_id TEXT,
+  PRIMARY KEY (source_id, revision)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_rights_replies (
+  email_id TEXT PRIMARY KEY NOT NULL,
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('filed', 'needs-review')),
+  FOREIGN KEY (source_id, revision) REFERENCES custom_order_rights_email (source_id, revision)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_completion_mail (
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  resend_id TEXT NOT NULL,
+  PRIMARY KEY (source_id, revision)
+) WITHOUT ROWID;

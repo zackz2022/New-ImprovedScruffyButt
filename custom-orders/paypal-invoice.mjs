@@ -26,14 +26,11 @@ export function verifyInvoice(invoice, expected) {
   return { invoiceId: expected.id, amount: expected.amount, transactionIds };
 }
 
-export async function lookupSandboxInvoice(env, expected) {
+async function sandboxToken(env) {
   if (env.PAYPAL_ENVIRONMENT !== "sandbox" || !env.PAYPAL_CLIENT_ID || !env.PAYPAL_CLIENT_SECRET) {
     throw new Error("PayPal sandbox credentials unavailable");
   }
-  if (!invoiceIdPattern.test(expected?.id ?? "") || !/^SBDD-\d{4}-[A-F0-9]{8}$/.test(expected?.purchaseOrder ?? "") ||
-      !Number.isSafeInteger(expected.amount) || expected.amount <= 0) throw new Error("Invalid invoice details");
-  const api = "https://api-m.sandbox.paypal.com";
-  const tokenResponse = await fetch(api + "/v1/oauth2/token", {
+  const tokenResponse = await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token", {
     method: "POST",
     headers: { Authorization: "Basic " + btoa(env.PAYPAL_CLIENT_ID + ":" + env.PAYPAL_CLIENT_SECRET),
       "Content-Type": "application/x-www-form-urlencoded" },
@@ -42,10 +39,42 @@ export async function lookupSandboxInvoice(env, expected) {
   if (!tokenResponse.ok) throw new Error("PayPal authorization failed");
   const { access_token: token } = await tokenResponse.json();
   if (typeof token !== "string" || !token) throw new Error("PayPal authorization failed");
-  const response = await fetch(api + "/v2/invoicing/invoices/" + expected.id, {
+  return token;
+}
+
+async function getSandboxInvoice(env, expected) {
+  if (!invoiceIdPattern.test(expected?.id ?? "") || !/^SBDD-\d{4}-[A-F0-9]{8}$/.test(expected?.purchaseOrder ?? "") ||
+      !Number.isSafeInteger(expected.amount) || expected.amount <= 0) throw new Error("Invalid invoice details");
+  const token = await sandboxToken(env);
+  const response = await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices/" + expected.id, {
     headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(8000), redirect: "error"
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("PayPal invoice lookup failed");
-  return verifyInvoice(await response.json(), expected);
+  return response.json();
+}
+
+export async function lookupSandboxInvoice(env, expected) {
+  return verifyInvoice(await getSandboxInvoice(env, expected), expected);
+}
+
+export async function inspectSandboxInvoice(env, expected) {
+  const invoice = await getSandboxInvoice(env, expected);
+  if (invoice?.id !== expected.id || invoice?.detail?.reference !== expected.purchaseOrder ||
+      paypalCents(invoice?.amount) !== expected.amount ||
+      !["DRAFT", "SENT", "UNPAID", "PAYMENT_PENDING", "PARTIALLY_PAID", "PAID"].includes(invoice?.status)) return null;
+  return { payment: verifyInvoice(invoice, expected) };
+}
+
+export async function verifySandboxWebhook(env, event, signature) {
+  if (!env.PAYPAL_WEBHOOK_ID) throw new Error("PayPal sandbox webhook ID is missing");
+  const token = await sandboxToken(env);
+  const response = await fetch("https://api-m.sandbox.paypal.com/v1/notifications/verify-webhook-signature", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...signature, webhook_id: env.PAYPAL_WEBHOOK_ID, webhook_event: event }),
+    signal: AbortSignal.timeout(8000), redirect: "error"
+  });
+  if (!response.ok) throw new Error("PayPal signature verification is unavailable");
+  return (await response.json()).verification_status === "SUCCESS";
 }

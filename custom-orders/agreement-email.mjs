@@ -5,16 +5,16 @@ const api = "https://api.resend.com";
 const replyLocalPart = /^agreement-([a-f0-9]{32})$/;
 const pdfLimit = 1_500_000;
 
-function emailAddress(value) {
+export function emailAddress(value) {
   const address = typeof value === "string" ? value.trim().toLowerCase() : "";
   return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z0-9]+$/.test(address) ? address : "";
 }
 
-function replyDomain(env) {
+export function replyDomain(env) {
   return emailAddress(env.RESEND_TEST_RECIPIENT).split("@")[1];
 }
 
-function encodePdf(pdf) {
+export function encodePdf(pdf) {
   const chunks = [];
   for (let offset = 0; offset < pdf.length; offset += 8192) {
     chunks.push(String.fromCharCode(...pdf.subarray(offset, offset + 8192)));
@@ -22,7 +22,7 @@ function encodePdf(pdf) {
   return btoa(chunks.join(""));
 }
 
-async function resend(env, path, options = {}) {
+export async function resend(env, path, options = {}) {
   const response = await fetch(api + path, {
     ...options,
     headers: { ...options.headers, Authorization: "Bearer " + env.RESEND_API_KEY },
@@ -124,7 +124,7 @@ export async function sendAgreementEmail(request, env, leadId, headers) {
   return new Response(null, { status: 303, headers: { ...headers, Location: `/leads/${leadId}?agreement=emailed` } });
 }
 
-async function getReturnedPdf(env, emailId, mail) {
+export async function getReturnedPdf(env, emailId, mail) {
   const path = "/emails/receiving/" + emailId;
   const email = await resend(env, path);
   const subjectOrder = typeof email.subject === "string" ? /\[PO ([^\]]+)\]/i.exec(email.subject)?.[1] : null;

@@ -1,5 +1,6 @@
 import { readWebhookBody } from "./tally-intake.mjs";
 import { fileAgreementReply } from "./agreement-email.mjs";
+import { fileRightsReply } from "./project-email.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -64,7 +65,7 @@ export async function receiveResend(request, env) {
         INSERT INTO custom_order_resend_receipts (email_id, recorded_at)
         VALUES (?, ?) ON CONFLICT(email_id) DO NOTHING
       `).bind(emailId, new Date().toISOString()).run();
-    } else {
+    } else if (!await fileRightsReply(env, event.data)) {
       await fileAgreementReply(env, event.data);
     }
   } catch {
