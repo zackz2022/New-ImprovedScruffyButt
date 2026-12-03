@@ -320,7 +320,7 @@ quotePackages.forEach(([, name, price, description], index) => {
     name,
     price,
     description,
-    kit: [4, 6, 8, 9].includes(index),
+    kit: [4, 8, 9].includes(index),
     isPackage: true,
     corporate: index >= 8,
     websitePages: index === 6 ? 5 : index > 6 ? 1 : 0,
@@ -339,7 +339,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
     throw new Error("Invalid website page count");
 
   let subtotal = 0, kitCount = 0, websitePages = 0, serviceUnits = 0, customizationUnits = 0;
-  let corporate = projectType === "corporate", hasStandaloneWebsite = false, hasPackage = false;
+  let corporate = projectType === "corporate", hasStandaloneWebsite = false, hasPackage = false, hasStandaloneKit = false;
   const seen = new Set();
   for (const item of items) {
     const service = serviceCatalog.get(item?.id);
@@ -354,6 +354,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
     hasPackage ||= isPackage;
     if (!isPackage) {
       serviceUnits += quantity;
+      hasStandaloneKit ||= Boolean(service.kit);
       if (item.id.startsWith("e:") || item.id.startsWith("a:")) customizationUnits += quantity;
       if (service.websitePages) {
         hasStandaloneWebsite = true;
@@ -369,7 +370,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
     else if (hasStandaloneWebsite && (websitePages > 3 || customizationUnits > 0 || serviceUnits > 1)) {
       hours = 48; laborTier = "customized-website";
     } else if (hasStandaloneWebsite) { hours = 24; laborTier = "simple-website"; }
-    else if (serviceUnits >= 7 || hasPackage) { hours = 14; laborTier = "large-combination"; }
+    else if (serviceUnits >= 7 || hasPackage || hasStandaloneKit) { hours = 14; laborTier = "large-combination"; }
     else if (serviceUnits > 1 || customizationUnits > 0) { hours = 6; laborTier = "customized-services"; }
     else { hours = 2; laborTier = "simple-service"; }
   }
