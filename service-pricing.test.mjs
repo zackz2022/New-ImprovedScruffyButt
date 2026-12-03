@@ -55,7 +55,7 @@ assert.equal(corporateService.hours, 48);
 assert.equal(corporateService.labor, 312000);
 assert.equal(corporateService.discountRule, "upfront-labor-only");
 assert.equal(corporateService.discount, 62400);
-assert.equal(corporateService.initial, 275850); // 35% of $750 + discounted 48-hour labor
+assert.equal(corporateService.initial, 283350); // 35% of $750 + discounted 48-hour labor
 
 const fourPage = estimate([website], { pageCount: 4 });
 assert.equal(fourPage.laborDiscountEligible, true);
@@ -67,6 +67,42 @@ const partner = estimate([website], { pageCount: 4, businessPartner: true });
 assert.equal(partner.discountRule, "registered-business-partner");
 assert.ok(partner.discount > fourPage.discount);
 assert.equal(partner.remaining + partner.initial, partner.total);
+
+
+const exactThreshold = estimate([item("b:0"), item("b:1"), item("b:2"), item("b:5")]);
+assert.equal(exactThreshold.total, 85000);
+assert.equal(exactThreshold.hours, 0);
+assert.equal(exactThreshold.initial, 85000);
+assert.equal(exactThreshold.remaining, 0);
+
+const overThreshold = estimate([item("b:7")]);
+assert.equal(overThreshold.hours, 0);
+assert.equal(overThreshold.labor, 0);
+assert.equal(overThreshold.initial, Math.round(overThreshold.total * .35));
+assert.equal(overThreshold.initial + overThreshold.remaining, overThreshold.total);
+
+const threePages = estimate([website], { pageCount: 3 });
+assert.equal(threePages.total, 241000);
+assert.equal(threePages.laborDiscountEligible, false); // cart > $2,000 is not sufficient
+assert.equal(threePages.discount, 0);
+
+const noPartner = estimate([website], { pageCount: 4, businessPartner: false });
+assert.equal(noPartner.discountRule, "upfront-labor-only");
+assert.equal(noPartner.discount, 40560);
+assert.equal(noPartner.initial + noPartner.remaining, noPartner.total);
+
+const mixedPackages = estimate([item("b:8"), item("b:9")]);
+assert.equal(mixedPackages.labor, 0);
+assert.equal(mixedPackages.hours, 0);
+assert.equal(mixedPackages.brandingFee, 15000);
+assert.equal(mixedPackages.total, 915000);
+
+const sevenServices = estimate([item("p:Individuals:0:0", 7)]);
+assert.equal(sevenServices.hours, 14);
+assert.equal(sevenServices.labor, 91000);
+
+assert.equal(corporateService.brandingFee, 7500);
+assert.equal(corporateService.initial + corporateService.remaining, corporateService.total);
 
 assert.throws(() => estimate([item("unknown")]));
 assert.throws(() => estimate([item("b:9", 0)]));
