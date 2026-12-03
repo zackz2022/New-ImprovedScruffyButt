@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Custom Order Workflow Preview | Scruffy Butt Digital Designs</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    main { max-width: 58rem; padding-block: 2rem; }
+    .workflow-card { margin-block: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
+    .workflow-card input:not([type=checkbox]), .workflow-card select, .workflow-card textarea {
+      display: block; width: 100%; padding: .65rem; margin: .35rem 0 .75rem; color: #fffafa;
+      border: 1px solid #aa854d; border-radius: .5rem; background: #1d1018;
+    }
+    .workflow-card label { display: block; }
+    .workflow-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; }
+    .workflow-title { color: #f5d57a; }
+    .workflow-entry { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; padding-block: .75rem; }
+    .workflow-entry p { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .workflow-mail { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .invoice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; }
+    progress { width: 100%; accent-color: #f5d57a; }
+    .workflow-card fieldset { margin-block: 1rem; padding: .75rem; }
+    #payment-notification, #workflow-banner { padding: .65rem; border: 1px solid #d4af37; border-radius: .5rem; }
+    #workflow-banner { margin-block: .75rem; color: #f5d57a; background: #281520; }
+    #workflow-banner a { display: inline-block; margin-inline-start: .5rem; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid #f5d57a; outline-offset: .2rem; }
+    @media (max-width: 550px) { .workflow-entry { grid-template-columns: 1fr; gap: .25rem; } }
+  </style>
+  <script defer src="custom-order-preview.js"></script>
+</head>
+<body class="book-sales-page">
+  <main class="container">
+    <img src="logo.png" alt="Scruffy Butt Digital Designs" width="90" height="90">
+    <h1>Custom Orders</h1>
+    <p>Workflow preview using a sample order. Email, signing, filing, and payment actions use demonstration data.</p>
+    <section class="resource-card workflow-card" aria-labelledby="order-title">
+      <p class="workflow-title" id="order-status" role="status"></p>
+      <p id="payment-notification" role="status" hidden></p>
+      <div id="workflow-banner" role="status" hidden></div>
+      <h2 id="order-title">Birthday Party Design Package</h2>
+      <p>Jamie Example · <span id="client-email">jamie@example.test</span></p>
+      <div id="order-actions"></div>
+    </section>
+    <aside class="resource-card workflow-card" aria-labelledby="history-title">
+      <h2 id="history-title">Order history</h2>
+      <ol id="order-history"></ol>
+      <button class="btn btn-secondary" type="button" id="reset-order">Reset sample order</button>
+    </aside>
+    <section class="resource-card workflow-card" id="email-panel" aria-labelledby="email-title" hidden>
+      <h2 id="email-title">Email preview</h2>
+      <p id="email-recipient"></p>
+      <p id="email-reply-to" hidden></p>
+      <h3 id="email-subject"></h3>
+      <p class="workflow-mail" id="email-body"></p>
+      <a id="email-attachment" hidden></a>
+      <a id="email-checkout-link" href="#invoice-checkout" hidden>Open invoice checkout preview</a>
+    </section>
+  </main>
+</body>
+</html>
