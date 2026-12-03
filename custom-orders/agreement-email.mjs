@@ -25,7 +25,11 @@ export function encodePdf(pdf) {
 export async function resend(env, path, options = {}) {
   const response = await fetch(api + path, {
     ...options,
-    headers: { ...options.headers, Authorization: "Bearer " + env.RESEND_API_KEY },
+    headers: {
+      ...options.headers,
+      "User-Agent": "Scruffy-Custom-Orders/1.0",
+      Authorization: "Bearer " + env.RESEND_API_KEY
+    },
     redirect: "error",
     signal: AbortSignal.timeout(8000)
   });
@@ -95,8 +99,17 @@ export async function sendAgreementEmail(request, env, leadId, headers) {
   `).bind(token, recipient, `agreement-${token}@${domain}`, sender, new Date().toISOString(), leadId, revision).run();
 
   const mail = await db.prepare(`
-    SELECT token, recipient, reply_to, sender, resend_id, created_at FROM custom_order_agreement_email
-    WHERE source = 'tally-live' AND source_id = ? AND revision = ?
+    SELECT mail.token, mail.recipient, mail.reply_to, mail.sender, mail.resend_id, mail.created_at
+    FROM custom_order_agreement_email AS mail
+    JOIN custom_order_lead_decisions AS approval USING (source, source_id, revision)
+    WHERE mail.source = 'tally-live' AND mail.source_id = ? AND mail.revision = ?
+      AND approval.decision = 'approve' AND mail.revision = (
+        SELECT MAX(revision) FROM custom_order_lead_decisions
+        WHERE source = mail.source AND source_id = mail.source_id
+      )
+      AND NOT EXISTS (SELECT 1 FROM custom_order_agreements AS returned
+        WHERE returned.source = mail.source AND returned.source_id = mail.source_id
+          AND returned.revision = mail.revision AND returned.party = 'customer')
   `).bind(leadId, revision).first();
   if (!mail) return respond("The agreement was returned or the approval changed.", 409);
 

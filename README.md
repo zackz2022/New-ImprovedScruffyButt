@@ -1,2 +1,16 @@
-# Scruffy Butt Digital Design
-A selling platform for digital media and promoting sites
+# Scruffy Butt Digital Designs
+
+The storefront sells digital books and accepts inquiries for custom design services.
+
+- [Project workflow and branch integration](PROJECT-WORKFLOW.md)
+- [Custom Orders setup](custom-orders/README.md) and [fictional workflow preview](custom-order-preview.html)
+- [Service checkout sandbox](SERVICE-CHECKOUT-SANDBOX.md)
+- [Bookstore analytics setup](BOOKSTORE-ANALYTICS.md)
+
+Run the pricing and service checkout checks with Node 24.
+
+```sh
+node service-pricing.test.mjs
+node service-checkout.test.mjs
+node custom-orders/project-workflow.test.mjs
+```

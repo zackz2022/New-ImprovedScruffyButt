@@ -1,4 +1,4 @@
-name = "scruffybutt-services-paypal"
+name = "scruffybutt-service-estimates-preview"
 main = "service-worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = true

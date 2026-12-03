@@ -1,6 +1,6 @@
 # Scruffy Butt — Pricing & Checkout Integration
 
-Drop these files into `New-ImprovedScruffyButt` and wire the form to them.
+Historical notes for the separate production checkout API. Use [Service Checkout Sandbox](SERVICE-CHECKOUT-SANDBOX.md) for the preview in this repository. Verify schemas against the deployed service before writing a client.
 
 - `pricing.js` — the pricing engine (pure ES module, runs in the browser)
 - `catalog.json` — the live catalog: 8 services, 17 add-ons
@@ -69,7 +69,7 @@ const cart = calculateServiceCart([toCartLine(service, addons, 1)]);
 
 Base: `https://payments.scruffybuttdigitaldesigns.com`
 
-**GET /api/catalog** -> `{ services: [...], addons: [...] }`
+**GET /api/catalog** -> `{ items: [...] }` on the current production API.
 
 **POST /api/checkout**
 ```json
@@ -139,4 +139,4 @@ The redirect is not proof of payment. The webhook is what records the capture, s
 
 ## Environment
 
-Currently `PAYPAL_ENVIRONMENT=sandbox` on both Workers. Flip to `live` on `scruffybutt-services-paypal` and `scruffy-custom-orders` together — they must agree.
+The connected production checkout Worker reported live PayPal. Use the separately named preview Worker for sandbox verification. The production API and checkout sandbox have different contracts.

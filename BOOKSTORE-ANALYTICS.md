@@ -6,7 +6,7 @@ Cloudflare Web Analytics provides country, visit, and page-path reporting. The s
 
 1. Create a D1 database for bookstore analytics and apply `bookstore-analytics.sql`.
 2. Bind the database as `BOOKSTORE_ANALYTICS_DB` on the Worker handling the storefront's PayPal orders. Set a randomly generated secret named `BOOKSTORE_ANALYTICS_IP_KEY` before enabling the tracking script.
-3. Deploy the updated Worker before deploying the matching storefront. If using a different Worker hostname, point the `data-endpoint` attributes on the storefront at that Worker's `/api/bookstore-analytics` route.
+3. Deploy the updated Worker before enabling the storefront script. Set `endpoint` in `bookstore-analytics.js` to the verified Worker's `/api/bookstore-analytics` URL when ready to collect events.
 4. Test a sandbox checkout. A verified capture should produce one sales row per book. Retrying the same capture should preserve the same counts.
 
 The visit marker starts a visit after 30 minutes of inactivity in a tab or at the first interaction of a new UTC day. The visit key is a daily HMAC of the Cloudflare-provided IP address and is stored separately from click and catalog events. The key can represent more than one visitor behind a shared connection. The visit handler removes daily keys outside the last 30 days.
@@ -35,7 +35,7 @@ Set `RESEND_API_KEY` as a Worker secret. Set `BOOKSTORE_FEEDBACK_FROM` to the ve
 
 The public link becomes visible after the first eligible live review. A review can appear when the buyer opts in, rates the experience four or five stars, and leaves written feedback that the word filter classifies as positive. Low ratings and flagged wording are sent privately to the business. All valid live checkout ratings feed the displayed average. The word filter is intentionally conservative with mixed wording.
 
-If the review API is hosted at a different Worker URL, update the endpoint on `index.html`, `bookstore.html`, `index.github.html`, and `reviews.html`.
+The browser feature is disabled until an endpoint is configured. Before setting `endpoint` in `bookstore-reviews.js`, decide on publication criteria that apply equally across ratings and tie invitations to the verified buyer.
 
 ## Send a review request three days after purchase
 

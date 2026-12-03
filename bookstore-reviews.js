@@ -1,5 +1,5 @@
 (() => {
-  const endpoint = document.currentScript?.dataset.endpoint;
+  const endpoint = ""; // Set the verified review endpoint before enabling this feature.
   if (!endpoint) return;
 
   const reviewLinks = document.querySelectorAll("[data-review-link]");

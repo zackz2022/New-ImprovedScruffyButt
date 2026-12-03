@@ -1,5 +1,5 @@
 (() => {
-  const endpoint = document.currentScript?.dataset.endpoint;
+  const endpoint = ""; // Set the verified analytics endpoint before enabling this feature.
   if (!endpoint || navigator.globalPrivacyControl || navigator.doNotTrack === "1") return;
 
   const page = location.pathname;

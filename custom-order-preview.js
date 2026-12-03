@@ -51,6 +51,7 @@ const projectFiles = new Map();
 function resetOrder() {
   for (const url of current?.objectUrls ?? []) URL.revokeObjectURL(url);
   projectFiles.clear();
+  const purchaseOrder = `SBDD-${new Date().getUTCFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
   current = {
     stage: "lead",
     terms: originalTerms.map(row => [...row]),
@@ -65,12 +66,11 @@ function resetOrder() {
     notification: "",
     signingPages: 0,
     signingStartedAt: null,
-    returnedPdf: null,
-    purchaseOrder: null,
+    purchaseOrder,
     depositPaid: null,
     notes: [],
     invoice: null,
-    history: ["Sample inquiry received"],
+    history: [`Sample inquiry received · purchase order ${purchaseOrder} assigned.`],
     email: null
   };
   render();
@@ -247,11 +247,12 @@ function sendCustomerAgreement() {
 }
 
 function rememberReturnedPdf(file) {
-  current.returnedPdf = file;
+  const filed = { ...file, name: `${current.purchaseOrder}-signed-agreement.pdf` };
+  projectFiles.set(current.purchaseOrder, filed);
   current.signingPages = signingPageCount;
   recordEmail("Re: Your customer agreement is ready to sign",
-    "Hi, the signed customer agreement is attached. Thank you!", file, businessEmail);
-  setStage("returned", "Signed customer agreement received. Ready to create a purchase order.");
+    "Hi, the signed customer agreement is attached. Thank you!", filed, businessEmail);
+  setStage("returned", `Signed agreement filed under ${current.purchaseOrder}.`);
 }
 
 async function validPdf(file) {
@@ -297,13 +298,6 @@ function showClientSigning() {
   });
   actionPanel.append(paragraph("Secure signing page"), progress, paragraph(`${current.signingPages} of ${signingPageCount} pages signed · ${estimated}`),
     actions(next, reply), labeledField("Add a signed PDF received by email", upload), uploadStatus);
-}
-
-function createPurchaseOrder() {
-  current.purchaseOrder = `SBDD-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-  current.returnedPdf.name = `${current.purchaseOrder}-signed-agreement.pdf`;
-  projectFiles.set(current.purchaseOrder, current.returnedPdf);
-  setStage("queued", `Purchase order ${current.purchaseOrder} assigned. Signed PDF filed under Customer Projects.`);
 }
 
 function showFiledAgreement() {
@@ -453,6 +447,7 @@ function showInvoice() {
   form.addEventListener("submit", event => {
     event.preventDefault();
     current.invoice = collect();
+    current.email = null;
     setStage("billed", `Invoice preview prepared for ${current.purchaseOrder}.`);
   });
   actionPanel.append(form);
@@ -682,7 +677,7 @@ function updateWorkflowBanner() {
   const banner = document.getElementById("workflow-banner");
   const latestSignedForm = current.rightsPdfs.at(-1);
   const detail = {
-    returned: "The signed agreement is available. Create a purchase order.",
+    returned: "The signed agreement is filed under the assigned purchase order.",
     tradeoff: latestSignedForm ? "The returned copyright paperwork is filed. Verify all signatures to continue." : "",
     ready: "The signed copyright forms are verified. The completion checklist is ready.",
     completed: "The completed workflow record is filed under this purchase order."
@@ -699,6 +694,7 @@ function updateWorkflowBanner() {
 
 function render() {
   document.getElementById("order-status").textContent = labels[current.stage];
+  document.getElementById("order-purchase-order").textContent = `Purchase order ${current.purchaseOrder}`;
   const notification = document.getElementById("payment-notification");
   notification.hidden = !current.notification;
   notification.textContent = current.notification;
@@ -749,8 +745,9 @@ function render() {
       showClientSigning();
       break;
     case "returned":
-      actionPanel.append(paragraph("The returned PDF is ready to file."),
-        actions(button("Create purchase order", createPurchaseOrder, true)));
+      showFiledAgreement();
+      actionPanel.append(actions(button("Queue for design", () =>
+        setStage("queued", "Sample signatures confirmed and project queued for design."), true)));
       break;
     case "queued": {
       showFiledAgreement();

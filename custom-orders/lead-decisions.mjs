@@ -37,7 +37,9 @@ function negotiableAnswers(lead) {
 
 async function loadLead(db, id) {
   return db.prepare(`
-    SELECT leads.title, details.answers, latest.decision, latest.details, orders.purchase_order, COALESCE(latest.revision, 0) AS revision
+    SELECT leads.title, details.answers, latest.decision, latest.details, orders.purchase_order, COALESCE(latest.revision, 0) AS revision,
+      EXISTS (SELECT 1 FROM custom_order_project_closeout AS project WHERE project.source = leads.source
+        AND project.source_id = leads.source_id AND project.completed_at IS NOT NULL) AS has_completed_project
     FROM custom_order_leads AS leads
     LEFT JOIN custom_order_lead_details AS details USING (source, source_id)
     LEFT JOIN custom_order_purchase_orders AS orders USING (source, source_id)
@@ -119,7 +121,7 @@ function page(path, lead, action, formId, escape, notice, files, email) {
     ${action ? renderForm(path, lead, action, escape) : ""}
     ${saved}
     ${files ? renderAgreement(path, lead, files, escape, email) : ""}
-    ${files ? `<p><a href="${path}/project">Open project closeout</a></p>` : ""}
+    ${files || lead.has_completed_project ? `<p><a href="${path}/project">${lead.has_completed_project ? "Open completed project" : "Open project closeout"}</a></p>` : ""}
     <h2>Customer inquiry</h2>${renderAnswers(lead, escape)}
     <p><a href="https://tally.so/forms/${escape(formId)}/submissions">Open Tally submissions for attachments</a></p>
     </main></body></html>`;

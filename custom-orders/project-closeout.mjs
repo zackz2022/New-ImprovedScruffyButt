@@ -1,7 +1,7 @@
 import { invoiceIdPattern, usdCents } from "./paypal-invoice.mjs";
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
-import { registerInvoice, settleRegisteredInvoice } from "./payment-webhook.mjs";
+import { registerInvoice, reverifyUpfrontInvoice, settleRegisteredInvoice } from "./payment-webhook.mjs";
 import { sendCompletionNotice, sendRightsRequest } from "./project-email.mjs";
 
 const pdfLimit = 1_500_000;
@@ -36,7 +36,10 @@ async function loadProject(db, id) {
     LEFT JOIN custom_order_rights_email AS rights ON rights.source_id = lead.source_id AND rights.revision = approval.revision
     LEFT JOIN custom_order_completion_mail AS completion ON completion.source_id = lead.source_id AND completion.revision = approval.revision
     WHERE lead.source = 'tally-live' AND lead.source_id = ? AND approval.decision = 'approve'
-      AND approval.revision = (SELECT MAX(revision) FROM custom_order_lead_decisions WHERE source = lead.source AND source_id = lead.source_id)
+      AND (project.completed_at IS NOT NULL OR approval.revision = (
+        SELECT MAX(revision) FROM custom_order_lead_decisions WHERE source = lead.source AND source_id = lead.source_id
+      ))
+    ORDER BY (project.completed_at IS NOT NULL) DESC, approval.revision DESC LIMIT 1
   `).bind(id).first();
 }
 
@@ -194,6 +197,10 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
     }
     if (invoiceId) {
       return respond("A zero balance does not need a final invoice ID.", 422);
+    }
+    if (!env.SERVICE_INVOICES) return respond("The PayPal sandbox verifier is unavailable.", 503);
+    if (!await reverifyUpfrontInvoice(env, project)) {
+      return respond("The upfront invoice is no longer fully paid. Review PayPal before settling the project.", 409);
     }
     return update("final_total_cents = ?, final_balance_cents = 0, final_payment_refs = '[]', settled_at = ?",
       "work_summary IS NOT NULL AND settled_at IS NULL AND NOT EXISTS (SELECT 1 FROM custom_order_pending_invoices AS pending " +

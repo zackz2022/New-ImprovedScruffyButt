@@ -45,7 +45,7 @@ Use a fictional inquiry and sample PDF for the first end-to-end test. This integ
 
 ## Sandbox payment verification and closeout
 
-Apply the updated schema to the existing Orders database before deploying the Custom Orders Worker. Deploy `paypal-invoice-worker.mjs` and `paypal-invoice.mjs` to the separate `scruffybutt-services-paypal` Worker. Configure the Custom Orders Worker service binding `SERVICE_INVOICES` to its named `CustomOrderInvoices` entrypoint. The verifier uses the existing PayPal sandbox app credentials and performs read-only invoice lookups.
+Apply the updated schema to the existing Orders database before deploying the Custom Orders Worker. Use `wrangler.custom-orders-invoices-sandbox.toml` to build the isolated `scruffybutt-custom-order-invoices-sandbox` verifier. In an isolated Custom Orders test deployment, point `SERVICE_INVOICES` to that service's named `CustomOrderInvoices` entrypoint. The verifier uses PayPal sandbox app credentials and performs read-only invoice lookups. The production checkout Worker is a separate deployment.
 
 1. Submit a fictional inquiry through the Design Project Inquiry form using the workspace owner email. Approve the inquiry and file the owner and customer sample agreement PDFs. Open **Project closeout** and confirm the signatures. Keep sample files and payments in sandbox.
 2. In PayPal sandbox, prepare an upfront invoice with the PO in its **Reference** field and the approved upfront amount in USD. Use the approved Creative Cart terms for that amount. Enter its `INV2-…` ID and the exact amount and select **Register or verify upfront invoice**. **Start design** becomes available once PayPal confirms that invoice is fully paid.
@@ -55,6 +55,6 @@ Apply the updated schema to the existing Orders database before deploying the Cu
 
 ## Activate automatic sandbox invoice updates
 
-On the PayPal sandbox app used by `scruffybutt-services-paypal`, register `https://intake-test.scruffybuttdigitaldesigns.com/webhooks/paypal-invoices` for `INVOICING.INVOICE.PAID`. Set `PAYPAL_WEBHOOK_ID` on that Worker using the registered webhook ID. The callback verifies the event with PayPal and independently looks up a registered invoice before recording a payment. Pending or partial payments do not advance the project. Register the upfront and final invoice before paying so events can be matched. If payment arrives early, use the manual verification button after registration.
+On the PayPal sandbox app used by the invoice verifier, register the isolated test callback host at `/webhooks/paypal-invoices` for `INVOICING.INVOICE.PAID`. Set `PAYPAL_WEBHOOK_ID` on that Worker using the registered webhook ID. The callback verifies the event with PayPal and independently looks up a registered invoice before recording a payment. Pending or partial payments do not advance the project. Register the upfront and final invoice before paying so events can be matched. If payment arrives early, use the manual verification button after registration.
 
 The verifier uses sandbox credentials and performs read-only invoice lookups. This workflow is restricted to fictional inquiries using the configured owner email. Automatic delivery emails and live PayPal checkout have separate activation requirements.

@@ -20,13 +20,27 @@ export async function registerInvoice(db, sourceId, revision, phase, invoiceId, 
   return pending?.invoice_id === invoiceId && pending.amount_cents === amount && pending.total_cents === total ? pending : null;
 }
 
+export function reverifyUpfrontInvoice(env, project) {
+  return env.SERVICE_INVOICES.verifyInvoice({
+    id: project.upfront_invoice_id, amount: project.upfront_cents, purchaseOrder: project.purchase_order
+  });
+}
+
 export async function settleRegisteredInvoice(env, pending, lookupResult) {
   const payment = lookupResult === undefined ? await env.SERVICE_INVOICES.verifyInvoice({
     id: pending.invoice_id, amount: pending.amount_cents, purchaseOrder: pending.purchase_order
   }) : lookupResult;
   if (!payment) return false;
-  const refs = JSON.stringify(payment.transactionIds);
   const upfront = pending.phase === "upfront";
+  if (!upfront) {
+    const saved = await env.ORDERS.prepare(`
+      SELECT upfront_invoice_id, upfront_cents FROM custom_order_project_closeout
+      WHERE source = 'tally-live' AND source_id = ? AND revision = ?
+        AND upfront_payment_refs IS NOT NULL AND settled_at IS NULL
+    `).bind(pending.source_id, pending.revision).first();
+    if (!saved || !await reverifyUpfrontInvoice(env, { ...saved, purchase_order: pending.purchase_order })) return false;
+  }
+  const refs = JSON.stringify(payment.transactionIds);
   const set = upfront ? "upfront_invoice_id = ?, upfront_cents = ?, upfront_payment_refs = ?" :
     "final_invoice_id = ?, final_balance_cents = ?, final_payment_refs = ?, final_total_cents = ?, settled_at = ?";
   const guard = upfront ? "upfront_payment_refs IS NULL" : "settled_at IS NULL AND work_summary IS NOT NULL";
