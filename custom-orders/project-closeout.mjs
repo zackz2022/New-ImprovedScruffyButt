@@ -2,7 +2,7 @@ import { invoiceIdPattern, usdCents } from "./paypal-invoice.mjs";
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
 import { registerInvoice, reverifyUpfrontInvoice, settleRegisteredInvoice } from "./payment-webhook.mjs";
-import { sendCompletionNotice, sendRightsRequest } from "./project-email.mjs";
+import { queueRightsRequest, sendCompletionNotice, sendRightsRequest } from "./project-email.mjs";
 
 const pdfLimit = 1_500_000;
 const format = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -56,6 +56,17 @@ function renderProject(id, project, env, escape) {
   const form = (action, label, inputs = "", files = false) => `<form method="post" action="${path}"${files ? ' enctype="multipart/form-data"' : ""}>
     <input type="hidden" name="revision" value="${project.revision}"><input type="hidden" name="action" value="${action}">
     ${inputs}<p><button type="submit">${label}</button></p></form>`;
+  const upload = label => `<p><label>${label} <input type="file" name="pdf" accept="application/pdf,.pdf" required></label></p>`;
+  const rights = () => `<section><h2>Section 4 · Copyright transfer</h2>
+    <p>File and confirm the signed Section 4 under this purchase order. Delivery also requires fully verified payment.</p>
+    ${project.rights_status === "verified" ? "<p>Copyright signatures verified.</p>" :
+      project.has_rights_pdf ? `<p><a href="${path}/rights.pdf">Download filed Section 4</a></p>${form("verify-rights", "Confirm copyright signatures")}` :
+        (project.rights_email_id ? "<p>Copyright request sent. A matching reply with a PDF will be filed here.</p>" :
+          project.rights_email_started_at ? form("send-rights", "Retry Section 4 email") :
+            form("send-rights", "Send Section 4 to the test inbox", upload("Approved Section 4 PDF"), true)) +
+        form("file-rights", "File signed Section 4 PDF", upload("Signed Section 4 PDF"), true)}
+    ${project.rights_reply_needs_review ? "<p>A copyright reply needs review in Resend.</p>" : ""}
+    </section>`;
   let next = "";
   if (!sandboxOrder(project, env)) {
     next = "<p>PayPal verification is in sandbox. Use a fictional inquiry with the owner’s email address for workflow testing.</p>";
@@ -75,22 +86,15 @@ function renderProject(id, project, env, escape) {
   } else if (!project.started_at) {
     next = form("start", "Start design");
   } else if (!project.work_summary) {
-    next = form("finish", "Finish project", note("summary", "Work completed"));
+    next = `<p><strong>In Design</strong></p><p>Starting the invoice requests the Section 4 signature. Do not include Section 4 in the initial agreement.</p>
+      ${form("start-invoice", "Start Invoice &amp; send Section 4", note("summary", "Work completed") + upload("Approved Section 4 PDF"), true)}`;
   } else if (!project.settled_at) {
     next = `<h2>Final invoice</h2><p>Upfront credit ${money(project.upfront_cents)}. Enter the approved job total, including labor and extras. Use a sandbox invoice for the remaining balance and set its Reference to this PO. Leave the invoice ID blank when the balance is zero.</p>
       ${project.pending_final ? `<p>Waiting for PayPal payment on ${escape(project.pending_final)}.</p>` : ""}
       ${form("verify-final", "Register or verify final invoice", field("amount", "Approved job total in USD") +
-        '<p><label>Final PayPal invoice ID <input name="invoice"></label></p>')}`;
-  } else if (!project.rights_status) {
-    const upload = label => `<p><label>${label} <input type="file" name="pdf" accept="application/pdf,.pdf" required></label></p>`;
-    next = `<h2>Copyright assignment</h2>
-      ${project.has_rights_pdf ? `<p><a href="${path}/rights.pdf">Download filed assignment</a></p>${form("verify-rights", "Confirm copyright signatures")}` :
-        (project.rights_email_id ? "<p>Copyright request sent. A matching reply with a PDF will be filed here.</p>" :
-          project.rights_email_started_at ? form("send-rights", "Retry copyright email") :
-            form("send-rights", "Send copyright form to the test inbox", upload("Approved assignment PDF"), true)) +
-        form("file-rights", "File copyright PDF", upload("Signed assignment PDF"), true)}
-      ${project.rights_reply_needs_review ? "<p>A copyright reply needs review in Resend.</p>" : ""}
-      ${form("skip-rights", "No copyright transfer required")}`;
+        '<p><label>Final PayPal invoice ID <input name="invoice"></label></p>')}` + rights();
+  } else if (project.rights_status !== "verified") {
+    next = rights();
   } else if (!project.delivery_summary) {
     next = form("deliver", "Record delivery", note("summary", "Files delivered, method, and usage instructions"));
   } else if (!project.receipt_confirmed_at) {
@@ -208,20 +212,39 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
   }
 
   const note = input("summary");
-  if (note.length > 3000 || (["finish", "deliver"].includes(action) && !note)) return respond("Enter the required details within 3,000 characters.", 422);
+  if (note.length > 3000 || (["start-invoice", "deliver"].includes(action) && !note)) return respond("Enter the required details within 3,000 characters.", 422);
 
   switch (action) {
     case "start":
       return update("started_at = ?", "upfront_payment_refs IS NOT NULL AND started_at IS NULL", timestamp());
-    case "finish":
-      return update("work_summary = ?", "started_at IS NOT NULL AND work_summary IS NULL", note);
+    case "start-invoice": {
+      if (!project.started_at || project.work_summary) return respond("Start Invoice is only available from In Design.", 409);
+      const pdf = fields.get("pdf");
+      if (!await validPdf(pdf)) return respond("Upload the approved Section 4 PDF, up to 1.5 MB.", 422);
+      if (!env.RESEND_PROJECT_FROM || !env.RESEND_TEST_RECIPIENT || !env.RESEND_API_KEY) {
+        return respond("The owner-only sandbox email setup is incomplete. The project remains In Design.", 503);
+      }
+      const transition = db.prepare(`
+        UPDATE custom_order_project_closeout AS project SET work_summary = ?
+        WHERE source = 'tally-live' AND source_id = ? AND revision = ? AND started_at IS NOT NULL AND work_summary IS NULL
+          AND completed_at IS NULL AND revision = (SELECT MAX(revision) FROM custom_order_lead_decisions
+          WHERE source = project.source AND source_id = project.source_id)
+      `).bind(note, id, revision);
+      const queued = await queueRightsRequest(env, id, project, pdf, transition);
+      if (!queued) return respond("The project has changed. Open it again.", 409);
+      // Keep the outbox item for retries if the provider response is missing or uncertain.
+      await sendRightsRequest(env, id, project).catch(() => {});
+      return redirect();
+    }
     case "send-rights": {
-      if (!project.settled_at || project.rights_status || project.has_rights_pdf) {
+      if (!project.work_summary || project.rights_status === "verified" || project.has_rights_pdf) {
         return respond("Copyright email is unavailable for this step.", 409);
       }
       const pdf = fields.get("pdf");
       if ((!project.rights_email_started_at || pdf) && !await validPdf(pdf)) return respond("Upload an approved PDF up to 1.5 MB.", 422);
-      await sendRightsRequest(env, id, project, pdf);
+      if (pdf && !project.rights_email_started_at) await queueRightsRequest(env, id, project, pdf);
+      try { await sendRightsRequest(env, id, project); }
+      catch { return respond("Section 4 sending is unconfirmed. Check the sandbox email setup or provider before retrying.", 503); }
       return redirect();
     }
     case "file-rights": {
@@ -229,18 +252,16 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
       if (!await validPdf(pdf)) {
         return respond("Upload a PDF up to 1.5 MB.", 422);
       }
-      return update("rights_pdf = ?", "settled_at IS NOT NULL AND rights_status IS NULL AND rights_pdf IS NULL", await pdf.arrayBuffer());
+      return update("rights_pdf = ?, rights_status = NULL", "work_summary IS NOT NULL AND (rights_status IS NULL OR rights_status = 'not-required') AND rights_pdf IS NULL", await pdf.arrayBuffer());
     }
     case "verify-rights":
-      return update("rights_status = 'verified'", "settled_at IS NOT NULL AND rights_status IS NULL AND rights_pdf IS NOT NULL");
-    case "skip-rights":
-      return update("rights_status = 'not-required'", "settled_at IS NOT NULL AND rights_status IS NULL AND rights_pdf IS NULL");
+      return update("rights_status = 'verified'", "work_summary IS NOT NULL AND rights_status IS NULL AND rights_pdf IS NOT NULL");
     case "deliver":
-      return update("delivery_summary = ?", "settled_at IS NOT NULL AND rights_status IS NOT NULL AND delivery_summary IS NULL", note);
+      return update("delivery_summary = ?", "settled_at IS NOT NULL AND rights_status = 'verified' AND delivery_summary IS NULL", note);
     case "confirm-receipt":
       return update("receipt_confirmed_at = ?", "delivery_summary IS NOT NULL AND receipt_confirmed_at IS NULL", timestamp());
     case "complete": {
-      if (!project.settled_at || !project.rights_status || !project.delivery_summary || !project.receipt_confirmed_at) {
+      if (!project.settled_at || project.rights_status !== "verified" || !project.delivery_summary || !project.receipt_confirmed_at) {
         return respond("Settle the invoice and verify rights and delivery before completing the file.", 409);
       }
       if (!env.SERVICE_INVOICES) return respond("The PayPal sandbox verifier is unavailable.", 503);
@@ -263,7 +284,7 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
         "", "Files and delivery", project.delivery_summary, "", "Follow-up notes", note
       ].join("\n");
       const done = await update("completed_at = ?, completion_record = ?",
-        "settled_at IS NOT NULL AND rights_status IS NOT NULL AND delivery_summary IS NOT NULL AND receipt_confirmed_at IS NOT NULL", completed, record);
+        "settled_at IS NOT NULL AND rights_status = 'verified' AND delivery_summary IS NOT NULL AND receipt_confirmed_at IS NOT NULL", completed, record);
       if (done.status === 303) await sendCompletionNotice(env, id, revision).catch(() => {});
       return done;
     }

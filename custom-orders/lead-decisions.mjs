@@ -83,6 +83,13 @@ function renderForm(path, lead, action, escape) {
   const notes = `<label>${action === "decline" ? "Additional reason for the client" : "Additional terms for the client"}
       <textarea rows="3" name="note" maxlength="2000">${escape(prior.note ?? "")}</textarea></label>`;
   let inputs = "<p>Record your decision and mark this inquiry ready for your signature.</p>";
+  if (action === "approve" && lead.decision === "negotiate") {
+    inputs += `<p>The client must accept counteroffer revision ${lead.revision} before approval. Save their acceptance with the purchase order.</p>
+      <p><label><input type="checkbox" name="accepted-revision" value="${lead.revision}" required>
+      I checked the client’s acceptance of this exact revision.</label></p>
+      <label>Acceptance reference (for example, recorded message ID)
+        <input name="acceptance-reference" maxlength="250" required></label>`;
+  }
   if (action === "decline") {
     inputs = `<fieldset><legend>Suggested reasons</legend>${reasons.map((reason, i) =>
       `<label class="reason"><input type="checkbox" name="reason" value="${i}"${prior.declines?.includes(reason) ? " checked" : ""}> ${escape(reason)}</label>`
@@ -116,6 +123,8 @@ function page(path, lead, action, formId, escape, notice, files, email) {
     </style></head><body><main><p><a href="/">Back to Custom Orders</a></p>
     <h1>${escape(lead.title)}</h1><p><strong>${escape(files ? agreementStatus(files) : decisionStatus(lead.decision))}</strong></p>
     ${lead.purchase_order ? `<p>Purchase order ${escape(lead.purchase_order)}</p>` : ""}
+    ${lead.decision === "approve" && JSON.parse(lead.details).acceptedNegotiationRevision ?
+      "<p>Negotiated acceptance recorded. File the signed counteroffer and send it before the Customer Agreement Sections 1–3. Do not include Section 4.</p>" : ""}
     ${notice ? `<p role="status">${escape(notice)}</p>` : ""}
     <p>${nav}</p>
     ${action ? renderForm(path, lead, action, escape) : ""}
@@ -141,6 +150,12 @@ async function saveDecision(request, db, id, lead) {
   if (form.get("revision") !== String(lead.revision)) return 409;
   const note = form.get("note")?.trim() ?? "";
   let details = {};
+  if (action === "approve" && lead.decision === "negotiate") {
+    const reference = form.get("acceptance-reference")?.trim() ?? "";
+    if (form.get("accepted-revision") !== String(lead.revision) || !reference || reference.length > 250) return 428;
+    const offer = JSON.parse(lead.details);
+    details = { acceptedNegotiationRevision: lead.revision, acceptanceReference: reference, acceptedOffer: offer };
+  }
   if (action === "decline") {
     const selected = form.getAll("reason");
     const declines = reasons.filter((_, i) => selected.includes(String(i)));
@@ -173,6 +188,7 @@ export async function reviewLead(request, env, id, headers, escape) {
     if (status === 303) return new Response(null, { status, headers: { ...headers, Location: `${url.pathname}?saved=1` } });
     const message = ({
       400: "Invalid decision.", 403: "Request origin was rejected.", 409: "A newer decision is already saved. Open the inquiry again.",
+      428: "Confirm client acceptance of this exact negotiation revision and enter its record reference.",
       413: "This decision is too long.", 415: "Unsupported form format.", 422: "Enter a reason or proposed terms within the field limits."
     })[status];
     return new Response(`${message} Return to the inquiry using your browser's Back button.`, { status, headers });
