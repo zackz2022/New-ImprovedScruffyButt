@@ -25,7 +25,7 @@ export function renderAgreement(path, lead, files, escape, email) {
   const recipient = /^[\w.!#$%&'*+=^_`{|}~-]+@[a-z0-9.-]+\.[a-z0-9]+$/i.test(customer ?? "") ? customer : "";
   const subject = (lead.purchase_order ? `[PO ${lead.purchase_order}] ` : "") + "Your Scruffy Butt Digital Designs agreement";
   const message = "Attached is your project agreement. Please review the terms, complete the applicable fields and initials, and sign where indicated. Reply to this email with the signed PDF attached. Thank you!";
-  const mailto = recipient ? `mailto:${encodeURIComponent(recipient).replace("%40","@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}` : "";
+  const mailto = recipient ? `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}` : "";
   return `<section><h2>Customer agreement</h2>
     <p><a href="${template}">Download the approved Sections 1–3 PDF</a>. Finalize Section 4 privately for this project and include it in the agreement packet before sending.</p>
     ${files.owner ? download("owner", "Download owner-signed PDF") : partyForm("owner", "Upload the owner-signed agreement packet (PDF)")}
