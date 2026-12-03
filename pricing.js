@@ -291,7 +291,7 @@ const quoteBundleExtras = [
 ];
 
 export const serviceCatalog = new Map();
-const kits = new Set(["Brand identity kit", "Corporate branding kit", "Social media kit", "Creator branding kit"]);
+const kits = new Set(["Brand identity kit", "Corporate branding kit", "Social media kit", "Creator branding kit", "Sports team branding", "Music artist branding", "Gaming brand identity"]);
 for (const [group, rows] of Object.entries(quoteServices)) {
   rows.forEach(([name, ...prices], index) => {
     quoteTiers.forEach((tier, tierIndex) => {
@@ -320,7 +320,8 @@ quotePackages.forEach(([, name, price, description], index) => {
     name,
     price,
     description,
-    kit: name === "Business Brand Launch",
+    kit: [4, 6, 8, 9].includes(index),
+    isPackage: true,
     corporate: index >= 8,
     websitePages: index === 6 ? 5 : index > 6 ? 1 : 0,
     extendedWebsite: index >= 6
@@ -328,68 +329,76 @@ quotePackages.forEach(([, name, price, description], index) => {
 });
 quoteBundleExtras.forEach(([name, price], index) => serviceCatalog.set("a:" + index, { name, price }));
 
-export function estimateServiceCart(items, { projectType = "individual", pageCount } = {}) {
-  if (!Array.isArray(items) || !items.length || items.length > serviceCatalog.size) {
+// Client Experience quote estimator. Packages are flat-priced; standalone
+// services receive a single scoped labor allowance rather than stacked blocks.
+export function estimateServiceCart(items, { projectType = "individual", pageCount, businessPartner = false } = {}) {
+  if (!Array.isArray(items) || !items.length || items.length > serviceCatalog.size)
     throw new Error("Invalid service cart");
-  }
-  if (projectType !== "individual" && projectType !== "corporate") {
-    throw new Error("Invalid project type");
-  }
-  if (pageCount !== undefined && (!Number.isSafeInteger(pageCount) || pageCount < 1)) {
+  if (!["individual", "corporate"].includes(projectType)) throw new Error("Invalid project type");
+  if (pageCount !== undefined && (!Number.isSafeInteger(pageCount) || pageCount < 1))
     throw new Error("Invalid website page count");
-  }
 
-  let subtotal = 0;
-  let corporate = projectType === "corporate";
-  let kit = false;
-  let extendedWebsite = false;
-  let minimumWebsitePages = 0;
+  let subtotal = 0, kitCount = 0, websitePages = 0, serviceUnits = 0, customizationUnits = 0;
+  let corporate = projectType === "corporate", hasStandaloneWebsite = false, hasPackage = false;
   const seen = new Set();
   for (const item of items) {
     const service = serviceCatalog.get(item?.id);
     const quantity = item?.quantity;
-    if (!service || seen.has(item.id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+    if (!service || seen.has(item.id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20)
       throw new Error("Invalid service or quantity");
-    }
     seen.add(item.id);
-    subtotal += service.price * 100 * quantity;
+    const isPackage = Boolean(service.isPackage);
+    subtotal += Math.round(service.price * 100) * quantity;
+    kitCount += Number(Boolean(service.kit)) * quantity;
     corporate ||= Boolean(service.corporate);
-    kit ||= Boolean(service.kit);
-    extendedWebsite ||= Boolean(service.extendedWebsite);
-    minimumWebsitePages += (service.websitePages ?? 0) * quantity;
+    hasPackage ||= isPackage;
+    if (!isPackage) {
+      serviceUnits += quantity;
+      if (item.id.startsWith("e:") || item.id.startsWith("a:")) customizationUnits += quantity;
+      if (service.websitePages) {
+        hasStandaloneWebsite = true;
+        websitePages += service.websitePages * quantity;
+      }
+    }
   }
-
-  const websitePages = minimumWebsitePages ? Math.max(pageCount ?? 0, minimumWebsitePages) : 0;
-  let hours = 24;
-  let laborTier = "individual";
-  if (extendedWebsite || websitePages > 3) {
-    hours = 100;
-    laborTier = "extended-website";
-  } else if (corporate || websitePages > 0) {
-    hours = 72;
-    laborTier = corporate ? "corporate" : "landing-pages";
-  } else if (kit) {
-    hours = 48;
-    laborTier = "simple-kit";
+  if (hasStandaloneWebsite) websitePages = Math.max(pageCount ?? 0, websitePages);
+  // A website included in a flat-price package never triggers labor on its own.
+  let hours = 0, laborTier = "flat-package";
+  if (serviceUnits > 0) {
+    if (corporate) { hours = 48; laborTier = "corporate"; }
+    else if (hasStandaloneWebsite && (websitePages > 3 || customizationUnits > 0 || serviceUnits > 1)) {
+      hours = 48; laborTier = "customized-website";
+    } else if (hasStandaloneWebsite) { hours = 24; laborTier = "simple-website"; }
+    else if (serviceUnits >= 7 || hasPackage) { hours = 14; laborTier = "large-combination"; }
+    else if (serviceUnits > 1 || customizationUnits > 0) { hours = 6; laborTier = "customized-services"; }
+    else { hours = 2; laborTier = "simple-service"; }
   }
-
-  const deposit = Math.round(subtotal * 35 / 100);
-  const hourlyRate = 10_000;
+  const hourlyRate = HOURLY_CENTS;
   const labor = hours * hourlyRate;
+  const brandingFee = kitCount * BRANDING_DEPOSIT_CENTS;
+  const grossTotal = subtotal + labor + brandingFee;
+  const multiService = serviceUnits > 1 || customizationUnits > 0;
+  const laborDiscountEligible = labor > 0 && (corporate || (grossTotal >= 200000 && (multiService || websitePages > 3)));
+  const corporateLaborUpfront = corporate && labor > 0;
+  const laborDueBeforeDiscount = corporateLaborUpfront ? labor : Math.round(labor * 65 / 100);
+  const laborDiscount = laborDiscountEligible ? Math.round(laborDueBeforeDiscount * 20 / 100) : 0;
+  const partnerDiscount = businessPartner ? Math.round((subtotal + labor) * 20 / 100) : 0;
+  // The larger eligible discount wins for non-corporate work; do not stack.
+  const usePartner = !corporate && partnerDiscount > laborDiscount;
+  const discount = usePartner ? partnerDiscount : laborDiscount;
+  const discountRule = usePartner ? "registered-business-partner" : laborDiscount ? "upfront-labor-only" : "none";
+  const total = grossTotal - discount;
+  const depositBase = usePartner ? subtotal - Math.round(subtotal * 20 / 100) : subtotal;
+  const depositLabor = usePartner ? labor - Math.round(labor * 20 / 100) : labor;
+  const calculatedInitial = Math.round(depositBase * 35 / 100) +
+    (corporateLaborUpfront ? depositLabor : Math.round(depositLabor * 65 / 100)) +
+    brandingFee - (usePartner ? 0 : laborDiscount);
+  const initial = total <= FULL_PAYMENT_THRESHOLD ? total : Math.min(total, calculatedInitial);
   return {
-    currency: "USD",
-    subtotal,
-    structured: true,
-    corporate,
-    minimumWebsitePages,
-    websitePages,
-    laborTier,
-    hours,
-    hourlyRate,
-    labor,
-    deposit,
-    initial: deposit + labor,
-    remaining: subtotal - deposit,
-    minimumTotal: subtotal + labor
+    currency: "USD", subtotal, structured: true, corporate,
+    websitePages, minimumWebsitePages: websitePages, laborTier, hours, hourlyRate,
+    labor, brandingFee, kitCount, grossTotal, laborDiscountEligible,
+    discount, discountRule, total, deposit: Math.round(depositBase * 35 / 100),
+    initial, remaining: total - initial, minimumTotal: total
   };
 }
