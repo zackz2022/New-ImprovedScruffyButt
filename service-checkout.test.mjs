@@ -45,6 +45,23 @@ assert.ok(summary.discount > 0);
 assert.equal(summary.lines.reduce((sum, line) => sum + line.total, 0) + summary.laborAdjustment - summary.discount, summary.total);
 assert.equal(summary.dueNow + summary.balance, summary.total);
 assert.equal(priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1 }]).summary.discount, 0);
+// Regression: quote and checkout share payment calculations and explicit fees.
+const branding = priceCheckout(catalog, [{ item_id: "svc-branding", quantity: 1 }]).summary;
+assert.equal(branding.brandingFee, 7500);
+assert.equal(branding.laborAdjustment, 14 * 6500);
+assert.equal(branding.total, 106000);
+assert.equal(branding.dueNow + branding.balance, branding.total);
+const simpleDesign = priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1 }]).summary;
+assert.equal(simpleDesign.total, 18000);
+assert.equal(simpleDesign.dueNow, simpleDesign.total);
+assert.equal(simpleDesign.balance, 0);
+const corporateWebsite = priceCheckout(catalog, [{ item_id: "svc-corporate", quantity: 1 }]).summary;
+assert.equal(corporateWebsite.laborAdjustment, 48 * 6500);
+assert.equal(corporateWebsite.discount, 62400);
+assert.equal(corporateWebsite.dueNow, 310850);
+assert.equal(corporateWebsite.dueNow + corporateWebsite.balance, corporateWebsite.total);
+assert.equal(summary.subtotal + summary.laborAdjustment + summary.brandingFee - summary.discount, summary.total);
+
 assert.throws(() => priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1, addon_ids: ["addon-revision", "addon-revision"] }]));
 
 const fetchOriginal = globalThis.fetch;
