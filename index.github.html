@@ -807,6 +807,7 @@ html {
 
 </style>
 
+<link rel="stylesheet" href="bookstore-reviews.css">
 </head>
 
 
@@ -1509,6 +1510,7 @@ class="shop-results">
 
 <section class="shop-cart" aria-labelledby="book-cart-heading">
   <h3 id="book-cart-heading">Your cart <span id="cart-count">(0 items)</span></h3>
+  <p><a href="reviews.html" data-review-link hidden>Customer reviews</a></p>
   <ul id="cart-items" class="shop-cart-items"></ul>
   <div class="shop-cart-summary">
     <span id="cart-empty">Your cart is empty.</span>
@@ -1523,6 +1525,35 @@ class="shop-results">
     <p>Every page you read is a step toward the life you want to build. Take what speaks to you and start with one small step today.</p>
     <p>Enjoy <strong>30% off your next book</strong>. Email us with your PayPal order number and the title you want, and we’ll adjust the price before you buy.</p>
     <p><a href="mailto:misshannah@scruffybuttdigitaldesigns.com?subject=30%25%20off%20my%20next%20book">Request my 30% discount</a></p>
+    <form id="checkout-feedback" class="review-form" hidden>
+      <h4>How was your checkout experience?</h4>
+      <fieldset>
+        <legend>Rate your experience</legend>
+        <div class="rating-choices">
+          <label class="rating-choice"><input type="radio" name="stars" value="1" aria-label="1 star" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="2" aria-label="2 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="3" aria-label="3 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="4" aria-label="4 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="5" aria-label="5 stars" required><span aria-hidden="true">★</span></label>
+        </div>
+      </fieldset>
+      <label for="feedback-comment">Tell us what worked or what we could improve (optional)</label>
+      <textarea id="feedback-comment" name="feedback" rows="3" maxlength="500" aria-describedby="feedback-help"></textarea>
+      <p id="feedback-help">Please leave out payment details and personal information. Your rating counts toward our overall average. We review concerns privately.</p>
+      <p><label><input type="checkbox" name="sharePublicly"> Allow us to publish my feedback if it qualifies.</label></p>
+      <div data-display-name hidden>
+        <label for="feedback-name">Name to display (optional)</label>
+        <input id="feedback-name" name="displayName" type="text" maxlength="40" placeholder="Bookstore customer">
+      </div>
+      <div id="feedback-photo-field" hidden>
+        <label for="feedback-photo">Add a picture (optional)</label>
+        <input id="feedback-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="feedback-photo-help">
+        <p id="feedback-photo-help">JPG, PNG, or WebP up to 5 MB. Your picture stays private.</p>
+      </div>
+      <button class="btn btn-primary" type="submit">Send feedback</button>
+    </form>
+    <p id="feedback-status" role="status"></p>
+    <p><a href="reviews.html" data-review-link hidden>Read customer reviews</a></p>
   </section>
 </section>
 
@@ -2828,6 +2859,7 @@ function loadPayPalCheckout() {
           `Payment complete. We will email your PDF to the address on your PayPal receipt. Order ${result.orderId}.`
         );
         document.getElementById("purchase-thank-you").hidden = false;
+        document.dispatchEvent(new CustomEvent("bookstore:verified-checkout", { detail: result.reviewToken }));
         document.getElementById("purchase-thank-you-heading").focus();
 
       },
@@ -2881,8 +2913,10 @@ loadPayPalCheckout();
 </script>
 
 <script src="showcase.js" defer></script>
+<script defer src="bookstore-analytics.js" data-endpoint="https://scruffybuttpaypal.zackswifey1202.workers.dev/api/bookstore-analytics"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"8d6de6c7e8f84395bb03f87fc8dcb738"}'></script>
 <script defer src="creative-cart-link.js"></script>
+<script defer src="bookstore-reviews.js" data-endpoint="https://scruffybuttpaypal.zackswifey1202.workers.dev/api/bookstore-reviews"></script>
 </body>
 
 </html>
