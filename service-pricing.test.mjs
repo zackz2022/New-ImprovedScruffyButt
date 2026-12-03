@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { estimateServiceCart as estimate } from "./pricing.js";
+import { calculateServiceCart, estimateServiceCart as estimate } from "./pricing.js";
 const item = (id, quantity = 1) => ({ id, quantity });
 const graphic = item("p:Individuals:0:2"); // $100 tier
 const kit = item("p:Businesses:2:0"); // $450 kit
@@ -104,6 +104,27 @@ assert.equal(sevenServices.labor, 91000);
 assert.equal(corporateService.brandingFee, 7500);
 assert.equal(corporateService.initial + corporateService.remaining, corporateService.total);
 
+
+const parity = calculateServiceCart([{ id: "graphic", name: "Personalized graphic",
+  type: "design", quantity: 1, baseCents: 10000, hours: 2 }]);
+assert.equal(parity.total, individual.total);
+assert.equal(parity.dueNow, individual.initial);
+assert.equal(parity.balance, individual.remaining);
+assert.equal(parity.totalLabor, individual.labor);
+const exactCheckout = calculateServiceCart([{ id: "package", name: "Flat package",
+  type: "package", quantity: 1, baseCents: 85000, isPackage: true }]);
+assert.equal(exactCheckout.dueNow, 85000);
+assert.equal(exactCheckout.balance, 0);
+assert.equal(exactCheckout.totalLabor, 0);
+const sameKit = calculateServiceCart([{ id: "kit", name: "Branding kit", type: "branding",
+  quantity: 1, baseCents: 45000, isBrandingKit: true }]);
+assert.equal(sameKit.total, brandKit.total);
+assert.equal(sameKit.totalLabor, brandKit.labor);
+assert.equal(sameKit.brandingFee, brandKit.brandingFee);
+const unverifiedPartner = calculateServiceCart([{ id: "website", name: "Website",
+  type: "complex", quantity: 1, baseCents: 85000 }],
+  { pageCount: 4, businessPartner: true });
+assert.equal(unverifiedPartner.discountRule, "upfront-labor-only");
 assert.throws(() => estimate([item("unknown")]));
 assert.throws(() => estimate([item("b:9", 0)]));
 assert.throws(() => estimate([item("b:9"), item("b:9")]));
