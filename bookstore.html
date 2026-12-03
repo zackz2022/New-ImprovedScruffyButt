@@ -666,10 +666,10 @@ html {
 
 <link rel="icon" type="image/png" href="logo.png">
   <link rel="canonical" href="https://zackz2022.github.io/New-ImprovedScruffyButt/bookstore.html">
-</head>
+<link rel="stylesheet" href="convenience.css"></head>
 
 
-<body>
+<body class="client-experience">
 
 
 <!-- ================================================
@@ -686,11 +686,11 @@ html {
       <details class="home-masthead-menu homepage-dropdown">
         <summary>Menu</summary>
         <nav class="site-page-nav" aria-label="Main navigation">
-<a href="about.html">Paws, Passion &amp; Purpose: The Story Behind Who I Am</a>
-<a href="gallery.html">Flex &amp; Finesse ShowCase</a>
+<a href="about.html">Paws, Passion &amp; Purpose — About</a>
+<a href="gallery.html">Flex &amp; Finesse — Portfolio</a>
 
-<a href="digital-media.html">Scruffy Digital Directory</a>
-<a href="bookstore.html">The Royal Paw Marketplace</a>
+
+<a href="bookstore.html">The Royal Paw Marketplace &amp; Digital Bookstore</a>
 <a href="design-catalog.html">Design Catalog</a>
 <a href="creative-services.html">Creative Services</a>
 
@@ -700,6 +700,8 @@ html {
 <a href="policies.html">The Fine Print &amp; Customer Agreement Center</a>
 <a href="faq.html">FAQ</a>
 <a href="contact.html">The Luxe Lounge</a>
+<a href="services.html">Glitter &amp; Grind — Services</a><a href="hire.html">Hire Me / Request a Quote</a>
+  <a href="creative-cart.html"><span aria-hidden="true">🛒</span> <span>Creative Cart (<span data-creative-count>0</span>)</span></a>
 </nav>
       </details>
       <div class="home-slogan">
@@ -724,7 +726,7 @@ class="digital-shop">
 
 <div class="shop-heading">
 
-<h2>The Royal Paw Marketplace</h2>
+<h2>The Royal Paw Marketplace &amp; Digital Bookstore</h2>
 
 <p>
 
@@ -1616,6 +1618,11 @@ function renderShop() {
     `${filteredProducts.length} digital product${filteredProducts.length === 1 ? "" : "s"} found`;
 
 
+  if (!filteredProducts.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No books match your search in this category.";
+    shopGrid.appendChild(empty);
+  }
   filteredProducts.forEach(product => {
 
     const card =
@@ -1624,6 +1631,7 @@ function renderShop() {
 
     card.className =
       "shop-card";
+    card.dataset.category = product.category;
 
 
     const bookId = product.id;
@@ -1695,38 +1703,19 @@ function renderShop() {
    CATEGORY FILTERS
 ================================================ */
 
-document
-  .querySelectorAll(
-    ".shop-filter"
-  )
-  .forEach(button => {
-
-    button.addEventListener(
-      "click",
-      () => {
-
-        document
-          .querySelectorAll(
-            ".shop-filter"
-          )
-          .forEach(btn => {
-
-            btn.classList.toggle("active", btn === button);
-            btn.setAttribute("aria-pressed", String(btn === button));
-
-          });
-
-
-        activeCategory =
-          button.dataset.shopFilter;
-
-
-        renderShop();
-
-      }
-    );
-
+const categoryBar = document.querySelector(".shop-filters");
+categoryBar.addEventListener("click", event => {
+  const button = event.target.closest("button[data-shop-filter]");
+  if (!button || !categoryBar.contains(button)) return;
+  const category = button.dataset.shopFilter;
+  if (category !== "all" && !scruffyProducts.some(p => p.category === category)) return;
+  activeCategory = category;
+  categoryBar.querySelectorAll("button[data-shop-filter]").forEach(btn => {
+    btn.classList.toggle("active", btn === button);
+    btn.setAttribute("aria-pressed", String(btn === button));
   });
+  renderShop();
+});
 
 
 /* ================================================
@@ -1951,7 +1940,9 @@ loadPayPalCheckout();
 </script>
 
 
+<script src="convenience.js" defer></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"8d6de6c7e8f84395bb03f87fc8dcb738"}'></script>
+<script defer src="creative-cart-link.js"></script>
 </body>
 
 </html>
