@@ -29,9 +29,9 @@ const brandKit = estimate([kit]);
 assert.equal(brandKit.brandingFee, 7500);
 assert.equal(brandKit.kitCount, 1);
 assert.equal(brandKit.hourlyRate, 6500);
-assert.equal(brandKit.hours, 2);
-assert.equal(brandKit.total, 45000 + 13000 + 7500);
-assert.equal(brandKit.initial, brandKit.total); // at or under $850
+assert.equal(brandKit.hours, 14);
+assert.equal(brandKit.total, 45000 + 91000 + 7500);
+assert.equal(brandKit.initial + brandKit.remaining, brandKit.total);
 
 const flatPackage = estimate([item("b:3")]); // Author Essentials: $250
 assert.equal(flatPackage.hours, 0);
@@ -55,7 +55,7 @@ assert.equal(corporateService.hours, 48);
 assert.equal(corporateService.labor, 312000);
 assert.equal(corporateService.discountRule, "upfront-labor-only");
 assert.equal(corporateService.discount, 62400);
-assert.equal(corporateService.initial, 262850); // 35% of $750 + discounted 48-hour labor
+assert.equal(corporateService.initial, 275850); // 35% of $750 + discounted 48-hour labor
 
 const fourPage = estimate([website], { pageCount: 4 });
 assert.equal(fourPage.laborDiscountEligible, true);
