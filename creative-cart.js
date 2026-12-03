@@ -47,7 +47,7 @@ function render({ updateRows = true } = {}) {
     ? estimateServiceCart(entries.map(([id, quantity]) => ({ id, quantity })), { projectType, pageCount })
     : { subtotal: 0, hours: 0, labor: 0, deposit: 0, initial: 0, remaining: 0, minimumTotal: 0 };
 
-  const { subtotal, hours, labor, deposit, initial, remaining, minimumTotal } = estimate;
+  const { subtotal, hours, labor, deposit, initial, remaining, minimumTotal, brandingFee = 0, discount = 0, laborTier = "none" } = estimate;
   $("cart-project-type").value = projectType;
   $("cart-website-scope").hidden = !estimate.websitePages;
   if (estimate.websitePages) {
@@ -63,16 +63,18 @@ function render({ updateRows = true } = {}) {
     ...(estimate.websitePages ? ["Website pages: " + estimate.websitePages] : []),
     ...lines,
     "Subtotal: " + money(subtotal),
-    "35% service deposit: " + money(deposit),
-    "Required labor: " + hours + " hours / " + money(labor),
+    "35% base deposit (when applicable): " + money(deposit),
+    "Agreed labor allowance: " + hours + " hours / " + money(labor) + " (" + laborTier + ")",
+    "Branding-kit nonrefundable fees: " + money(brandingFee),
+    "Eligible discount: " + money(discount),
     "Due upfront: " + money(initial),
-    "Remaining base balance: " + money(remaining),
-    "Minimum total: " + money(minimumTotal),
-    "Estimate only. Prepaid labor is $100/hour. Final approval required."
+    "Remaining agreed project balance: " + money(remaining),
+    "Estimated project total: " + money(minimumTotal),
+    "Estimate only. Hourly labor is $65/hour for non-package services. Flat-price packages include no automatic labor charge. Final scope approval required."
   ].join("\n");
   $("cart-totals").textContent = "Subtotal " + money(subtotal) + " | Due upfront " + money(initial) +
-    " | Remaining base " + money(remaining) + " | Prepaid labor " + hours + " hrs (" + money(labor) +
-    ") | Minimum total " + money(minimumTotal);
+    " | Remaining balance " + money(remaining) + " | Agreed labor " + hours + " hrs (" + money(labor) +
+    ") | Branding fees " + money(brandingFee) + " | Discount " + money(discount) + " | Project total " + money(minimumTotal);
 
   if (updateRows) renderRows(entries);
 
