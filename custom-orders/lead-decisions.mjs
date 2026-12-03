@@ -69,7 +69,7 @@ function draftEmail(lead, decision, escape) {
   ].filter(Boolean).join("\n\n");
   const canAddress = /^[\w.!#$%&'*+=^_`{|}~-]+@[a-z0-9.-]+\.[a-z0-9]+$/i.test(recipient ?? "");
   const mailto = canAddress
-    ? `mailto:${encodeURIComponent(recipient).replace("%40", "@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    ? `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
     : "";
   return `<h3>Client email draft</h3><p><strong>To</strong> ${escape(recipient ?? "Email address unavailable")}<br>
     <strong>Subject</strong> ${escape(subject)}</p>
