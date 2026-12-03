@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { estimateServiceCart as estimate } from "./service-pricing.mjs";
+import { estimateServiceCart as estimate } from "./pricing.js";
 
 const item = (id, quantity = 1) => ({ id, quantity });
 const design = item("p:Individuals:0:2");

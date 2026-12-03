@@ -1,6 +1,5 @@
 import catalog from "./catalog.json" with { type: "json" };
-import { ADDON_RATIO_CENTS } from "./pricing.js";
-import { priceCheckout } from "./service-checkout-pricing.js";
+import { ADDON_RATIO_CENTS, priceCheckout } from "./pricing.js";
 
 const form = document.querySelector("#service-checkout");
 const api = form.dataset.api;

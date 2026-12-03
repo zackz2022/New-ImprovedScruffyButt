@@ -1,5 +1,5 @@
 import catalog from "./catalog.json" with { type: "json" };
-import { priceCheckout } from "./service-checkout-pricing.js";
+import { priceCheckout } from "./pricing.js";
 
 const paypalBase = "https://api-m.sandbox.paypal.com";
 const money = cents => (cents / 100).toFixed(2);

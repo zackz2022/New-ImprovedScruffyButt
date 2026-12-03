@@ -7,6 +7,8 @@ The storefront sells digital books and accepts inquiries for custom design servi
 - [Service checkout sandbox](SERVICE-CHECKOUT-SANDBOX.md)
 - [Bookstore analytics setup](BOOKSTORE-ANALYTICS.md)
 
+The [shared pricing module](pricing.js) contains the Creative Cart quote catalog and the checkout calculations. The pricing page, package builder, and Workers use it. Service checkout uses the [checkout catalog](catalog.json).
+
 Run the pricing and service checkout checks with Node 24.
 
 ```sh

@@ -1,6 +1,5 @@
-// pricing.js — Scruffy Butt Digital Designs
-// Pure ES module. No dependencies, no Worker APIs. Runs in the browser or in a Worker.
-// This is the exact engine deployed in scruffybutt-services-paypal (pricing.mjs).
+// Shared pricing for the browser and Workers. Use priceCheckout for checkout and
+// estimateServiceCart for Creative Cart quotes. Monetary results are integer cents.
 
 export const HOURLY_CENTS = 6500;            // $65/hr labor
 export const ADDON_RATIO_CENTS = 10000;      // $100/hr add-on ratio
@@ -151,5 +150,246 @@ export function toCartLine(service, addons = [], quantity = 1) {
       isGraphic: !!a.isGraphic,
       percentOfBase: a.percentOfBase || 0
     }))
+  };
+}
+
+export function priceCheckout(catalog, selections) {
+  if (!Array.isArray(selections) || selections.length < 1 || selections.length > 25) {
+    throw new Error("Select between 1 and 25 service lines.");
+  }
+  const services = new Map(catalog.services.map(service => [service.id, service]));
+  const addons = new Map(catalog.addons.map(addon => [addon.id, addon]));
+  const normalized = selections.map(selection => {
+    const { item_id: id, quantity, addon_ids: addonIds = [] } = selection || {};
+    if (!services.has(id) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100 ||
+        !Array.isArray(addonIds) || addonIds.length > addons.size ||
+        new Set(addonIds).size !== addonIds.length || addonIds.some(addonId => !addons.has(addonId))) {
+      throw new Error("Choose a listed service, a quantity from 1 to 100, and distinct add-ons.");
+    }
+    return { item_id: id, quantity, addon_ids: [...addonIds].sort() };
+  });
+  const result = calculateServiceCart(normalized.map(({ item_id, quantity, addon_ids }) =>
+    toCartLine(services.get(item_id), addon_ids.map(id => addons.get(id)), quantity)
+  ));
+
+  let subtotal = 0;
+  let lineLabor = 0;
+  const lines = result.lines.map((line, index) => {
+    subtotal += line.base + line.addons;
+    lineLabor += line.labor;
+    return {
+      name: line.name,
+      quantity: line.quantity,
+      addonNames: normalized[index].addon_ids.map(id => addons.get(id).name),
+      base: line.base,
+      addons: line.addons,
+      labor: line.labor,
+      total: line.base + line.addons + line.labor
+    };
+  });
+  return {
+    selections: normalized,
+    summary: {
+      currency: result.currency,
+      lines,
+      subtotal,
+      laborAdjustment: result.totalLabor - lineLabor,
+      discount: result.discount,
+      total: result.total,
+      dueNow: result.dueNow,
+      balance: result.balance
+    }
+  };
+}
+
+// Quote catalog row positions are part of the IDs stored in existing carts.
+const quoteServices = {
+  Individuals: [
+    ["Personalized graphic", 35, 65, 100],
+    ["Monogram design", 25, 45, 75],
+    ["T-shirt design", 40, 65, 100],
+    ["Hoodie design", 45, 75, 125],
+    ["Hat design", 30, 50, 85],
+    ["Tote bag design", 30, 50, 85],
+    ["Canvas artwork", 60, 100, 175],
+    ["Photo collage", 40, 75, 125],
+    ["Digital portrait", 60, 100, 175],
+    ["Memorial tribute", 65, 125, 200],
+    ["Birthday invitation", 30, 50, 85],
+    ["Wedding invitation", 50, 85, 150],
+    ["Wedding stationery", 150, 275, 450],
+    ["Event branding", 125, 250, 450],
+    ["Journal design", 75, 125, 200],
+    ["Planner design", 100, 175, 275],
+    ["Book cover design", 100, 175, 300],
+    ["Children's illustration (each)", 65, 100, 175]
+  ],
+  Businesses: [
+    ["Professional logo", 150, 300, 500],
+    ["Logo redesign", 125, 250, 400],
+    ["Brand identity kit", 450, 850, 1500],
+    ["Corporate branding kit", 750, 1500, 2500],
+    ["Business card design", 50, 85, 125],
+    ["Letterhead design", 50, 75, 125],
+    ["Social media kit", 175, 350, 650],
+    ["Advertising graphics", 100, 250, 500],
+    ["Digital billboard", 125, 225, 350],
+    ["Promotional flyer", 65, 125, 200],
+    ["Business brochure", 125, 250, 450],
+    ["Product packaging", 150, 300, 600],
+    ["Product label", 85, 150, 250],
+    ["Corporate presentation", 250, 500, 850],
+    ["Business capability statement", 125, 225, 350],
+    ["Creator branding kit", 250, 500, 850],
+    ["Sports team branding", 350, 650, 1200],
+    ["Music artist branding", 250, 500, 950],
+    ["Gaming brand identity", 250, 500, 950],
+    ["Corporate event branding", 500, 1000, 2000]
+  ],
+  Websites: [
+    ["Website development", 850, 1500, 3000]
+  ]
+};
+
+const quoteExtras = [
+  ["Additional website page", 125],
+  ["Professional logo", 150],
+  ["Brand identity starter kit", 450],
+  ["Custom inquiry form beyond included scope", 150],
+  ["Interactive calculator", 250],
+  ["Advanced search functionality", 200],
+  ["Shopping cart integration if not included", 350],
+  ["Supported payment integration if not included", 250],
+  ["Additional SEO work", 200],
+  ["Custom animation", 150],
+  ["Blog setup", 175],
+  ["Newsletter integration", 125],
+  ["Additional revision round", 75]
+];
+
+const quoteTiers = ["Essential", "Signature", "Luxe"];
+
+const quotePackages = [
+  ["Individuals", "Personalized Style", 125, "T-shirt, hat and tote graphics"],
+  ["Individuals", "Celebration Essentials", 150, "Invitation, event flyer, thank-you card and name design"],
+  ["Individuals", "Forever Remembered", 225, "Memorial graphic, photo collage and memorial program"],
+  ["Individuals", "Author Essentials", 250, "E-book cover, journal and promotional graphic"],
+  ["Businesses", "Business Brand Launch", 450, "Logo, colors, typography, business card and email signature"],
+  ["Businesses", "Social Media Glow-Up", 350, "Profile graphic, banner and ten social graphics"],
+  ["Businesses", "Professional Business Launch", 1250, "Five-page website, logo, brand colors, business card and banner"],
+  ["Businesses", "E-Commerce Launch", 1950, "Storefront, logo, product label and three mockups"],
+  ["Businesses", "Corporate Excellence", 3500, "Corporate website, brand identity, capability statement and presentation"],
+  ["Businesses", "Executive Enterprise", 5500, "Corporate website, brand identity, campaign graphics, conference branding, presentation and capability statement"]
+];
+
+const quoteBundleExtras = [
+  ["Additional concept", 50],
+  ["Additional revision round", 35],
+  ["Promotional graphic", 50],
+  ["Editable files where available", 75],
+  ["Priority scheduling subject to availability", 100]
+];
+
+export const serviceCatalog = new Map();
+const kits = new Set(["Brand identity kit", "Corporate branding kit", "Social media kit", "Creator branding kit"]);
+for (const [group, rows] of Object.entries(quoteServices)) {
+  rows.forEach(([name, ...prices], index) => {
+    quoteTiers.forEach((tier, tierIndex) => {
+      const website = group === "Websites";
+      serviceCatalog.set("p:" + group + ":" + index + ":" + tierIndex, {
+        name: name + " — " + tier,
+        price: prices[tierIndex],
+        corporate: name.startsWith("Corporate"),
+        kit: kits.has(name),
+        websitePages: website ? 1 : 0,
+        extendedWebsite: website && tierIndex > 0
+      });
+    });
+  });
+}
+quoteExtras.forEach(([name, price], index) => {
+  serviceCatalog.set("e:" + index, {
+    name,
+    price,
+    kit: name === "Brand identity starter kit",
+    websitePages: name === "Additional website page" ? 1 : 0
+  });
+});
+quotePackages.forEach(([, name, price, description], index) => {
+  serviceCatalog.set("b:" + index, {
+    name,
+    price,
+    description,
+    kit: name === "Business Brand Launch",
+    corporate: index >= 8,
+    websitePages: index === 6 ? 5 : index > 6 ? 1 : 0,
+    extendedWebsite: index >= 6
+  });
+});
+quoteBundleExtras.forEach(([name, price], index) => serviceCatalog.set("a:" + index, { name, price }));
+
+export function estimateServiceCart(items, { projectType = "individual", pageCount } = {}) {
+  if (!Array.isArray(items) || !items.length || items.length > serviceCatalog.size) {
+    throw new Error("Invalid service cart");
+  }
+  if (projectType !== "individual" && projectType !== "corporate") {
+    throw new Error("Invalid project type");
+  }
+  if (pageCount !== undefined && (!Number.isSafeInteger(pageCount) || pageCount < 1)) {
+    throw new Error("Invalid website page count");
+  }
+
+  let subtotal = 0;
+  let corporate = projectType === "corporate";
+  let kit = false;
+  let extendedWebsite = false;
+  let minimumWebsitePages = 0;
+  const seen = new Set();
+  for (const item of items) {
+    const service = serviceCatalog.get(item?.id);
+    const quantity = item?.quantity;
+    if (!service || seen.has(item.id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      throw new Error("Invalid service or quantity");
+    }
+    seen.add(item.id);
+    subtotal += service.price * 100 * quantity;
+    corporate ||= Boolean(service.corporate);
+    kit ||= Boolean(service.kit);
+    extendedWebsite ||= Boolean(service.extendedWebsite);
+    minimumWebsitePages += (service.websitePages ?? 0) * quantity;
+  }
+
+  const websitePages = minimumWebsitePages ? Math.max(pageCount ?? 0, minimumWebsitePages) : 0;
+  let hours = 24;
+  let laborTier = "individual";
+  if (extendedWebsite || websitePages > 3) {
+    hours = 100;
+    laborTier = "extended-website";
+  } else if (corporate || websitePages > 0) {
+    hours = 72;
+    laborTier = corporate ? "corporate" : "landing-pages";
+  } else if (kit) {
+    hours = 48;
+    laborTier = "simple-kit";
+  }
+
+  const deposit = Math.round(subtotal * 35 / 100);
+  const hourlyRate = 10_000;
+  const labor = hours * hourlyRate;
+  return {
+    currency: "USD",
+    subtotal,
+    structured: true,
+    corporate,
+    minimumWebsitePages,
+    websitePages,
+    laborTier,
+    hours,
+    hourlyRate,
+    labor,
+    deposit,
+    initial: deposit + labor,
+    remaining: subtotal - deposit,
+    minimumTotal: subtotal + labor
   };
 }

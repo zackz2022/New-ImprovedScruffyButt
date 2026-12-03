@@ -1,1 +1,92 @@
-(()=>{const packs=[["Individuals","Personalized Style",125,"T-shirt, hat and tote graphics"],["Individuals","Celebration Essentials",150,"Invitation, event flyer, thank-you card and name design"],["Individuals","Forever Remembered",225,"Memorial graphic, photo collage and memorial program"],["Individuals","Author Essentials",250,"E-book cover, journal and promotional graphic"],["Businesses","Business Brand Launch",450,"Logo, colors, typography, business card and email signature"],["Businesses","Social Media Glow-Up",350,"Profile graphic, banner and ten social graphics"],["Businesses","Professional Business Launch",1250,"Five-page website, logo, brand colors, business card and banner"],["Businesses","E-Commerce Launch",1950,"Storefront, logo, product label and three mockups"],["Businesses","Corporate Excellence",3500,"Corporate website, brand identity, capability statement and presentation"],["Businesses","Executive Enterprise",5500,"Corporate website, brand identity, campaign graphics, conference branding, presentation and capability statement"]],extras=[["Additional concept",50],["Additional revision round",35],["Promotional graphic",50],["Editable files where available",75],["Priority scheduling subject to availability",100]];let selected=-1;const boxes=[...document.querySelectorAll("[data-addon]")],summary=document.getElementById("bundle-summary"),copy=document.getElementById("bundle-copy");function render(){if(selected<0)return;const p=packs[selected],a=boxes.filter(x=>x.checked).map(x=>extras[Number(x.dataset.addon)]),total=p[2]+a.reduce((s,x)=>s+x[1],0);document.getElementById("bundle-name").textContent=p[1];document.getElementById("bundle-total").textContent="Base and add-on subtotal: $"+total.toLocaleString("en-US");summary.value=[p[1],p[3],...a.map(x=>x[0]+" +$"+x[1]),"Base and add-on subtotal: $"+total].join("\n")}document.querySelectorAll("[data-bundle]").forEach(btn=>btn.addEventListener("click",()=>{selected=Number(btn.dataset.bundle);boxes.forEach(x=>{x.disabled=false;x.checked=false});copy.disabled=false;render();document.getElementById("bundle-options").scrollIntoView()}));boxes.forEach(x=>x.addEventListener("change",render));copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(summary.value);document.getElementById("bundle-status").textContent="Copied. Paste into the inquiry form."}catch{summary.focus();summary.select();document.getElementById("bundle-status").textContent="Copy the selected text manually."}});document.getElementById("bundle-add-cart").onclick=()=>{const status=document.getElementById("bundle-status");if(selected<0){status.textContent="Choose a package first.";return}if(window.scruffyAddSelections(["b:"+selected,...boxes.filter(x=>x.checked).map(x=>"a:"+x.dataset.addon)])){selected=-1;boxes.forEach(x=>{x.checked=false;x.disabled=true});copy.disabled=true;summary.value="";document.getElementById("bundle-name").textContent="Choose another package";document.getElementById("bundle-total").textContent="";status.textContent="Added to Creative Cart."}else status.textContent="Unable to save cart. Check browser storage settings."};})();
+import { serviceCatalog } from "./pricing.js";
+
+const summary = document.getElementById("bundle-summary");
+const total = document.getElementById("bundle-total");
+const name = document.getElementById("bundle-name");
+const status = document.getElementById("bundle-status");
+const copy = document.getElementById("bundle-copy");
+const options = document.getElementById("bundle-options");
+const addons = new Map();
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+let selected;
+
+function chosenAddons() {
+  return [...addons].filter(([box]) => box.checked).map(([, addon]) => addon);
+}
+
+function render() {
+  if (!selected) return;
+  const extras = chosenAddons();
+  const subtotal = selected.service.price + extras.reduce((sum, { service }) => sum + service.price, 0);
+  name.textContent = selected.service.name;
+  total.textContent = "Base and add-on subtotal: " + dollars.format(subtotal);
+  summary.value = [
+    selected.service.name,
+    selected.service.description,
+    ...extras.map(({ service }) => service.name + " +" + dollars.format(service.price)),
+    total.textContent
+  ].join("\n");
+}
+
+function resetAddons(disabled) {
+  for (const box of addons.keys()) {
+    box.disabled = disabled;
+    box.checked = false;
+  }
+}
+
+for (const box of document.querySelectorAll("[data-addon]")) {
+  const id = "a:" + box.dataset.addon;
+  const service = serviceCatalog.get(id);
+  if (!service) continue;
+  addons.set(box, { id, service });
+  box.labels[0].querySelector("[data-addon-label]").textContent =
+    service.name + " (+" + dollars.format(service.price) + ")";
+  box.addEventListener("change", render);
+}
+
+for (const button of document.querySelectorAll("[data-bundle]")) {
+  const id = "b:" + button.dataset.bundle;
+  const service = serviceCatalog.get(id);
+  if (!service) continue;
+  const card = button.closest("article");
+  card.querySelector("[data-bundle-price]").textContent = "From " + dollars.format(service.price);
+  card.querySelector("[data-bundle-description]").textContent = service.description;
+  button.disabled = false;
+  button.addEventListener("click", () => {
+    selected = { id, service };
+    resetAddons(false);
+    copy.disabled = false;
+    render();
+    options.scrollIntoView();
+  });
+}
+
+copy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(summary.value);
+    status.textContent = "Copied. Paste into the inquiry form.";
+  } catch {
+    summary.focus();
+    summary.select();
+    status.textContent = "Copy the selected text manually.";
+  }
+});
+
+document.getElementById("bundle-add-cart").addEventListener("click", () => {
+  if (!selected) {
+    status.textContent = "Choose a package first.";
+    return;
+  }
+  if (window.scruffyAddSelections([selected.id, ...chosenAddons().map(({ id }) => id)])) {
+    selected = undefined;
+    resetAddons(true);
+    copy.disabled = true;
+    summary.value = "";
+    name.textContent = "Choose another package";
+    total.textContent = "";
+    status.textContent = "Added to Creative Cart.";
+  } else {
+    status.textContent = "Unable to save cart. Check browser storage settings.";
+  }
+});

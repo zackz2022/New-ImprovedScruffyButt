@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import catalog from "./catalog.json" with { type: "json" };
-import { priceCheckout } from "./service-checkout-pricing.js";
+import { priceCheckout } from "./pricing.js";
 import worker from "./service-checkout-worker.js";
 
 const db = new DatabaseSync(":memory:");

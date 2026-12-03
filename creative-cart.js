@@ -1,4 +1,4 @@
-import { estimateServiceCart, serviceCatalog } from "./service-pricing.mjs";
+import { estimateServiceCart, serviceCatalog } from "./pricing.js";
 
 const key = "scruffy-creative-cart-v1";
 const scopeKey = "scruffy-creative-cart-scope-v1";
