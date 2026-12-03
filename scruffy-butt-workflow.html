@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scruffy Butt Digital Designs | Integrated Workflow</title>
+<style>
+
+:root{color-scheme:dark;--bg:#110d13;--panel:#1b1420;--muted:#d1c2d0;--text:#fff7fa;--gold:#f5cd83;--pink:#ff79be;--line:#594050}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#361835,var(--bg) 42rem);color:var(--text);font:1rem/1.55 system-ui,sans-serif}
+main{max-width:73rem;padding:2rem clamp(1rem,4vw,3.2rem) 4rem;margin:auto}
+header{padding:2rem 0 1.65rem;border-bottom:1px solid var(--line);margin-bottom:1.5rem}
+.eyebrow,dt{font-size:.83rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+h1{font-size:clamp(2.1rem,6vw,4rem);line-height:1.03;margin:.35rem 0 1rem;letter-spacing:-.04em}
+h2{line-height:1.23}
+p{margin:.5em 0}
+.sub{max-width:65ch;color:var(--muted)}
+.brief,.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,23rem),1fr));gap:1rem}
+.brief{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));margin:1.5rem 0}
+.brief div,.panel,.task{background:var(--panel);border:1px solid var(--line);border-radius:1rem;padding:1.2rem}
+.brief strong{color:var(--gold)}
+.path{display:flex;flex-wrap:wrap;gap:.5rem;padding:0;list-style:none}
+.path li,.tags span{border:1px solid var(--line);padding:.23rem .56rem;border-radius:.5rem;background:#261c2a}
+.path li{font-size:.87rem}
+.task{display:flex;flex-direction:column;scroll-margin-top:1rem}
+.cardtop,.actions,.controls{display:flex;flex-wrap:wrap;gap:.7rem;align-items:center}
+.cardtop{justify-content:space-between}
+.num{color:var(--pink);font-weight:850}
+.state{color:var(--gold);font-size:.83rem}
+.task h2{font-size:1.3rem;margin:.6rem 0 .25rem}
+.tags{display:flex;flex-wrap:wrap;gap:.3rem;font-size:.82rem}
+.tags span{color:#f8cee4}
+dl{margin:.65rem 0 1rem;flex:1}
+dd{margin:0 0 .65rem}
+dt{margin-bottom:.2rem}
+a{color:var(--pink);overflow-wrap:anywhere}
+button,input,textarea{font:inherit}
+button{background:var(--gold);color:#211728;border:0;padding:.46rem .7rem;border-radius:.45rem;font-weight:750;cursor:pointer}
+input[type=checkbox]{accent-color:var(--pink);width:1.05em;height:1.05em;vertical-align:middle}
+a:focus-visible,button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+.actions{font-size:.91rem}
+#notice{color:var(--gold);min-height:1.55em}
+progress{accent-color:var(--pink);max-width:100%}
+textarea{display:block;width:100%;min-height:15rem;padding:.8rem;margin:.6rem 0;border:1px solid var(--line);border-radius:.5rem;background:#100c12;color:var(--text);font: .88rem/1.5 ui-monospace,monospace}
+.panel{margin:1.5rem 0}
+footer{margin-top:2rem;color:var(--muted)}
+@media print{:root{color-scheme:light;--text:#111;--muted:#333;--bg:#fff;--panel:#fff;--line:#bbb;--pink:#82004c;--gold:#654510}
+body,.tags span,.path li{background:#fff;color:#111}
+button,textarea,#notice,progress{display:none}
+.task{break-inside:avoid}
+.cards{display:block}
+.task{margin:.6rem 0}
+}
+
+.phase{margin:2.1rem 0}
+.phase[hidden]{display:none}
+.task h3{font-size:1.3rem;margin:.6rem 0 .25rem;line-height:1.25}
+.routes{padding-left:1.5rem;columns:2 22rem;column-gap:2rem}
+.routes li{break-inside:avoid;margin:0 0 .6rem}
+.routes span{display:block;color:var(--muted);font-size:.87rem}
+select{font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);padding:.25rem .4rem;border-radius:.4rem}
+select:focus-visible{outline:3px solid var(--pink)}
+@media print{.phase[hidden]{display:block}
+.routes{columns:1}
+select{display:none}
+}
+.stage-links{display:flex;flex-wrap:wrap;gap:.45rem;list-style:none;padding:0}
+.stage-links li{border:1px solid var(--line);padding:.25rem .5rem;border-radius:.45rem}
+.exact-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,34rem),1fr));gap:.8rem}
+.exact-step{padding:.9rem}
+.milestone{color:var(--pink);font-weight:750}
+.demo{margin:1rem 0;padding:.9rem;border:1px solid var(--line);border-radius:.7rem}
+.demo h4{font-size:1.1rem;margin:.6rem 0;color:var(--gold)}
+#demo-reset{margin-top:.8rem}
+code{overflow-wrap:anywhere}
+@media print{.exact-cards{display:block}
+#demo-actions,#demo-reset,.stage-links{display:none}
+}
+.exec-steps{padding-left:1.2rem;margin:.15rem 0 .5rem}
+.exec-steps li{margin:.15rem 0}
+
+</style></head><body><main><header><p class="eyebrow">Scruffy Butt Digital Designs · Internal playbook · December 3, 2026</p>
+<h1>Project workflow: detailed edition</h1>
+<p class="sub">The current integration branch and this chat, combined into <strong>28 setup tasks, 10 integration routes, and your exact project decision sequence</strong>.</p>
+<p>Baseline: <a href="https://github.com/zackz2022/New-ImprovedScruffyButt/tree/preview/integrated-project-workflow">preview/integrated-project-workflow</a> · Reviewed commit <a href="https://github.com/zackz2022/New-ImprovedScruffyButt/commit/a8b01853803a94a02f80cd2fc215e5d59362ed71">a8b0185</a>. This branch contains the earlier pricing work and the newer cross-system setup. A branch feature is not proof of a production deployment.</p>
+</header>
+<section class="brief" aria-label="Workflow checkpoints"><div><strong>Start here</strong><p>Link Codex to the repo, record the current branch HEAD, and verify the existing sample. Test the agreement reply before enabling any payment step.</p>
+</div><div><strong>Separate payment paths</strong><p>Custom project invoices, service checkout, and digital book checkout have distinct rules and providers’ callbacks. Never substitute one for another.</p>
+</div><div><strong>Owner approval gates</strong><p>Approve terms, verify signatures, confirm payment, clear rights, and record delivery acknowledgment before closeout.</p>
+</div></section>
+<section class="panel exact" id="owner-sequence"><p class="eyebrow">Your exact target flow</p>
+<h2>Custom project workflow, down to the button</h2>
+<p>This section takes priority if an older branch note gives a different sequence. The evidence notes say what is in the branch or sandbox and what still needs to be built or verified.</p>
+<nav aria-label="Exact workflow sections"><ul class="stage-links"><li><a href="#owner-initial">01 · Intake, PO and first signature</a></li>
+<li><a href="#owner-client-signed">02 · Receive signed response and alert owner</a></li>
+<li><a href="#owner-decision">03 · Choose the next flow marker</a></li>
+<li><a href="#owner-agree">04A · Agree and move into design</a></li>
+<li><a href="#owner-deny">04B · Disagree and send a denial letter</a></li>
+<li><a href="#owner-negotiate">04C · Negotiate using a fillable alternate offer</a></li>
+<li><a href="#owner-offer-result">05 · Process the negotiation answer</a></li>
+<li><a href="#owner-finish">06 · Finish design and start an itemized invoice</a></li>
+<li><a href="#owner-invoice">07 · Email the PayPal invoice and await verified payment</a></li>
+<li><a href="#owner-paid">08 · Alert owner, generate receipt and send copyright transfer</a></li>
+<li><a href="#owner-rights-return">09 · Receive and file the signed transfer</a></li>
+<li><a href="#owner-delivery">10 · Send project media securely and log client activity</a></li>
+<li><a href="#owner-close">11 · Review checklist and save completed ZIP</a></li>
+</ul></nav>
+<section class="demo" aria-labelledby="demo-title"><h3 id="demo-title">Try the buttons with a fictional project</h3>
+<p><strong>Offline demo:</strong> SBDD-DEMO-001. Nothing here sends an email, takes a payment, or writes to a customer folder.</p>
+<div id="demo-stage" aria-live="polite"></div><div id="demo-actions" class="actions"></div><button id="demo-reset" type="button">Reset sample</button></section>
+<div class="exact-cards"><article class="task exact-step" id="owner-initial"><h3>01 · Intake, PO and first signature</h3>
+<p class="state">Branch: stable PO and signed intake. Target: automatic first signature request before the owner decision.</p>
+<p class="milestone">New inquiry → Awaiting client signature</p>
+<div class="tags" aria-label="Skills"><span>Website Developer</span><span>Website Security</span><span>Customer Agreements</span></div><dl><dt>Screen and button labels</dt>
+<dd>Workflow screen: View inquiry, Preview first packet, Retry delivery if needed. Client: Review and Sign. No buttons to commit to work yet.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Trigger: signed Tally event for the right form. Deduplicate on submission ID; allocate one PO and initial revision. Assemble the current intake/project-details packet with only approved form fields. Automatically email the client a scoped signing link or reply instructions through the approved test/live channel. Save exact packet and send result. Status shows Awaiting client signature; a send failure appears in the owner queue.</dd>
+<dt>Responsible systems</dt>
+<dd>Tally → Orders Worker → D1 → approved sender</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Check signed header and allowlisted form ID.</li>
+<li>Create or retrieve the project and reserve one stable PO.</li>
+<li>Generate and save the exact first form revision from accepted intake answers.</li>
+<li>Queue one scoped signing invitation and save provider send status.</li>
+<li>Show delivery failures as owner actions.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>A replay issues no second PO or email. Initial invitation is not owner approval or a promise of work.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-client-signed"><h3>02 · Receive signed response and alert owner</h3>
+<p class="state">Branch: matching Resend PDF filing. Target: initial signed-return notification, countersign/advance buttons and sequence.</p>
+<p class="milestone">Awaiting client signature → Client signed / Needs owner review</p>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Website Security</span><span>Website QA</span></div><dl><dt>Screen and button labels</dt>
+<dd>Review signed form · Sign / Countersign · Move to decision. Moving ahead is available only if any required owner signature is already present or not required for that packet.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Accept a verified signer completion or authenticated reply. Match client, PO, and current document revision. Store original signed PDF and audit evidence. Automatically put an unread action badge on the workflow screen linking to the right project and show the signed packet side by side with inquiry details. Optionally email owner a private link, not the document.</dd>
+<dt>Responsible systems</dt>
+<dd>Signature provider or Resend → Orders Worker → workflow badge</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Receive a verified event and deduplicate it by provider event ID.</li>
+<li>Match signer, PO, stage and revision; retrieve the PDF privately.</li>
+<li>Save the exact signed copy and matching audit or reply reference.</li>
+<li>Raise the owner’s unread Review Signed Form action and expose the countersign requirement.</li>
+<li>Enable Move to Decision only after required signatures are confirmed.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>A stale revision, bad signature, absent PDF, or ambiguous sender goes to Needs review. It never advances the project.</dd>
+</dl>
+</article>
+<p class="state">Branch: owner review decisions exist with different sequencing. Target: exact post-signature controls and effects below.</p>
+<p class="milestone">Ready for decision → Agree / Disagree / Negotiate</p>
+<div class="tags" aria-label="Skills"><span>Corporate Services</span><span>Customer Agreements</span><span>Customer Communications</span></div><dl><dt>Screen and button labels</dt>
+<dd>Agree · Disagree · Negotiate. Display the active revision, relevant totals and any required signature checks next to the buttons.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Load the active PO, agreement revision, itemized terms, and signature status. Owner explicitly chooses the next action. Record who chose it and when. Keep decision controls and irreversible effects separate until the final action is confirmed.</dd>
+<dt>Responsible systems</dt>
+<dd>Owner controls → D1 decision state</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Open the signed revision with all relevant terms and signatures visible.</li>
+<li>Validate authorization, active revision and project state again on submit.</li>
+<li>Display only Agree, Disagree and Negotiate for that state.</li>
+<li>Record the selected decision and use it to start its own workflow; reject double submits.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Only one decision applies to a revision. Browser retries or two clicks cannot send two decisions.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-agree"><h3>04A · Agree and move into design</h3>
+<p class="state">Branch: PO and some agreement sends. Target: initial signed details, signed copy and forms send, and stage transition in this order.</p>
+<p class="milestone">Agree → In Design</p>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Customer Communications</span><span>Corporate Services</span></div><dl><dt>Screen and button labels</dt>
+<dd>Agree → Confirm &amp; Send. In Design: Contact Client · Add Project Notes · Mark Project Finished · Start Invoice (enabled after Project Finished). Contact Client opens an editable question message and preserves the PO thread.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Copy the signed email/document and linked inquiry snapshot with PO and revision into that client’s private PO folder under Project Details. Automatically send the client their signed copy and the applicable Customer Agreement Forms. Log the package and send status. Show Awaiting Agreement Signatures until any required returns are checked. Then unlock design work, subject to any approved payment terms.</dd>
+<dt>Responsible systems</dt>
+<dd>Orders Worker → private PO storage → Resend</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Validate that the displayed signed revision is still current.</li>
+<li>File the signed return and project details under the PO.</li>
+<li>Preview the signed copy plus approved Customer Agreement Forms.</li>
+<li>On Confirm &amp; Send, queue a one-time copy to the client, save its send result, and wait for the signature verification gate.</li>
+<li>Keep Contact Client and Project Notes on the same PO; show any pending terms before work starts.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Folder and sent packet share the same PO and current revision. No old or duplicate document goes out; send errors stay visible.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-deny"><h3>04B · Disagree and send a denial letter</h3>
+<p class="state">Branch: decline draft. Target: reason entry and approved send with decision record.</p>
+<p class="milestone">Disagree → Denial ready → Declined</p>
+<div class="tags" aria-label="Skills"><span>Corporate Services</span><span>Customer Communications</span></div><dl><dt>Screen and button labels</dt>
+<dd>Disagree → Enter Reason → Preview Denial → Send Denial. Back keeps the draft; a failed send remains retryable.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Open a fillable denial draft populated with client and project details. Require a client-facing reason and allow separate private notes. Show the exact email for review. After the owner chooses Send Denial, email the client, record send evidence, and move to Declined. No design, invoice or rights workflow follows a denial.</dd>
+<dt>Responsible systems</dt>
+<dd>Owner-approved denial → Resend → D1</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Prefill client and project details in a draft.</li>
+<li>Enter a client-facing reason and store private notes separately.</li>
+<li>Preview exactly what the client will see.</li>
+<li>On Send Denial, queue and track one email; mark Declined once accepted for sending.</li>
+<li>If send fails, keep a retry control and do not open design or payment.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Only the approved client-facing reason is sent. Private notes and payment links are omitted.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-negotiate"><h3>04C · Negotiate using a fillable alternate offer</h3>
+<p class="state">Branch: negotiate draft. Target: fillable alternate-offer form and client response link.</p>
+<p class="milestone">Negotiate → Offer draft → Awaiting client decision</p>
+<div class="tags" aria-label="Skills"><span>Corporate Services</span><span>Business Finance</span><span>Customer Agreements</span><span>Customer Communications</span></div><dl><dt>Screen and button labels</dt>
+<dd>Negotiate → Edit Alternate Offer → Preview Will Agree To → Send Offer. Client: Agree to This Revision · Decline This Revision.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Carry forward original project details unchanged. Add editable fields for revised scope, exclusions, deliverables, labor and materials, price or payment schedule, dates, expiration, and notes. Create a new revision, show original and proposed terms together, and email the approved “Will Agree To” negotiation form with private Agree and Decline choices.</dd>
+<dt>Responsible systems</dt>
+<dd>Negotiation editor → versioned record → private reply form</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Copy original project details into a read-only section.</li>
+<li>Add fields for alternate scope, costs, terms, exclusions, and expiry.</li>
+<li>Save a new revision, compare it to the original, and preview the Will Agree To email.</li>
+<li>Send one private revision-bound link with client Agree and Decline choices.</li>
+<li>A superseded or expired offer cannot be used to accept.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Agreement acceptance is tied to exactly that version. Old links are disabled after replacement or expiry. A new offer does not overwrite the first signed packet.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-offer-result"><h3>05 · Process the negotiation answer</h3>
+<p class="state">Target integration; no automatic live acceptance verified.</p>
+<p class="milestone">Awaiting client decision → Accepted for owner review / Declined</p>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Customer Communications</span><span>Website Security</span></div><dl><dt>Screen and button labels</dt>
+<dd>Review Accepted Offer · Sign / Countersign · Confirm Agree. For a decline: View Response · Close · Draft New Offer.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Record the authenticated client choice and revision. Client agreement sends the accepted version back to the owner’s review/countersign queue, then to the required agreement send when the owner confirms. Keep design work locked until applicable agreement signatures are verified. Client decline alerts the owner and leaves the project declined, unless the owner deliberately starts a new offer.</dd>
+<dt>Responsible systems</dt>
+<dd>Client’s scoped choice → Orders Worker → owner decision queue</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Authenticate the response and match its PO and active revision.</li>
+<li>On Agree, freeze that revision and return it to the owner’s review and countersign gate.</li>
+<li>For an accepted revision, proceed to Agree only on owner confirmation.</li>
+<li>On Decline, alert the owner and stop; a new offer requires a new revision.</li>
+<li>Ignore duplicate or conflicting responses after a terminal choice.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Late, replayed, or conflicting choices do not reopen or approve the project.</dd>
+</dl>
+</article>
+<section class="demo" id="agreement-send-order"><h3>After the client accepts a negotiation: required agreement order</h3>
+<ol class="exec-steps"><li>Client accepts the exact revision of the Will Agree To negotiation form. Save that answer under the purchase order and notify the owner. Acceptance alone does not sign the Customer Agreement Forms.</li>
+<li>Owner reviews the accepted terms and countersigns if required. File the accepted/signed negotiation and project details under the same purchase order.</li>
+<li>Prepare the agreement using the current approved Sections 1–3 template. Finalize and approve the private, project-specific Section 4 using the accepted terms. Do not substitute an older revision.</li>
+<li>After owner approval, automatically email the client the signed negotiation copy and Customer Agreement Forms in this order: Sections 1–3, then project-specific Section 4. Request only the signatures and initials applicable to that packet.</li>
+<li>File signed returns under the same purchase order and exact revision. Notify the owner on the workflow screen. Verify the required signed sections before unlocking work in In Design. Missing, stale, or unsigned required forms stay in Awaiting Agreement Signatures or Needs Review.</li>
+</ol><p><strong>Declined or expired offer:</strong> Do not send the Customer Agreement Forms or start design. A revised offer must be accepted on its own revision.</p>
+</section>
+<article class="task exact-step" id="owner-finish"><h3>06 · Finish design and start an itemized invoice</h3>
+<p class="state">Branch: finish and final amount recorded; target: fillable lines and automatic approved invoice generation/send.</p>
+<p class="milestone">In Design → Project finished → Invoice draft</p>
+<div class="tags" aria-label="Skills"><span>Business Finance</span><span>Corporate Services</span><span>Website Developer</span></div><dl><dt>Screen and button labels</dt>
+<dd>Mark Project Finished → Start Invoice → Add Labor / Material / Other Line · Remove Line · Save Draft · Preview Invoice · Send Invoice. A zero balance skips payment collection and uses the already verified settlement evidence.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Start Invoice opens a fillable form with client, PO, approved quote/revision, due date, and saved project details. Item rows: description, labor hours or quantity, rate, materials, approved extras and notes. Show subtotal, applicable adjustments, verified prior payments/credits and remaining total in USD. Use integer cents; editable invoice changes must be reviewed before send.</dd>
+<dt>Responsible systems</dt>
+<dd>Owner invoice editor → D1 invoice snapshot</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Require Mark Project Finished before enabling Start Invoice.</li>
+<li>Load client, PO, dates, terms and verified prior payments.</li>
+<li>Add, edit and remove labor, materials or other approved line items.</li>
+<li>Recalculate in cents and validate the remaining balance server-side.</li>
+<li>Save, preview, then allow owner-approved Send Invoice; if zero, skip collection.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>One draft is tied to the PO; invoice lines and total recalculate; no unverified deposit is subtracted.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-invoice"><h3>07 · Email the PayPal invoice and await verified payment</h3>
+<p class="state">Branch sandbox: register and verify an existing invoice. Target: create/send itemized PayPal invoice and automatically file PDF.</p>
+<p class="milestone">Invoice draft → Invoice sent / Awaiting payment</p>
+<div class="tags" aria-label="Skills"><span>Business Finance</span><span>paypal-checkout-orders</span><span>Website Security</span></div><dl><dt>Screen and button labels</dt>
+<dd>Send Invoice · View PayPal Status · Verify Payment · Retry Send (without issuing a second invoice). Keep pending, partial, disputed, or mismatched items in review.</dd>
+<dt>Automatic action and gating</dt>
+<dd>After owner approves Send Invoice, create or reuse one PayPal invoice for the approved revision and PO, save invoice ID and itemized PDF under Invoices, and email the client a PayPal payment link. Link clicks and browser return do not verify payment. On a signed PayPal event, fetch the invoice independently and check invoice ID, PO, currency, exact remaining amount and fully paid state.</dd>
+<dt>Responsible systems</dt>
+<dd>Orders Worker → PayPal Invoicing → verified payment event</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Revalidate the approved invoice amount, revision and currency.</li>
+<li>Create or reuse the PayPal invoice, archive the PDF, and queue the payment-link email.</li>
+<li>On payment event, verify authenticity and look up the provider invoice independently.</li>
+<li>Match invoice ID, PO, USD amount and fully paid status; save verified evidence once.</li>
+<li>Leave partial, rejected or disputed amounts in review; retry sending without a new invoice.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Only independently verified full payment updates Paid. Test both “paid before event” recovery and duplicate events. Do not use bookstore or storefront payment callbacks.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-paid"><h3>08 · Alert owner, generate receipt and send copyright transfer</h3>
+<p class="state">Branch sandbox: payment gate and sample rights email. Target: verified owner alert, printable receipt and automatic live rights send.</p>
+<p class="milestone">Verified payment → Paid / Awaiting copyright signature</p>
+<div class="tags" aria-label="Skills"><span>Business Finance</span><span>Customer Communications</span><span>Customer Agreements</span><span>Intellectual Property</span></div><dl><dt>Screen and button labels</dt>
+<dd>View Verified Payment · Print Receipt · View Copyright Request · Retry Send. If no transfer applies, record an explicit owner decision.</dd>
+<dt>Automatic action and gating</dt>
+<dd>After confirmed payment, post a Paid notification on the screen and email owner the verified transaction summary. Automatically file the verified invoice and receipt in the same PO Invoices folder. Generate a printable PDF receipt; owner can choose Print Receipt. Send applicable preapproved copyright-transfer form to the client exactly once. Record its separate revision, send result, and reply ID.</dd>
+<dt>Responsible systems</dt>
+<dd>Verified payment → owner alert → receipt → rights request</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Record and post the confirmed payment in the workflow screen.</li>
+<li>Queue the owner’s verified payment email with PO and transaction reference.</li>
+<li>File invoice and printable receipt under Invoices; surface Print Receipt.</li>
+<li>If applicable, queue the current approved copyright transfer for the client and track send status.</li>
+<li>Keep required rights-signature status open until a valid reply is reviewed.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>No email reports a payment as confirmed before the PayPal check. One payment produces one receipt and one rights request.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-rights-return"><h3>09 · Receive and file the signed transfer</h3>
+<p class="state">Branch sandbox: matching signed reply and owner signature review. Target: full owner email/filing and production handoff.</p>
+<p class="milestone">Awaiting copyright signature → Rights received / Needs review → Ready to deliver</p>
+<div class="tags" aria-label="Skills"><span>Intellectual Property</span><span>Customer Agreements</span><span>Website Security</span></div><dl><dt>Screen and button labels</dt>
+<dd>Review Signed Copyright Transfer · Verify Signatures · Proceed to Delivery. An invalid, missing, or wrong-version document is held for review.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Receive authenticated signed transfer; match the client, PO and rights revision. File the signed copy under Copyright Transfer. Notify owner by email and a workflow-screen notice; email the signed copy only to the authorized owner via the approved delivery method. Owner reviews the signatures before delivery unlocks.</dd>
+<dt>Responsible systems</dt>
+<dd>Signed rights reply → private Copyright Transfer folder → owner review</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Validate the reply or signature event and match the rights revision.</li>
+<li>File the signed PDF under the same PO and save the audit reference.</li>
+<li>Notify the owner by approved email and dashboard badge.</li>
+<li>Require verified signature or recorded exemption before allowing secure delivery.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>The signed transfer appears under the correct PO; missing signatures do not permit delivery.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-delivery"><h3>10 · Send project media securely and log client activity</h3>
+<p class="state">Branch sandbox: manual delivery and acknowledgment. Target: expiring secure delivery, track opens and downloads, and notify owner.</p>
+<p class="milestone">Ready to deliver → Delivery sent → Download served</p>
+<div class="tags" aria-label="Skills"><span>Website Security</span><span>Customer Communications</span><span>Website QA</span><span>Graphic Designer</span></div><dl><dt>Screen and button labels</dt>
+<dd>Send Secure Files · View Open/Download Log · Resend Link. Client: Open Private Delivery · Download Files · Confirm Receipt. After download, show owner a Review Completion Checklist notification on the workflow screen.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Email the client a private expiring link to the approved files, not a public attachment or URL. Use an authenticated delivery page to record the client opening that page and the server serving a download as separate events. Ignore email pixels and link-preview bots. Browser/HTTP evidence cannot prove the file was saved on the client’s device; capture explicit receipt acknowledgment separately.</dd>
+<dt>Responsible systems</dt>
+<dd>Private delivery page → access trail → owner checklist alert</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Create a short-lived client-scoped delivery link and queue the email.</li>
+<li>Record authenticated page access separately from the served file download.</li>
+<li>Ignore unfetched email tracking pixels and unauthenticated preview requests.</li>
+<li>After the download, post the owner’s checklist alert.</li>
+<li>Collect separate explicit client acknowledgment if required; allow revocation or resend.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>Wrong recipient/expired token cannot access the media. A preview bot cannot trigger the trusted download marker. Repeated downloads never complete a project on their own.</dd>
+</dl>
+</article>
+<article class="task exact-step" id="owner-close"><h3>11 · Review checklist and save completed ZIP</h3>
+<p class="state">Branch sandbox: completion state and downloadable text record. Target: verified ZIP with project media and all selected records.</p>
+<p class="milestone">Download recorded → Completion review → Completed / Archived</p>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Website Security</span><span>Website QA</span><span>GitHub &amp; Codex Workflow</span></div><dl><dt>Screen and button labels</dt>
+<dd>Review Completion Checklist · Complete Project · Download Completed ZIP · Retry Archive. Show Archiving or Archive Needs Attention until the ZIP is readable.</dd>
+<dt>Automatic action and gating</dt>
+<dd>Owner checks signed packet, final settlement, copyright transfer or exemption, delivered media, download evidence, and acknowledgment when required. Complete Project queues a private ZIP under the same PO. Include project details, agreements, invoice/receipt, copyright documents, approved delivered media and event summary, plus a manifest. Verify the ZIP opens and matches the manifest before marking archive done.</dd>
+<dt>Responsible systems</dt>
+<dd>Owner completion checklist → private archive job → verified ZIP</dd>
+<dt>Execution order</dt>
+<dd><ol class="exec-steps"><li>Require the owner to check every applicable completion item.</li>
+<li>Freeze a manifest of the exact approved records and final media.</li>
+<li>Build the ZIP under the same PO’s Completed folder without replacing valid evidence.</li>
+<li>Verify file entries and that the ZIP opens; expose Download Completed ZIP to the owner.</li>
+<li>Show a retryable failure instead of reporting completion if the archive cannot be verified.</li>
+</ol></dd>
+<dt>What must pass</dt>
+<dd>A retry cannot replace the finalized archive with a partial file. The completion event and archived record remain tied to the original PO.</dd>
+</dl>
+</article>
+</div>
+<section class="demo"><h3>Private filing under one purchase order</h3>
+<p><code>Customer Projects/{PO}/</code> is the common project folder. Record each document revision, provider event ID and timestamp in the project record. Make writes and queued sends safe to retry without duplication.</p>
+<dl><dt>Project Details/</dt>
+<dd>Original intake snapshot, signed first packet, owner decision, negotiation revisions and client choices.</dd>
+<dt>Agreements/</dt>
+<dd>Versioned customer agreement forms, sent copies and verified signatures.</dd>
+<dt>Invoices/</dt>
+<dd>Itemized invoice, PayPal evidence reference and printable receipt.</dd>
+<dt>Copyright Transfer/</dt>
+<dd>Applicable form, sent record, signed return and verification.</dd>
+<dt>Delivery/</dt>
+<dd>Final approved media, access and download events, and explicit receipt acknowledgment.</dd>
+<dt>Completed/{PO}-Completed.zip</dt>
+<dd>Verified manifest, final media and approved project records. Owner-only access.</dd>
+</dl>
+</section>
+<section class="demo"><h3>What the workflow does when something fails</h3>
+<dl><dt>Provider says sent but delivery not confirmed</dt>
+<dd>Keep the project stage and send status separate. Save provider message ID, show pending/delivered/failed, and retry only an eligible failed action using the same dedupe key.</dd>
+<dt>Reply or signature doesn't match</dt>
+<dd>Keep the document in owner review with reason. Do not overwrite the prior signed copy or open a downstream gate.</dd>
+<dt>PayPal pending, partial, wrong amount, mismatched PO</dt>
+<dd>Update status only after independent provider verification. No verified-payment notice, receipt, or transfer request until settlement clears.</dd>
+<dt>Secure link expired or wrong client</dt>
+<dd>Deny access without exposing a file name or PO. Owner can issue a replacement; expire the old link.</dd>
+<dt>Archive failure</dt>
+<dd>Show Archive Needs Attention; retain underlying private files. Retry and verify a readable ZIP and manifest. Never publish a partial archive as completed.</dd>
+</dl>
+</section>
+</section>
+<section class="panel"><h2>Technical integration routes</h2>
+<p>Click a route to see the steps and test. Some routes exist only in sandbox or still need configuration.</p>
+<ol class="routes"><li><a href="#tally">Tally → Orders Worker</a><span>Signed submission → One lead and PO</span></li>
+<li><a href="#notify">New lead → owner mailbox</a><span>First accepted submission → Owner checks the correct PO</span></li>
+<li><a href="#send">Custom Orders → Resend</a><span>Owner approves and sends → Revision-specific email</span></li>
+<li><a href="#receipt">Resend → Orders Worker</a><span>Signed email.received → Match PO, revision, sender and PDF</span></li>
+<li><a href="#invoice-hook">PayPal Invoicing → sandbox verifier</a><span>Verified invoice-paid event → Independent lookup and correct PO</span></li>
+<li><a href="#checkout-receipt">Checkout Worker → Resend</a><span>Verified sandbox capture or retry → One test receipt; delivery checked</span></li>
+<li><a href="#rights">Custom Orders ↔ Resend</a><span>Approved rights request and signed reply → Correct assignment filed privately</span></li>
+<li><a href="#complete">Custom Orders → D1 and Resend</a><span>Owner completes all gates → Immutable record; separate email status</span></li>
+<li><a href="#book-analytics">Storefront → analytics D1</a><span>Interaction or verified book capture → Aggregate counts without sales duplication</span></li>
+<li><a href="#book-feedback">Book purchase → review scheduler</a><span>Verified live purchase → One reminder at 72 hours; sandbox sends none</span></li>
+</ol><p><strong>This HTML is an offline checklist and Codex handoff.</strong> It does not connect accounts, run webhooks, send email, change your branch, or collect payments.</p>
+</section>
+<section class="panel" aria-labelledby="control-title"><h2 id="control-title">Codex handoff</h2>
+<p>Copy full Codex prompt includes your detailed target sequence first, then the supporting repository tasks. For negotiations, see the <a href="#agreement-send-order">required agreement send order</a>.</p>
+<div class="controls"><button id="copy-all" type="button">Copy full Codex prompt</button><label for="phase-picker">Show task group</label><select id="phase-picker"><option value="">All groups</option><option value="setup">01 · Setup &amp; safeguards</option><option value="intake">02 · Intake &amp; quotes</option><option value="agreements">03 · Agreements &amp; revisions</option><option value="payments">04 · Payment checks</option><option value="delivery">05 · Design, rights &amp; delivery</option><option value="ops">06 · Operations &amp; release</option><option value="bookstore">07 · Bookstore automations</option></select><progress id="meter" max="28" value="0" aria-label="Tasks marked verified"></progress><span id="progress">0 of 28 marked verified</span></div><p id="notice" role="status" aria-live="polite"></p>
+<label for="prompt">Copyable instructions (paste into Codex chat, not the terminal)</label><textarea id="prompt" readonly spellcheck="false"></textarea><noscript><p>JavaScript is off. The complete workflow is still readable and printable.</p>
+</noscript></section>
+<section class="phase" data-phase-section="setup"><h2>01 · Setup &amp; safeguards</h2>
+<div class="cards"><article class="task" id="branch"><div class="cardtop"><span class="num">01</span><span class="state">Setup needed</span></div><h3>Link Codex and pin the baseline</h3>
+<div class="tags" aria-label="Skills"><span>GitHub &amp; Codex Workflow</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Start of a work session</dd>
+<dt>Setup or automation</dt>
+<dd>Link the website repository to ScruffyButt Development. Fetch preview/integrated-project-workflow, record its exact HEAD, and create a work branch from it if edits are needed. Compare current main and do not replay older pricing branches blindly.</dd>
+<dt>Pass condition</dt>
+<dd>Correct repo and HEAD recorded; no production write.</dd>
+</dl>
+<div class="actions"><label><input data-task="branch" type="checkbox"> Mark verified</label><button type="button" data-copy="branch">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="tokens"><div class="cardtop"><span class="num">02</span><span class="state">Owner action</span></div><h3>Replace exposed checkout access</h3>
+<div class="tags" aria-label="Skills"><span>Website Security</span><span>GitHub &amp; Codex Workflow</span></div><dl><dt>Trigger</dt>
+<dd>Before importing checkout source</dd>
+<dt>Setup or automation</dt>
+<dd>Check both exposed Artifacts tokens in the issuing workspace. Revoke any active token. Review unexpected repository writes if a token permitted writes. Obtain a clean handoff; never reuse a token-bearing clone URL.</dd>
+<dt>Pass condition</dt>
+<dd>Revocation or expiration verified; source handoff contains no credentials.</dd>
+</dl>
+<div class="actions"><label><input data-task="tokens" type="checkbox"> Mark verified</label><button type="button" data-copy="tokens">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="boundary"><div class="cardtop"><span class="num">03</span><span class="state">Verification pending</span></div><h3>Isolate preview, owner access, and storage</h3>
+<div class="tags" aria-label="Skills"><span>Website Security</span><span>GitHub &amp; Codex Workflow</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Before using sandbox or customer records</dd>
+<dt>Setup or automation</dt>
+<dd>Map the Cloudflare Access owner app, Workers, callback host, D1 and storage. Use separate sandbox records and PayPal test credentials. Confirm that signed callbacks can reach the intended host without exposing the owner workspace. Leave root Gmail MX in place.</dd>
+<dt>Check first</dt>
+<dd><a href="#branch">Link Codex and pin the baseline</a></dd>
+<dt>Pass condition</dt>
+<dd>A non-owner cannot view orders; one owner can sign in; no sandbox uses production payments.</dd>
+</dl>
+<div class="actions"><label><input data-task="boundary" type="checkbox"> Mark verified</label><button type="button" data-copy="boundary">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="baseline-tests"><div class="cardtop"><span class="num">04</span><span class="state">Branch test scripts</span></div><h3>Run the branch’s regression tests</h3>
+<div class="tags" aria-label="Skills"><span>GitHub &amp; Codex Workflow</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Every candidate branch or significant change</dd>
+<dt>Setup or automation</dt>
+<dd>Use Node 24 and run: node service-pricing.test.mjs; node service-checkout.test.mjs; node custom-orders/project-workflow.test.mjs. Record the branch, SHA, results, and remaining provider checks.</dd>
+<dt>Check first</dt>
+<dd><a href="#branch">Link Codex and pin the baseline</a></dd>
+<dt>Pass condition</dt>
+<dd>All three results captured; local tests and provider tests are reported separately.</dd>
+</dl>
+<div class="actions"><label><input data-task="baseline-tests" type="checkbox"> Mark verified</label><button type="button" data-copy="baseline-tests">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/README.md">Branch source</a></div></article>
+</div></section>
+<section class="phase" data-phase-section="intake"><h2>02 · Intake &amp; quotes</h2>
+<div class="cards"><article class="task" id="links"><div class="cardtop"><span class="num">05</span><span class="state">Deployed links; public click pending</span></div><h3>Verify public forms and route by intent</h3>
+<div class="tags" aria-label="Skills"><span>Website Developer</span><span>Website QA</span><span>SEO &amp; Accessibility</span><span>Brand Guardian</span></div><dl><dt>Trigger</dt>
+<dd>Visitor clicks an inquiry or partnership button</dd>
+<dt>Setup or automation</dt>
+<dd>Check homepage and Creative Services signed out on phone and desktop. Use X5Wea4 for design inquiries. Check Showcase and Design Catalog for old form links. Preserve 7XNAP2 for partnerships and redirect the old Collective URL only when the Contact consolidation is ready.</dd>
+<dt>Check first</dt>
+<dd><a href="#branch">Link Codex and pin the baseline</a></dd>
+<dt>Pass condition</dt>
+<dd>Design and partnership CTAs open the correct forms; redirects preserve existing links.</dd>
+</dl>
+<div class="actions"><label><input data-task="links" type="checkbox"> Mark verified</label><button type="button" data-copy="links">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="tally"><div class="cardtop"><span class="num">06</span><span class="state">Branch implementation</span></div><h3>Receive signed Tally event and reserve PO</h3>
+<div class="tags" aria-label="Skills"><span>Website Developer</span><span>Website Security</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Configured test or live Tally form submits</dd>
+<dt>Setup or automation</dt>
+<dd>Verify signature and correct form ID for the environment. Deduplicate on submission ID. Store the allowed answers in D1 and assign one stable PO; keep uploaded references private. Check existing sample records before making another.</dd>
+<dt>Check first</dt>
+<dd><a href="#boundary">Isolate preview, owner access, and storage</a></dd>
+<dt>Pass condition</dt>
+<dd>One fictional inquiry becomes one lead and one PO; duplicate delivery adds neither.</dd>
+</dl>
+<div class="actions"><label><input data-task="tally" type="checkbox"> Mark verified</label><button type="button" data-copy="tally">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="notify"><div class="cardtop"><span class="num">07</span><span class="state">Integration to verify</span></div><h3>Notify owner and open the right inquiry</h3>
+<div class="tags" aria-label="Skills"><span>Customer Communications</span><span>Website Developer</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>First accepted inquiry</dd>
+<dt>Setup or automation</dt>
+<dd>Verify the existing Tally-to-owner email with fictional data. Include PO and a private link to the correct order; keep sensitive answers out of notification previews. Track notification state separately from lead creation.</dd>
+<dt>Check first</dt>
+<dd><a href="#tally">Receive signed Tally event and reserve PO</a></dd>
+<dt>Pass condition</dt>
+<dd>Owner sees one notification and can open the correct record; a send failure does not lose the lead.</dd>
+</dl>
+<div class="actions"><label><input data-task="notify" type="checkbox"> Mark verified</label><button type="button" data-copy="notify">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="catalog"><div class="cardtop"><span class="num">08</span><span class="state">Integrated preview</span></div><h3>Recheck service packages and Creative Cart behavior</h3>
+<div class="tags" aria-label="Skills"><span>Corporate Services</span><span>Business Finance</span><span>Website Developer</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Customer changes package, tier, add-ons, or quantity</dd>
+<dt>Setup or automation</dt>
+<dd>Keep distinct configurations separate. Check quantities, removals, multiple tabs, and mobile focus. Show estimates and the inquiry handoff. Keep the Creative Cart quote rules distinct from the separate storefront checkout policy.</dd>
+<dt>Check first</dt>
+<dd><a href="#branch">Link Codex and pin the baseline</a></dd>
+<dt>Pass condition</dt>
+<dd>Browser and server agree for each policy; changing tier or quantity cannot silently change the pricing policy.</dd>
+</dl>
+<div class="actions"><label><input data-task="catalog" type="checkbox"> Mark verified</label><button type="button" data-copy="catalog">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+</div></section>
+<section class="phase" data-phase-section="agreements"><h2>03 · Agreements &amp; revisions</h2>
+<div class="cards"><article class="task" id="decisions"><div class="cardtop"><span class="num">09</span><span class="state">Branch implementation</span></div><h3>Approve, decline, or negotiate</h3>
+<div class="tags" aria-label="Skills"><span>Corporate Services</span><span>Customer Agreements</span><span>Customer Communications</span></div><dl><dt>Trigger</dt>
+<dd>Owner reviews lead</dd>
+<dt>Setup or automation</dt>
+<dd>Inspect scope, selections, schedule, and terms. Save exactly one decision with history. Approve prepares the correct revision; Decline and Negotiate prepare drafts for owner review rather than silently sending.</dd>
+<dt>Check first</dt>
+<dd><a href="#tally">Receive signed Tally event and reserve PO</a></dd>
+<dt>Pass condition</dt>
+<dd>All decision branches work; unapproved messages are not sent.</dd>
+</dl>
+<div class="actions"><label><input data-task="decisions" type="checkbox"> Mark verified</label><button type="button" data-copy="decisions">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="revision"><div class="cardtop"><span class="num">10</span><span class="state">Manual steps plus planned data fill</span></div><h3>Build the agreement packet and snapshot</h3>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Business Finance</span><span>Corporate Services</span></div><dl><dt>Trigger</dt>
+<dd>Owner agrees to scope and price</dd>
+<dt>Setup or automation</dt>
+<dd>Use approved Sections 1–3; finalize project-specific Section 4 privately. Store the PO, revision, itemized scope, labor, materials, discounts, and credits. Keep uploaded PDF and quote terms linked to the same revision.</dd>
+<dt>Check first</dt>
+<dd><a href="#decisions">Approve, decline, or negotiate</a></dd>
+<dt>Pass condition</dt>
+<dd>Owner reviews exactly the packet and price the customer will see; a new revision does not overwrite an earlier signed packet.</dd>
+</dl>
+<div class="actions"><label><input data-task="revision" type="checkbox"> Mark verified</label><button type="button" data-copy="revision">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="counteroffer"><div class="cardtop"><span class="num">11</span><span class="state">Planned</span></div><h3>Prepare a revised counteroffer and client decision</h3>
+<div class="tags" aria-label="Skills"><span>Corporate Services</span><span>Customer Agreements</span><span>Customer Communications</span><span>Website Security</span></div><dl><dt>Trigger</dt>
+<dd>Owner requests revised scope or terms</dd>
+<dt>Setup or automation</dt>
+<dd>Save the original answers and itemized alternatives. Create a separate revision. Plan a private expiring sign-or-decline link with an owner-approved message; honor declines and expired links without changing active payment state.</dd>
+<dt>Check first</dt>
+<dd><a href="#decisions">Approve, decline, or negotiate</a> · <a href="#revision">Build the agreement packet and snapshot</a></dd>
+<dt>Pass condition</dt>
+<dd>Client only sees the intended revision; stale links cannot approve new terms.</dd>
+</dl>
+<div class="actions"><label><input data-task="counteroffer" type="checkbox"> Mark verified</label><button type="button" data-copy="counteroffer">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="send"><div class="cardtop"><span class="num">12</span><span class="state">Worker configured; delivery unverified</span></div><h3>Send owner-approved PDF through Resend</h3>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Customer Communications</span><span>Website Security</span></div><dl><dt>Trigger</dt>
+<dd>Owner uploads signed packet and chooses send</dd>
+<dt>Setup or automation</dt>
+<dd>Send approved revision with unique Reply-To for the PO and revision. First use fictional data and owner inbox only. Test general receiving address separately from project filing. Keep regular mail in Gmail.</dd>
+<dt>Check first</dt>
+<dd><a href="#revision">Build the agreement packet and snapshot</a></dd>
+<dt>Pass condition</dt>
+<dd>One email reaches the test inbox with the correct PDF, PO, revision, and reply route.</dd>
+</dl>
+<div class="actions"><label><input data-task="send" type="checkbox"> Mark verified</label><button type="button" data-copy="send">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="receipt"><div class="cardtop"><span class="num">13</span><span class="state">Callback deployed; sample journey unverified</span></div><h3>File a matching signed PDF reply</h3>
+<div class="tags" aria-label="Skills"><span>Website Security</span><span>Customer Agreements</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Signed Resend email.received webhook arrives</dd>
+<dt>Setup or automation</dt>
+<dd>Deduplicate, match sender, PO and active revision, and fetch exactly one PDF server-side. The branch’s PDF cap is 1.5 MB. Send mismatches, stale revisions, missing PDFs, and duplicate attachments to owner review without replacing filed documents.</dd>
+<dt>Check first</dt>
+<dd><a href="#send">Send owner-approved PDF through Resend</a></dd>
+<dt>Pass condition</dt>
+<dd>One valid PDF files once. Exceptions cannot advance the job.</dd>
+</dl>
+<div class="actions"><label><input data-task="receipt" type="checkbox"> Mark verified</label><button type="button" data-copy="receipt">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="signature"><div class="cardtop"><span class="num">14</span><span class="state">Manual gate; provider integration optional</span></div><h3>Verify signatures and evaluate DocuSign</h3>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Website Security</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>A PDF or provider completion event arrives</dd>
+<dt>Setup or automation</dt>
+<dd>Owner verifies the expected signatures. If adopting DocuSign, first test one sample document; only an authenticated completion event and audit record for the exact PO and revision may update status. Do not replace Resend or connect production without a separate decision.</dd>
+<dt>Check first</dt>
+<dd><a href="#receipt">File a matching signed PDF reply</a></dd>
+<dt>Pass condition</dt>
+<dd>Unsigned, wrong-revision, or incomplete packets cannot start design.</dd>
+</dl>
+<div class="actions"><label><input data-task="signature" type="checkbox"> Mark verified</label><button type="button" data-copy="signature">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+</div></section>
+<section class="phase" data-phase-section="payments"><h2>04 · Payment checks</h2>
+<div class="cards"><article class="task" id="upfront"><div class="cardtop"><span class="num">15</span><span class="state">Sandbox functionality</span></div><h3>Register upfront custom-project invoice</h3>
+<div class="tags" aria-label="Skills"><span>Business Finance</span><span>Website Security</span><span>paypal-checkout-qa</span></div><dl><dt>Trigger</dt>
+<dd>Approved and verified agreement requires upfront payment</dd>
+<dt>Setup or automation</dt>
+<dd>Use the custom-order sandbox invoice verifier. Register the PayPal test invoice with the same PO in Reference, approved USD amount, and exact invoice ID. Keep this separate from storefront Checkout.</dd>
+<dt>Check first</dt>
+<dd><a href="#signature">Verify signatures and evaluate DocuSign</a></dd>
+<dt>Pass condition</dt>
+<dd>Fully paid verified invoice unlocks design; pending, partial, and mismatched invoices do not.</dd>
+</dl>
+<div class="actions"><label><input data-task="upfront" type="checkbox"> Mark verified</label><button type="button" data-copy="upfront">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="invoice-hook"><div class="cardtop"><span class="num">16</span><span class="state">Sandbox configuration required</span></div><h3>Reconcile the invoice-paid event</h3>
+<div class="tags" aria-label="Skills"><span>Website Security</span><span>Business Finance</span><span>paypal-checkout-orders</span></div><dl><dt>Trigger</dt>
+<dd>PayPal sandbox emits INVOICING.INVOICE.PAID</dd>
+<dt>Setup or automation</dt>
+<dd>Use only the isolated invoice callback. Verify the event, independently look up the registered invoice, and reconcile PO, amount, currency and status. If paid before registration, use manual verification after registering; never apply the wrong payment on replay.</dd>
+<dt>Check first</dt>
+<dd><a href="#upfront">Register upfront custom-project invoice</a></dd>
+<dt>Pass condition</dt>
+<dd>Correct paid event advances exactly once; pending payments and unmatched events go to manual review.</dd>
+</dl>
+<div class="actions"><label><input data-task="invoice-hook" type="checkbox"> Mark verified</label><button type="button" data-copy="invoice-hook">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="checkout"><div class="cardtop"><span class="num">17</span><span class="state">Sandbox implementation</span></div><h3>Verify separate service storefront checkout</h3>
+<div class="tags" aria-label="Skills"><span>Website Developer</span><span>Business Finance</span><span>paypal-checkout-ui</span><span>paypal-checkout-orders</span><span>paypal-checkout-qa</span></div><dl><dt>Trigger</dt>
+<dd>Sandbox buyer submits service cart</dd>
+<dt>Setup or automation</dt>
+<dd>Use dedicated checkout Worker, D1 migration, test origin and return URL. Recalculate server-side from genuine item IDs, add-ons and quantities; show due now and balance. Compare cases at pricing thresholds and across quantities. Sandbox receipts go only to designated test inbox.</dd>
+<dt>Check first</dt>
+<dd><a href="#boundary">Isolate preview, owner access, and storage</a> · <a href="#catalog">Recheck service packages and Creative Cart behavior</a></dd>
+<dt>Pass condition</dt>
+<dd>Displayed amount, approved order and completed capture all match; no live capture occurs.</dd>
+</dl>
+<div class="actions"><label><input data-task="checkout" type="checkbox"> Mark verified</label><button type="button" data-copy="checkout">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/SERVICE-CHECKOUT-SANDBOX.md">Branch source</a></div></article>
+<article class="task" id="checkout-receipt"><div class="cardtop"><span class="num">18</span><span class="state">Sandbox retry present; live reconciliation pending</span></div><h3>Retry checkout receipts and reconcile abandoned returns</h3>
+<div class="tags" aria-label="Skills"><span>Customer Communications</span><span>Website Security</span><span>paypal-checkout-orders</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Verified capture queues receipt or browser never returns</dd>
+<dt>Setup or automation</dt>
+<dd>Check sandbox receipt delivered, not simply accepted by Resend. The guide describes five-minute retry scheduling with the same email idempotency key for up to 23 hours. Establish and verify the live reconciliation path before adding a production callback; do not infer an endpoint from an older draft.</dd>
+<dt>Check first</dt>
+<dd><a href="#checkout">Verify separate service storefront checkout</a></dd>
+<dt>Pass condition</dt>
+<dd>Retry creates no duplicate receipt; a closed tab does not cause either false payment success or double capture.</dd>
+</dl>
+<div class="actions"><label><input data-task="checkout-receipt" type="checkbox"> Mark verified</label><button type="button" data-copy="checkout-receipt">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/SERVICE-CHECKOUT-SANDBOX.md">Branch source</a></div></article>
+</div></section>
+<section class="phase" data-phase-section="delivery"><h2>05 · Design, rights &amp; delivery</h2>
+<div class="cards"><article class="task" id="design"><div class="cardtop"><span class="num">19</span><span class="state">Sandbox gate; client questionnaire planned</span></div><h3>Start design and request client materials</h3>
+<div class="tags" aria-label="Skills"><span>Graphic Designer</span><span>Website Developer</span><span>Customer Communications</span><span>Brand Guardian</span></div><dl><dt>Trigger</dt>
+<dd>Signature and approved upfront checks are clear</dd>
+<dt>Setup or automation</dt>
+<dd>Unlock design only after the signed agreement and required upfront payment are verified. Plan an authenticated questionnaire and private file collection. Record approved design notes and revisions on the same PO.</dd>
+<dt>Check first</dt>
+<dd><a href="#signature">Verify signatures and evaluate DocuSign</a> · <a href="#upfront">Register upfront custom-project invoice</a></dd>
+<dt>Pass condition</dt>
+<dd>An incomplete gate blocks design; materials link is limited to the correct client and PO.</dd>
+</dl>
+<div class="actions"><label><input data-task="design" type="checkbox"> Mark verified</label><button type="button" data-copy="design">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="final-invoice"><div class="cardtop"><span class="num">20</span><span class="state">Sandbox verifies existing invoice; creation planned</span></div><h3>Finish work and settle final balance</h3>
+<div class="tags" aria-label="Skills"><span>Business Finance</span><span>Corporate Services</span><span>Customer Communications</span></div><dl><dt>Trigger</dt>
+<dd>Owner records completed scope and final total</dd>
+<dt>Setup or automation</dt>
+<dd>Itemize work, labor, materials, and credits; subtract verified upfront payment. Register a separate invoice for a positive balance. If zero remains, record the verified upfront amount as proof. Plan automatic invoice creation, saved invoice PDF and verified receipt; canceled unpaid replacement should require owner action.</dd>
+<dt>Check first</dt>
+<dd><a href="#design">Start design and request client materials</a></dd>
+<dt>Pass condition</dt>
+<dd>Correct balance and receipt; no duplicate charge for a zero or already-paid balance.</dd>
+</dl>
+<div class="actions"><label><input data-task="final-invoice" type="checkbox"> Mark verified</label><button type="button" data-copy="final-invoice">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="rights"><div class="cardtop"><span class="num">21</span><span class="state">Sandbox sample; live transfer pending</span></div><h3>Request copyright transfer when applicable</h3>
+<div class="tags" aria-label="Skills"><span>Intellectual Property</span><span>Customer Agreements</span><span>Website Security</span></div><dl><dt>Trigger</dt>
+<dd>Settlement is verified and rights transfer is required</dd>
+<dt>Setup or automation</dt>
+<dd>Use approved assignment and unique PO/revision reply route. File one matching signed PDF and its record; owner verifies signature. If no transfer is required, owner records that explicitly.</dd>
+<dt>Check first</dt>
+<dd><a href="#final-invoice">Finish work and settle final balance</a></dd>
+<dt>Pass condition</dt>
+<dd>Delivery cannot bypass applicable rights review; unrelated documents stay out of the project.</dd>
+</dl>
+<div class="actions"><label><input data-task="rights" type="checkbox"> Mark verified</label><button type="button" data-copy="rights">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+<article class="task" id="client-delivery"><div class="cardtop"><span class="num">22</span><span class="state">Sandbox manual; delivery link planned</span></div><h3>Deliver private files and record acknowledgment</h3>
+<div class="tags" aria-label="Skills"><span>Customer Communications</span><span>Website Security</span><span>Graphic Designer</span><span>Brand Guardian</span></div><dl><dt>Trigger</dt>
+<dd>Owner clears payment, rights, and final review</dd>
+<dt>Setup or automation</dt>
+<dd>Record delivery. For automation, issue an expiring scoped download link, capture download separately from explicit acknowledgment, and avoid using email opens as proof of delivery. Permit an owner-controlled reissue if the link expires.</dd>
+<dt>Check first</dt>
+<dd><a href="#final-invoice">Finish work and settle final balance</a> · <a href="#rights">Request copyright transfer when applicable</a></dd>
+<dt>Pass condition</dt>
+<dd>Access expires, the correct client can download, and explicit acknowledgment is recorded separately.</dd>
+</dl>
+<div class="actions"><label><input data-task="client-delivery" type="checkbox"> Mark verified</label><button type="button" data-copy="client-delivery">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="complete"><div class="cardtop"><span class="num">23</span><span class="state">Completion record exists; ZIP planned</span></div><h3>Complete project and build its archive</h3>
+<div class="tags" aria-label="Skills"><span>Customer Agreements</span><span>Business Finance</span><span>Website Security</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Owner selects Complete after delivery acknowledgment</dd>
+<dt>Setup or automation</dt>
+<dd>Recheck paid amounts and checklist. Save immutable completion record and status atomically. Verify completion email and retry without changing completion state. Plan private completed ZIP and manifest with agreements, invoices, rights documents, and delivery evidence.</dd>
+<dt>Check first</dt>
+<dd><a href="#client-delivery">Deliver private files and record acknowledgment</a></dd>
+<dt>Pass condition</dt>
+<dd>Completion record is downloadable by owner; duplicate completion cannot overwrite evidence or resend uncontrolled mail.</dd>
+</dl>
+<div class="actions"><label><input data-task="complete" type="checkbox"> Mark verified</label><button type="button" data-copy="complete">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Branch source</a></div></article>
+</div></section>
+<section class="phase" data-phase-section="ops"><h2>06 · Operations &amp; release</h2>
+<div class="cards"><article class="task" id="files"><div class="cardtop"><span class="num">24</span><span class="state">Planned / optional mirrors</span></div><h3>Set up authoritative private file organization</h3>
+<div class="tags" aria-label="Skills"><span>Website Security</span><span>GitHub &amp; Codex Workflow</span><span>Customer Agreements</span></div><dl><dt>Trigger</dt>
+<dd>A project document or archive is written</dd>
+<dt>Setup or automation</dt>
+<dd>Use D1 as source of truth and private storage by PO and document type. Consider Drive mirror for completed files or Asana for task status only after approval. Keep PII and signed documents out of public branches and shared notifications.</dd>
+<dt>Check first</dt>
+<dd><a href="#boundary">Isolate preview, owner access, and storage</a></dd>
+<dt>Pass condition</dt>
+<dd>Least-privilege access; a mirror cannot change authoritative project state.</dd>
+</dl>
+<div class="actions"><label><input data-task="files" type="checkbox"> Mark verified</label><button type="button" data-copy="files">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="exceptions"><div class="cardtop"><span class="num">25</span><span class="state">Partial; orchestration planned</span></div><h3>Build retries and owner exception queue</h3>
+<div class="tags" aria-label="Skills"><span>Website Developer</span><span>Website Security</span><span>Website QA</span><span>Customer Communications</span></div><dl><dt>Trigger</dt>
+<dd>Automation fails, times out, or gets a duplicate event</dd>
+<dt>Setup or automation</dt>
+<dd>Use provider event ID plus PO and revision for idempotency. Separate retryable failures from mismatches requiring owner action. Plan automated retries with capped backoff and visible failed tasks. Include workflow alerts for aged quotes or unsettled invoices only after cadence is approved.</dd>
+<dt>Check first</dt>
+<dd><a href="#tally">Receive signed Tally event and reserve PO</a> · <a href="#receipt">File a matching signed PDF reply</a> · <a href="#invoice-hook">Reconcile the invoice-paid event</a></dd>
+<dt>Pass condition</dt>
+<dd>Retries recover transient failures; permanent exceptions are visible and do not advance status.</dd>
+</dl>
+<div class="actions"><label><input data-task="exceptions" type="checkbox"> Mark verified</label><button type="button" data-copy="exceptions">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+<article class="task" id="release"><div class="cardtop"><span class="num">28</span><span class="state">Not cleared for production</span></div><h3>Run a full release rehearsal and publish only after approval</h3>
+<div class="tags" aria-label="Skills"><span>GitHub &amp; Codex Workflow</span><span>Website QA</span><span>Website Security</span><span>Business Finance</span></div><dl><dt>Trigger</dt>
+<dd>All in-scope sandbox gates have evidence</dd>
+<dt>Setup or automation</dt>
+<dd>Rehearse inquiry through closure with fictional data using the exact candidate build. Verify state transitions, owner access, Resend real delivery, duplicate events, and both payment lanes. Record rollback plan and open gaps. Get owner approval before merge, live credentials, live payment, or customer sends.</dd>
+<dt>Check first</dt>
+<dd><a href="#baseline-tests">Run the branch’s regression tests</a> · <a href="#complete">Complete project and build its archive</a> · <a href="#checkout-receipt">Retry checkout receipts and reconcile abandoned returns</a> · <a href="#exceptions">Build retries and owner exception queue</a></dd>
+<dt>Pass condition</dt>
+<dd>One complete fictional project, verified status at every stage, and documented hold items.</dd>
+</dl>
+<div class="actions"><label><input data-task="release" type="checkbox"> Mark verified</label><button type="button" data-copy="release">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Branch source</a></div></article>
+</div></section>
+<section class="phase" data-phase-section="bookstore"><h2>07 · Bookstore automations</h2>
+<div class="cards"><article class="task" id="book-analytics"><div class="cardtop"><span class="num">26</span><span class="state">Branch feature; endpoint activation pending</span></div><h3>Connect bookstore analytics safely</h3>
+<div class="tags" aria-label="Skills"><span>Digital Bookstore</span><span>SEO &amp; Accessibility</span><span>Website Security</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Visitor interacts or verified book capture completes</dd>
+<dt>Setup or automation</dt>
+<dd>Use separate bookstore analytics D1 and approved endpoint. Test aggregate visits, previews and cart adds. Record sales only from verified book captures and preserve counts across duplicate events. Keep reporting privacy and retention decisions explicit.</dd>
+<dt>Check first</dt>
+<dd><a href="#boundary">Isolate preview, owner access, and storage</a></dd>
+<dt>Pass condition</dt>
+<dd>One verified capture produces the expected book sales rows; retesting does not inflate counts.</dd>
+</dl>
+<div class="actions"><label><input data-task="book-analytics" type="checkbox"> Mark verified</label><button type="button" data-copy="book-analytics">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/BOOKSTORE-ANALYTICS.md">Branch source</a></div></article>
+<article class="task" id="book-feedback"><div class="cardtop"><span class="num">27</span><span class="state">Branch feature; publication approval pending</span></div><h3>Schedule feedback and review reminders</h3>
+<div class="tags" aria-label="Skills"><span>Digital Bookstore</span><span>Marketing &amp; Advertising</span><span>Customer Communications</span><span>Website QA</span></div><dl><dt>Trigger</dt>
+<dd>Verified live book purchase occurs</dd>
+<dt>Setup or automation</dt>
+<dd>The branch describes a 72-hour review request and a single-use invitation. Review completion cancels the reminder. Test that sandbox reviews stay private and send no buyer reminders. Review fair publication criteria and escalation of low ratings before enabling public display.</dd>
+<dt>Check first</dt>
+<dd><a href="#boundary">Isolate preview, owner access, and storage</a></dd>
+<dt>Pass condition</dt>
+<dd>Opt-in, cancellation, retry and expiry work; keep public endpoints disabled until policies are approved.</dd>
+</dl>
+<div class="actions"><label><input data-task="book-feedback" type="checkbox"> Mark verified</label><button type="button" data-copy="book-feedback">Copy task prompt</button><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/BOOKSTORE-ANALYTICS.md">Branch source</a></div></article>
+</div></section>
+<footer><p><a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/PROJECT-WORKFLOW.md">Integrated workflow</a> · <a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/custom-orders/README.md">Custom Orders setup</a> · <a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/SERVICE-CHECKOUT-SANDBOX.md">Service checkout sandbox</a> · <a href="https://github.com/zackz2022/New-ImprovedScruffyButt/blob/preview/integrated-project-workflow/BOOKSTORE-ANALYTICS.md">Bookstore analytics</a></p>
+<p>Skills are assigned to tasks. This file does not install packages. Checkmarks are saved only in this browser.</p>
+</footer>
+</main><script>
+"use strict";
+const key="scruffy.workflow.owner-sequence.v3";
+const boxes=[...document.querySelectorAll("input[data-task]")], cards=[...document.querySelectorAll("[data-phase-section]")];
+const meter=document.getElementById("meter"), progress=document.getElementById("progress"), notice=document.getElementById("notice"), prompt=document.getElementById("prompt"), picker=document.getElementById("phase-picker");
+let saved={};try{const v=JSON.parse(localStorage.getItem(key)||"{}");if(v&&typeof v==="object"&&!Array.isArray(v))saved=v}catch{}
+function paint(){const count=boxes.filter(x=>x.checked).length;meter.value=count;progress.textContent=count+" of "+boxes.length+" marked verified";}
+for(const b of boxes){b.checked=saved[b.dataset.task]===true;b.addEventListener("change",()=>{saved[b.dataset.task]=b.checked;paint();try{localStorage.setItem(key,JSON.stringify(saved));notice.textContent="Saved on this browser."}catch{notice.textContent="Updated for this session only."}})}
+function clean(el){return el?el.textContent.replace(/\s+/g," ").trim():"";}
+function taskText(el){
+ const head=clean(el.querySelector("h3"));
+ const state=clean(el.querySelector(".state"));
+ const skills=[...el.querySelectorAll(".tags span")].map(clean).join(", ");
+ const fields=[...el.querySelectorAll("dl dt")].map(dt=>{
+  const dd=dt.nextElementSibling, list=dd.querySelector("ol");
+  return clean(dt)+": "+(list?[...list.children].map((li,i)=>"\n"+(i+1)+". "+clean(li)).join(""):clean(dd));
+ });
+ const ref=el.querySelector(".actions a");
+ return [head,state,"Skills: "+skills,...fields,ref?"Source: "+ref.href:""].filter(Boolean).join("\n");
+}
+function instructions(id){
+ const intro="Use zackz2022/New-ImprovedScruffyButt, starting from the current preview/integrated-project-workflow HEAD. Work only in preview or sandbox. Do not use exposed credentials, send to customers, collect live payments, or deploy without approval. The owner's exact sequence takes priority over older setup notes.";
+ const cells=[...document.querySelectorAll("article.task")];
+ if(id)return intro+"\n\n"+taskText(document.getElementById(id));
+ const order=document.getElementById("agreement-send-order");
+ const gate=[...order.querySelectorAll("ol li")].map((el,i)=>(i+1)+". "+clean(el)).join("\n");
+ return [intro,"REQUIRED AGREEMENT ORDER AFTER NEGOTIATION:\n"+gate,...cells.map(taskText)].join("\n\n");
+}
+async function copy(id){prompt.value=instructions(id);try{if(!navigator.clipboard)throw Error("Clipboard unavailable");await navigator.clipboard.writeText(prompt.value);notice.textContent=id?"Task prompt copied.":"Full workflow prompt copied."}catch{prompt.focus();prompt.select();notice.textContent="Prompt selected. Press Ctrl+C (Windows) or Command+C (Mac)."}}
+function filter(){for(const a of cards)a.hidden=Boolean(picker.value&&a.dataset.phaseSection!==picker.value)}
+picker.addEventListener("change",filter);
+for(const anchor of document.querySelectorAll('a[href^="#"]'))anchor.addEventListener("click",()=>{if(!anchor.getAttribute("href").startsWith("#owner-")){picker.value="";filter()}});
+document.getElementById("copy-all").addEventListener("click",()=>copy(""));
+for(const b of document.querySelectorAll("button[data-copy]"))b.addEventListener("click",()=>copy(b.dataset.copy));
+prompt.value=instructions("");paint();
+</script><script id="demo-data" type="application/json">
+{
+ "new": [
+  "New inquiry",
+  "Use a fictional PO to step through the desired production workflow.",
+  [
+   [
+    "Simulate Tally intake + send first forms",
+    "wait"
+   ]
+  ]
+ ],
+ "wait": [
+  "Awaiting client signature",
+  "The first approved packet has been queued to the sample client.",
+  [
+   [
+    "Simulate client signed reply",
+    "review"
+   ]
+  ]
+ ],
+ "review": [
+  "Client signed · Needs owner review",
+  "Workflow alert: review the signed packet before choosing the next marker.",
+  [
+   [
+    "Review & countersign",
+    "choice"
+   ],
+   [
+    "Move to decision (signature gate satisfied)",
+    "choice"
+   ]
+  ]
+ ],
+ "choice": [
+  "Ready for decision",
+  "Choose one workflow marker for the current revision.",
+  [
+   [
+    "Agree",
+    "agreed"
+   ],
+   [
+    "Disagree",
+    "denial"
+   ],
+   [
+    "Negotiate",
+    "offer"
+   ]
+  ]
+ ],
+ "agreed": [
+  "Agreement ready to send",
+  "File the accepted terms under the PO. Review the signed copy, approved Sections 1–3 and finalized private Section 4, in that order.",
+  [
+   [
+    "Confirm & send agreement packet",
+    "awaitPacket"
+   ]
+  ]
+ ],
+ "denial": [
+  "Denial draft",
+  "In the real screen, fill in the client-facing reason and preview the email before sending.",
+  [
+   [
+    "Simulate send denial",
+    "denied"
+   ],
+   [
+    "Back to decision",
+    "choice"
+   ]
+  ]
+ ],
+ "denied": [
+  "Declined",
+  "Decision recorded; design and payment are not available.",
+  []
+ ],
+ "offer": [
+  "Alternate offer draft",
+  "Original details stay fixed. The new form adds alternate terms and an expiry.",
+  [
+   [
+    "Simulate send Will Agree To form",
+    "offered"
+   ],
+   [
+    "Back to decision",
+    "choice"
+   ]
+  ]
+ ],
+ "offered": [
+  "Awaiting client decision",
+  "The client can agree to or decline this exact revision.",
+  [
+   [
+    "Simulate client agrees",
+    "accepted"
+   ],
+   [
+    "Simulate client declines",
+    "offerDeclined"
+   ]
+  ]
+ ],
+ "accepted": [
+  "Accepted offer · Needs owner review",
+  "Client accepted this revision. Owner review and approval come before preparing and sending the Customer Agreement Forms.",
+  [
+   [
+    "Review & confirm accepted revision",
+    "agreed"
+   ]
+  ]
+ ],
+ "offerDeclined": [
+  "Client declined the offer",
+  "The owner is alerted. Nothing advances automatically.",
+  [
+   [
+    "Draft a new offer",
+    "offer"
+   ]
+  ]
+ ],
+ "design": [
+  "In Design",
+  "Signed copies were filed and queued to the client. Follow-up questions keep the same PO.",
+  [
+   [
+    "Simulate Contact Client",
+    "design"
+   ],
+   [
+    "Mark Project Finished",
+    "finished"
+   ]
+  ]
+ ],
+ "finished": [
+  "Project finished",
+  "Start the remaining-balance invoice only once the final work is recorded.",
+  [
+   [
+    "Start Invoice",
+    "draft"
+   ]
+  ]
+ ],
+ "draft": [
+  "Itemized invoice draft",
+  "Enter or review labor, materials, approved charges, and verified prior payments.",
+  [
+   [
+    "Simulate send invoice with PayPal link",
+    "billing"
+   ]
+  ]
+ ],
+ "billing": [
+  "Awaiting verified PayPal payment",
+  "A browser redirect and partial payment do not satisfy this gate.",
+  [
+   [
+    "Simulate pending or partial payment",
+    "billing"
+   ],
+   [
+    "Simulate independently verified full payment",
+    "paid"
+   ]
+  ]
+ ],
+ "paid": [
+  "Paid · Copyright request queued",
+  "Owner payment alert and printable receipt are created before requesting the rights signature.",
+  [
+   [
+    "Print Receipt (demo)",
+    "paid"
+   ],
+   [
+    "Simulate signed copyright reply",
+    "rights"
+   ]
+  ]
+ ],
+ "rights": [
+  "Copyright transfer received",
+  "The signed transfer is filed under the same PO and flagged for signature review.",
+  [
+   [
+    "Verify Rights Signatures",
+    "ready"
+   ]
+  ]
+ ],
+ "ready": [
+  "Ready to deliver",
+  "The approved assets will be shared through a private expiring link.",
+  [
+   [
+    "Simulate secure delivery email",
+    "sent"
+   ]
+  ]
+ ],
+ "sent": [
+  "Delivery sent",
+  "A verified client opening the secure page is recorded separately from the file request.",
+  [
+   [
+    "Simulate opening the secure page",
+    "opened"
+   ]
+  ]
+ ],
+ "opened": [
+  "Secure page opened",
+  "An open is not a download.",
+  [
+   [
+    "Simulate authenticated download",
+    "downloaded"
+   ]
+  ]
+ ],
+ "downloaded": [
+  "Download served · Checklist alert",
+  "The owner now sees the review marker; explicit acknowledgment is different from an open or download.",
+  [
+   [
+    "Simulate client acknowledges receipt",
+    "ack"
+   ]
+  ]
+ ],
+ "ack": [
+  "Receipt acknowledged",
+  "The owner checks the final workflow checklist before completion.",
+  [
+   [
+    "Review completion checklist",
+    "checklist"
+   ]
+  ]
+ ],
+ "checklist": [
+  "Completion review",
+  "Confirm all required documents, payment, delivery, and rights evidence.",
+  [
+   [
+    "Complete Project",
+    "archiving"
+   ]
+  ]
+ ],
+ "archiving": [
+  "Archiving",
+  "Build the ZIP under the original PO and check its manifest before declaring success.",
+  [
+   [
+    "Simulate verified ZIP saved",
+    "complete"
+   ]
+  ]
+ ],
+ "complete": [
+  "Completed · ZIP saved",
+  "Example: Completed/SBDD-DEMO-001-Completed.zip. No file or email was actually created by the demo.",
+  []
+ ],
+ "awaitPacket": [
+  "Awaiting required agreement signatures",
+  "The signed copy and Customer Agreement Forms have been sent in order. Do not start work until applicable signed returns are filed and verified.",
+  [
+   [
+    "Simulate required signatures returned",
+    "packetReview"
+   ]
+  ]
+ ],
+ "packetReview": [
+  "Agreement packet returned · Needs review",
+  "Verify required signed pages and file them under the same PO/revision.",
+  [
+   [
+    "Verify agreement signatures & unlock design",
+    "design"
+   ]
+  ]
+ ]
+}
+</script><script>
+"use strict";
+const graph=JSON.parse(document.getElementById("demo-data").textContent);
+const display=document.getElementById("demo-stage"), actions=document.getElementById("demo-actions"), reset=document.getElementById("demo-reset");
+let current="new";
+function draw(moveFocus){
+ const [title,note,links]=graph[current];
+ const label=document.createElement("h4");label.textContent=title;label.tabIndex=-1;
+ const p=document.createElement("p");p.textContent=note;
+ display.replaceChildren(label,p);
+ actions.replaceChildren(...links.map(([label,next])=>{
+ const b=document.createElement("button");b.type="button";b.textContent=label;
+ b.addEventListener("click",()=>{current=next;draw(true)});return b;
+ }));
+ if(moveFocus)label.focus();
+}
+reset.addEventListener("click",()=>{current="new";draw(true)});draw(false);
+</script></body></html>
+
+<article class="task exact-step" id="owner-decision"><h3>03 · Choose the next flow marker</h3>
