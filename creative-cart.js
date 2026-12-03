@@ -2,51 +2,57 @@ import { estimateServiceCart, serviceCatalog } from "./service-pricing.mjs";
 
 const key = "scruffy-creative-cart-v1";
 const scopeKey = "scruffy-creative-cart-scope-v1";
-const cart = {};
+let cart = {};
 let projectType = "individual";
 let pageCount;
-try {
-  const saved = JSON.parse(localStorage.getItem(key) || "{}");
-  for (const [id, quantity] of Object.entries(saved)) {
-    if (serviceCatalog.has(id) && Number.isInteger(quantity) && quantity >= 1 && quantity <= 20) {
-      cart[id] = quantity;
-    }
+
+function restoreCart() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "{}") ?? {};
+    cart = Object.fromEntries(Object.entries(saved).filter(([id, quantity]) =>
+      serviceCatalog.has(id) && Number.isInteger(quantity) && quantity >= 1 && quantity <= 20
+    ));
+  } catch {
+    // Continue with the in-memory selections when storage is unavailable.
   }
-  const scope = JSON.parse(localStorage.getItem(scopeKey) || "{}");
-  if (scope?.projectType === "corporate") projectType = "corporate";
-  if (Number.isSafeInteger(scope?.pageCount) && scope.pageCount >= 1) pageCount = scope.pageCount;
-} catch {
-  // Invalid or unavailable storage starts with an empty cart.
+}
+
+function restoreScope() {
+  try {
+    const scope = JSON.parse(localStorage.getItem(scopeKey) || "{}");
+    projectType = scope?.projectType === "corporate" ? "corporate" : "individual";
+    pageCount = Number.isSafeInteger(scope?.pageCount) && scope.pageCount >= 1 ? scope.pageCount : undefined;
+  } catch {
+    // Continue with the in-memory project scope when storage is unavailable.
+  }
 }
 
 const money = cents => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const $ = id => document.getElementById(id);
 let step = 0;
 
-function save() {
+function save(storageKey, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(cart));
-    localStorage.setItem(scopeKey, JSON.stringify({ projectType, pageCount }));
-    document.dispatchEvent(new Event("scruffy-cart-change"));
+    localStorage.setItem(storageKey, JSON.stringify(value));
+    if (storageKey === key) document.dispatchEvent(new Event("scruffy-cart-change"));
     $("cart-storage").textContent = "Selections saved on this device.";
   } catch {
     $("cart-storage").textContent = "Device storage unavailable; selections are temporary.";
   }
 }
 
-function render() {
+function render({ updateRows = true } = {}) {
   const entries = Object.entries(cart);
   const estimate = entries.length
     ? estimateServiceCart(entries.map(([id, quantity]) => ({ id, quantity })), { projectType, pageCount })
     : { subtotal: 0, hours: 0, labor: 0, deposit: 0, initial: 0, remaining: 0, minimumTotal: 0 };
 
   const { subtotal, hours, labor, deposit, initial, remaining, minimumTotal } = estimate;
+  $("cart-project-type").value = projectType;
   $("cart-website-scope").hidden = !estimate.websitePages;
   if (estimate.websitePages) {
     $("cart-page-count").min = estimate.minimumWebsitePages;
     $("cart-page-count").value = estimate.websitePages;
-  } else {
-    pageCount = undefined;
   }
   const lines = entries.map(([id, quantity]) => {
     const service = serviceCatalog.get(id);
@@ -68,6 +74,22 @@ function render() {
     " | Remaining base " + money(remaining) + " | Prepaid labor " + hours + " hrs (" + money(labor) +
     ") | Minimum total " + money(minimumTotal);
 
+  if (updateRows) renderRows(entries);
+
+  $("cart-next").disabled = !entries.length;
+  if (!entries.length && step > 0) step = 0;
+  const showInquiry = step === 2 && entries.length > 0;
+  $("cart-inquiry").hidden = !showInquiry;
+  $("cart-inquiry-help").hidden = !showInquiry;
+  for (let index = 0; index < 3; index++) {
+    $("cart-step-" + index).hidden = index !== step;
+  }
+  $("cart-back").disabled = step === 0;
+  $("cart-next").hidden = step === 2;
+  $("cart-stage").textContent = ["Customize", "Review", "Payment review"][step];
+}
+
+function renderRows(entries) {
   $("cart-items").replaceChildren();
   for (const [id, quantity] of entries) {
     const service = serviceCatalog.get(id);
@@ -82,31 +104,38 @@ function render() {
     input.value = quantity;
     input.addEventListener("change", () => {
       const nextQuantity = Number(input.value);
-      if (Number.isInteger(nextQuantity) && nextQuantity >= 1 && nextQuantity <= 20) {
+      restoreCart();
+      if (id in cart && Number.isInteger(nextQuantity) && nextQuantity >= 1 && nextQuantity <= 20) {
         cart[id] = nextQuantity;
+        save(key, cart);
       }
-      render();
+      if (id in cart) {
+        input.value = cart[id];
+        render({ updateRows: false });
+      } else {
+        render();
+      }
     });
+    input.dataset.serviceId = id;
     label.append(input);
     remove.type = "button";
     remove.textContent = "Remove";
     remove.addEventListener("click", () => {
+      restoreCart();
       delete cart[id];
+      save(key, cart);
       render();
+      $("cart-catalog").focus();
     });
     row.append(label, remove);
     $("cart-items").append(row);
   }
+}
 
-  $("cart-next").disabled = !entries.length;
-  $("cart-inquiry").hidden = step !== 2 || !entries.length;
-  for (let index = 0; index < 3; index++) {
-    $("cart-step-" + index).hidden = index !== step;
-  }
-  $("cart-back").disabled = step === 0;
-  $("cart-next").hidden = step === 2;
-  $("cart-stage").textContent = ["Customize", "Review", "Payment review"][step];
-  save();
+function refreshCart() {
+  restoreCart();
+  restoreScope();
+  render();
 }
 
 for (const [id, service] of serviceCatalog) {
@@ -116,44 +145,60 @@ for (const [id, service] of serviceCatalog) {
   $("cart-catalog").append(option);
 }
 
-$("cart-project-type").value = projectType;
 $("cart-project-type").addEventListener("change", () => {
-  projectType = $("cart-project-type").value;
-  render();
+  const nextProjectType = $("cart-project-type").value;
+  restoreScope();
+  projectType = nextProjectType;
+  save(scopeKey, { projectType, pageCount });
+  render({ updateRows: false });
 });
 $("cart-page-count").addEventListener("change", () => {
   const pages = $("cart-page-count").valueAsNumber;
-  if (Number.isSafeInteger(pages) && pages >= 1) pageCount = pages;
-  render();
+  restoreScope();
+  if (Number.isSafeInteger(pages) && pages >= 1) {
+    pageCount = pages;
+    save(scopeKey, { projectType, pageCount });
+  }
+  render({ updateRows: false });
 });
 
 $("cart-add").addEventListener("click", () => {
   const id = $("cart-catalog").value;
   if (!serviceCatalog.has(id)) return;
+  restoreCart();
+  let previousQuantity = 0;
   if (id.startsWith("p:")) {
     const prefix = id.slice(0, id.lastIndexOf(":") + 1);
     for (const existingId of Object.keys(cart)) {
-      if (existingId !== id && existingId.startsWith(prefix)) delete cart[existingId];
+      if (existingId !== id && existingId.startsWith(prefix)) {
+        previousQuantity = Math.max(previousQuantity, cart[existingId]);
+        delete cart[existingId];
+      }
     }
   }
-  cart[id] = Math.min(20, (cart[id] || 0) + 1);
+  cart[id] = previousQuantity || Math.min(20, (cart[id] || 0) + 1);
+  save(key, cart);
   render();
 });
 $("cart-back").onclick = () => {
   step = Math.max(0, step - 1);
-  render();
+  refreshCart();
 };
 $("cart-next").onclick = () => {
+  restoreCart();
+  restoreScope();
   if (Object.keys(cart).length) {
     step = Math.min(2, step + 1);
     render();
   }
 };
 $("cart-clear").onclick = () => {
-  for (const id of Object.keys(cart)) delete cart[id];
+  cart = {};
   projectType = "individual";
-  $("cart-project-type").value = projectType;
+  pageCount = undefined;
   step = 0;
+  save(key, cart);
+  save(scopeKey, { projectType, pageCount });
   render();
 };
 $("cart-copy").onclick = async () => {
@@ -166,4 +211,8 @@ $("cart-copy").onclick = async () => {
     $("cart-status").textContent = "Copy summary manually; include specifications separately.";
   }
 };
-render();
+window.addEventListener("storage", event => {
+  if (event.key === key || event.key === scopeKey || event.key === null) refreshCart();
+});
+window.addEventListener("pageshow", refreshCart);
+refreshCart();
