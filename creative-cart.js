@@ -1,1 +1,169 @@
-(()=>{"use strict";const data={"Individuals":[["Personalized graphic",35,65,100],["Monogram design",25,45,75],["T-shirt design",40,65,100],["Hoodie design",45,75,125],["Hat design",30,50,85],["Tote bag design",30,50,85],["Canvas artwork",60,100,175],["Photo collage",40,75,125],["Digital portrait",60,100,175],["Memorial tribute",65,125,200],["Birthday invitation",30,50,85],["Wedding invitation",50,85,150],["Wedding stationery",150,275,450],["Event branding",125,250,450],["Journal design",75,125,200],["Planner design",100,175,275],["Book cover design",100,175,300],["Children's illustration (each)",65,100,175]],"Businesses":[["Professional logo",150,300,500],["Logo redesign",125,250,400],["Brand identity kit",450,850,1500],["Corporate branding kit",750,1500,2500],["Business card design",50,85,125],["Letterhead design",50,75,125],["Social media kit",175,350,650],["Advertising graphics",100,250,500],["Digital billboard",125,225,350],["Promotional flyer",65,125,200],["Business brochure",125,250,450],["Product packaging",150,300,600],["Product label",85,150,250],["Corporate presentation",250,500,850],["Business capability statement",125,225,350],["Creator branding kit",250,500,850],["Sports team branding",350,650,1200],["Music artist branding",250,500,950],["Gaming brand identity",250,500,950],["Corporate event branding",500,1000,2000]],"Websites":[["Website development",850,1500,3000]]},extras=[["Additional website page",125],["Professional logo",150],["Brand identity starter kit",450],["Custom inquiry form beyond included scope",150],["Interactive calculator",250],["Advanced search functionality",200],["Shopping cart integration if not included",350],["Supported payment integration if not included",250],["Additional SEO work",200],["Custom animation",150],["Blog setup",175],["Newsletter integration",125],["Additional revision round",75]],tiers=["Essential","Signature","Luxe"];const packs=[["Individuals","Personalized Style",125,"T-shirt, hat and tote graphics"],["Individuals","Celebration Essentials",150,"Invitation, event flyer, thank-you card and name design"],["Individuals","Forever Remembered",225,"Memorial graphic, photo collage and memorial program"],["Individuals","Author Essentials",250,"E-book cover, journal and promotional graphic"],["Businesses","Business Brand Launch",450,"Logo, colors, typography, business card and email signature"],["Businesses","Social Media Glow-Up",350,"Profile graphic, banner and ten social graphics"],["Businesses","Professional Business Launch",1250,"Five-page website, logo, brand colors, business card and banner"],["Businesses","E-Commerce Launch",1950,"Storefront, logo, product label and three mockups"],["Businesses","Corporate Excellence",3500,"Corporate website, brand identity, capability statement and presentation"],["Businesses","Executive Enterprise",5500,"Corporate website, brand identity, campaign graphics, conference branding, presentation and capability statement"]],bundleExtras=[["Additional concept",50],["Additional revision round",35],["Promotional graphic",50],["Editable files where available",75],["Priority scheduling subject to availability",100]];const catalog=new Map();for(const [group,rows] of Object.entries(data))rows.forEach((row,i)=>tiers.forEach((tier,j)=>catalog.set("p:"+group+":"+i+":"+j,{name:row[0]+" — "+tier,price:row[j+1],corporate:row[0].startsWith("Corporate")||(group==="Websites"&&j===2),hours:group==="Websites"?15:/brand identity/i.test(row[0])?15:10,small:group!=="Websites"&&!/branding|brand identity/i.test(row[0])})));extras.forEach((x,i)=>catalog.set("e:"+i,{name:x[0],price:x[1],hours:10,small:true}));packs.forEach((x,i)=>catalog.set("b:"+i,{name:x[1],price:x[2],corporate:i>=8,hours:i===7?25:i===6?15:10,small:i<6}));bundleExtras.forEach((x,i)=>catalog.set("a:"+i,{name:x[0],price:x[1],hours:10,small:true}));const key="scruffy-creative-cart-v1";let cart={};try{const saved=JSON.parse(localStorage.getItem(key)||"{}");for(const [id,q] of Object.entries(saved))if(catalog.has(id)&&Number.isInteger(q)&&q>=1&&q<=20)cart[id]=q}catch{}const money=c=> (c/100).toLocaleString("en-US",{style:"currency",currency:"USD"});const $=id=>document.getElementById(id);let step=0;function save(){try{localStorage.setItem(key,JSON.stringify(cart));document.dispatchEvent(new Event("scruffy-cart-change"));$("cart-storage").textContent="Selections saved on this device."}catch{$("cart-storage").textContent="Device storage unavailable; selections are temporary."}}function render(){const entries=Object.entries(cart);let subtotal=0,count=0,corp=false,small=true,h=10;for(const [id,q] of entries){const x=catalog.get(id);subtotal+=x.price*100*q;count+=q;corp=corp||!!x.corporate;small=small&&x.small;h=Math.max(h,x.hours)}const structured=corp||subtotal>100000||(count>1&&small&&subtotal>50000);const hours=structured?(corp?72:small?10:h):0,deposit=structured?Math.round(subtotal*35/100):subtotal, labor=hours*3500;const lines=entries.map(([id,q])=>catalog.get(id).name+" × "+q+" — "+money(catalog.get(id).price*100*q));$("cart-summary").value=[...lines,"Subtotal: "+money(subtotal),"Required labor: "+hours+" hours / "+money(labor),"Due upfront: "+money(deposit+labor),"Remaining base balance: "+money(subtotal-deposit),"Minimum total: "+money(subtotal+labor),"Estimate only; additional authorized labor $35/hour; final approval required."].join("\n");$("cart-totals").textContent="Subtotal "+money(subtotal)+" | Due upfront "+money(deposit+labor)+" | Remaining base "+money(subtotal-deposit)+" | Prepaid labor "+hours+" hrs ("+money(labor)+") | Minimum total "+money(subtotal+labor);$("cart-items").replaceChildren();for(const [id,q] of entries){const row=document.createElement("div"),label=document.createElement("label"),input=document.createElement("input"),remove=document.createElement("button");label.textContent=catalog.get(id).name+" — "+money(catalog.get(id).price*100)+" × ";input.type="number";input.min="1";input.max="20";input.value=q;input.addEventListener("change",()=>{const n=Number(input.value);if(Number.isInteger(n)&&n>=1&&n<=20)cart[id]=n;save();render()});label.append(input);remove.type="button";remove.textContent="Remove";remove.addEventListener("click",()=>{delete cart[id];save();render()});row.append(label,remove);$("cart-items").append(row)}$("cart-next").disabled=!entries.length; $("cart-inquiry").hidden=step!==2||!entries.length;for(let i=0;i<3;i++)$("cart-step-"+i).hidden=i!==step;$("cart-back").disabled=step===0;$("cart-next").hidden=step===2;$("cart-stage").textContent=["Customize","Review","Payment review"][step];save()}for(const [id,x] of catalog){const option=document.createElement("option");option.value=id;option.textContent=x.name+" — "+money(x.price*100);$("cart-catalog").append(option)}$("cart-add").addEventListener("click",()=>{const id=$("cart-catalog").value;if(catalog.has(id)){if(id.startsWith("p:")){const prefix=id.slice(0,id.lastIndexOf(":")+1);for(const old of Object.keys(cart))if(old!==id&&old.startsWith(prefix))delete cart[old]}cart[id]=Math.min(20,(cart[id]||0)+1);render()}});$("cart-back").onclick=()=>{step=Math.max(0,step-1);render()};$("cart-next").onclick=()=>{if(Object.keys(cart).length){step=Math.min(2,step+1);render()}};$("cart-clear").onclick=()=>{cart={};step=0;render()};$("cart-copy").onclick=async()=>{try{await navigator.clipboard.writeText($("cart-summary").value+"\nSpecifications: "+$("cart-notes").value);$("cart-status").textContent="Copied. Paste into your inquiry."}catch{$("cart-summary").focus();$("cart-summary").select();$("cart-status").textContent="Copy summary manually; include specifications separately."}};render()})();
+import { estimateServiceCart, serviceCatalog } from "./service-pricing.mjs";
+
+const key = "scruffy-creative-cart-v1";
+const scopeKey = "scruffy-creative-cart-scope-v1";
+const cart = {};
+let projectType = "individual";
+let pageCount;
+try {
+  const saved = JSON.parse(localStorage.getItem(key) || "{}");
+  for (const [id, quantity] of Object.entries(saved)) {
+    if (serviceCatalog.has(id) && Number.isInteger(quantity) && quantity >= 1 && quantity <= 20) {
+      cart[id] = quantity;
+    }
+  }
+  const scope = JSON.parse(localStorage.getItem(scopeKey) || "{}");
+  if (scope?.projectType === "corporate") projectType = "corporate";
+  if (Number.isSafeInteger(scope?.pageCount) && scope.pageCount >= 1) pageCount = scope.pageCount;
+} catch {
+  // Invalid or unavailable storage starts with an empty cart.
+}
+
+const money = cents => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+const $ = id => document.getElementById(id);
+let step = 0;
+
+function save() {
+  try {
+    localStorage.setItem(key, JSON.stringify(cart));
+    localStorage.setItem(scopeKey, JSON.stringify({ projectType, pageCount }));
+    document.dispatchEvent(new Event("scruffy-cart-change"));
+    $("cart-storage").textContent = "Selections saved on this device.";
+  } catch {
+    $("cart-storage").textContent = "Device storage unavailable; selections are temporary.";
+  }
+}
+
+function render() {
+  const entries = Object.entries(cart);
+  const estimate = entries.length
+    ? estimateServiceCart(entries.map(([id, quantity]) => ({ id, quantity })), { projectType, pageCount })
+    : { subtotal: 0, hours: 0, labor: 0, deposit: 0, initial: 0, remaining: 0, minimumTotal: 0 };
+
+  const { subtotal, hours, labor, deposit, initial, remaining, minimumTotal } = estimate;
+  $("cart-website-scope").hidden = !estimate.websitePages;
+  if (estimate.websitePages) {
+    $("cart-page-count").min = estimate.minimumWebsitePages;
+    $("cart-page-count").value = estimate.websitePages;
+  } else {
+    pageCount = undefined;
+  }
+  const lines = entries.map(([id, quantity]) => {
+    const service = serviceCatalog.get(id);
+    return service.name + " × " + quantity + " — " + money(service.price * 100 * quantity);
+  });
+  $("cart-summary").value = [
+    "Project type: " + (estimate.corporate || projectType === "corporate" ? "Corporate" : "Individual / non-corporate"),
+    ...(estimate.websitePages ? ["Website pages: " + estimate.websitePages] : []),
+    ...lines,
+    "Subtotal: " + money(subtotal),
+    "35% service deposit: " + money(deposit),
+    "Required labor: " + hours + " hours / " + money(labor),
+    "Due upfront: " + money(initial),
+    "Remaining base balance: " + money(remaining),
+    "Minimum total: " + money(minimumTotal),
+    "Estimate only. Prepaid labor is $100/hour. Final approval required."
+  ].join("\n");
+  $("cart-totals").textContent = "Subtotal " + money(subtotal) + " | Due upfront " + money(initial) +
+    " | Remaining base " + money(remaining) + " | Prepaid labor " + hours + " hrs (" + money(labor) +
+    ") | Minimum total " + money(minimumTotal);
+
+  $("cart-items").replaceChildren();
+  for (const [id, quantity] of entries) {
+    const service = serviceCatalog.get(id);
+    const row = document.createElement("div");
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    const remove = document.createElement("button");
+    label.textContent = service.name + " — " + money(service.price * 100) + " × ";
+    input.type = "number";
+    input.min = "1";
+    input.max = "20";
+    input.value = quantity;
+    input.addEventListener("change", () => {
+      const nextQuantity = Number(input.value);
+      if (Number.isInteger(nextQuantity) && nextQuantity >= 1 && nextQuantity <= 20) {
+        cart[id] = nextQuantity;
+      }
+      render();
+    });
+    label.append(input);
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      delete cart[id];
+      render();
+    });
+    row.append(label, remove);
+    $("cart-items").append(row);
+  }
+
+  $("cart-next").disabled = !entries.length;
+  $("cart-inquiry").hidden = step !== 2 || !entries.length;
+  for (let index = 0; index < 3; index++) {
+    $("cart-step-" + index).hidden = index !== step;
+  }
+  $("cart-back").disabled = step === 0;
+  $("cart-next").hidden = step === 2;
+  $("cart-stage").textContent = ["Customize", "Review", "Payment review"][step];
+  save();
+}
+
+for (const [id, service] of serviceCatalog) {
+  const option = document.createElement("option");
+  option.value = id;
+  option.textContent = service.name + " — " + money(service.price * 100);
+  $("cart-catalog").append(option);
+}
+
+$("cart-project-type").value = projectType;
+$("cart-project-type").addEventListener("change", () => {
+  projectType = $("cart-project-type").value;
+  render();
+});
+$("cart-page-count").addEventListener("change", () => {
+  const pages = $("cart-page-count").valueAsNumber;
+  if (Number.isSafeInteger(pages) && pages >= 1) pageCount = pages;
+  render();
+});
+
+$("cart-add").addEventListener("click", () => {
+  const id = $("cart-catalog").value;
+  if (!serviceCatalog.has(id)) return;
+  if (id.startsWith("p:")) {
+    const prefix = id.slice(0, id.lastIndexOf(":") + 1);
+    for (const existingId of Object.keys(cart)) {
+      if (existingId !== id && existingId.startsWith(prefix)) delete cart[existingId];
+    }
+  }
+  cart[id] = Math.min(20, (cart[id] || 0) + 1);
+  render();
+});
+$("cart-back").onclick = () => {
+  step = Math.max(0, step - 1);
+  render();
+};
+$("cart-next").onclick = () => {
+  if (Object.keys(cart).length) {
+    step = Math.min(2, step + 1);
+    render();
+  }
+};
+$("cart-clear").onclick = () => {
+  for (const id of Object.keys(cart)) delete cart[id];
+  projectType = "individual";
+  $("cart-project-type").value = projectType;
+  step = 0;
+  render();
+};
+$("cart-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("cart-summary").value + "\nSpecifications: " + $("cart-notes").value);
+    $("cart-status").textContent = "Copied. Paste into your inquiry.";
+  } catch {
+    $("cart-summary").focus();
+    $("cart-summary").select();
+    $("cart-status").textContent = "Copy summary manually; include specifications separately.";
+  }
+};
+render();
