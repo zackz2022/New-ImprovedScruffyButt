@@ -1,3 +1,5 @@
+import { reservePurchaseOrder } from "./purchase-orders.mjs";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const insertLead = "INSERT INTO custom_order_leads (source, source_id, title, submitted_at) VALUES (?, ?, ?, ?) ON CONFLICT(source, source_id) DO NOTHING";
@@ -24,7 +26,7 @@ function inquiryAnswers(fields) {
   });
 }
 
-async function readWebhookBody(request, maxPayloadBytes) {
+export async function readWebhookBody(request, maxPayloadBytes) {
   const reader = request.body?.getReader();
   if (!reader) return new Uint8Array();
   const chunks = [];
@@ -96,7 +98,8 @@ export async function receiveTally(request, env) {
         db.prepare(insertLead).bind("tally-live", submissionId, title, submittedAtIso),
         db.prepare(
           "INSERT INTO custom_order_lead_details (source, source_id, answers) VALUES (?, ?, ?) ON CONFLICT(source, source_id) DO NOTHING"
-        ).bind("tally-live", submissionId, JSON.stringify(answers))
+        ).bind("tally-live", submissionId, JSON.stringify(answers)),
+        reservePurchaseOrder(db, submissionId, submittedAtIso)
       ]);
     } else {
       const title = data.fields.find(field => field?.type === "INPUT_TEXT" && field.label === "Sample project name")?.value;

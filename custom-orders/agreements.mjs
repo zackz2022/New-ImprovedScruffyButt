@@ -15,7 +15,7 @@ export function agreementStatus(files) {
   return "Ready for owner signature";
 }
 
-export function renderAgreement(path, lead, files, escape) {
+export function renderAgreement(path, lead, files, escape, email) {
   const partyForm = (party, label) => `<form method="post" action="${path}/agreement/${party}" enctype="multipart/form-data">
     <input type="hidden" name="revision" value="${lead.revision}">
     <label>${label} <input type="file" name="agreement" accept="application/pdf,.pdf" required></label>
@@ -23,17 +23,22 @@ export function renderAgreement(path, lead, files, escape) {
   const download = (party, label) => `<p><a href="${path}/agreement/${party}">${label}</a></p>`;
   const customer = lead.answers ? JSON.parse(lead.answers).find(([label]) => label.toLowerCase() === "your email address")?.[1] : "";
   const recipient = /^[\w.!#$%&'*+=^_`{|}~-]+@[a-z0-9.-]+\.[a-z0-9]+$/i.test(customer ?? "") ? customer : "";
-  const subject = "Your Scruffy Butt Digital Designs agreement";
+  const subject = (lead.purchase_order ? `[PO ${lead.purchase_order}] ` : "") + "Your Scruffy Butt Digital Designs agreement";
   const message = "Attached is your project agreement. Please review the terms, complete the applicable fields and initials, and sign where indicated. Reply to this email with the signed PDF attached. Thank you!";
   const mailto = recipient ? `mailto:${encodeURIComponent(recipient).replace("%40","@")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}` : "";
   return `<section><h2>Customer agreement</h2>
     <p><a href="${template}">Download the approved Sections 1–3 PDF</a>. Finalize Section 4 privately for this project and include it in the agreement packet before sending.</p>
     ${files.owner ? download("owner", "Download owner-signed PDF") : partyForm("owner", "Upload the owner-signed agreement packet (PDF)")}
     ${files.owner && !files.customer ? `<h3>Send the agreement</h3>
+      ${email?.mail?.resend_id ? "<p>Agreement sent through Resend. Replies to that email go to this purchase order.</p>" :
+        email?.enabled && recipient ? `<form method="post" action="${path}/agreement/email">
+        <input type="hidden" name="revision" value="${lead.revision}">
+        <p><button type="submit">Send owner-signed agreement via Resend</button></p></form>` : ""}
       <p>Send the owner-signed PDF from your business email account and ask the client to reply with their signed copy.</p>
       ${mailto ? `<p><a href="${escape(mailto)}">Open agreement email draft</a> and attach the owner-signed PDF.</p>` : ""}
       ${partyForm("customer", "Upload the PDF returned by the customer")}` : ""}
-    ${files.customer ? download("customer", "Download customer-signed PDF") : ""}
+    ${email?.outcome === "needs-review" ? "<p>A Resend reply needs manual review. Check the reply in Resend and verify the sender, revision, and PDF.</p>" : ""}
+    ${files.customer ? `${download("customer", "Download customer-signed PDF")}<p>Verify all required signatures before advancing the project.</p>` : ""}
     <p>Maximum PDF size is 1.5 MB per upload.</p></section>`;
 }
 
@@ -53,12 +58,13 @@ export async function handleAgreement(request, db, id, party, headers) {
 
   if (request.method === "GET" || request.method === "HEAD") {
     const row = await db.prepare(`
-      SELECT pdf FROM custom_order_agreements
+      SELECT pdf, purchase_order FROM custom_order_agreements LEFT JOIN custom_order_purchase_orders USING (source, source_id)
       WHERE source = 'tally-live' AND source_id = ? AND revision = ? AND party = ?
     `).bind(id, approval.revision, party).first();
     if (!row) return respond("Signed PDF not found.", 404);
+    const filename = row.purchase_order ? `${row.purchase_order}-${party}-signed-agreement.pdf` : `${party}-signed-agreement.pdf`;
     return new Response(request.method === "HEAD" ? null : new Uint8Array(row.pdf), {
-      headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${party}-signed-agreement.pdf"` }
+      headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename}"` }
     });
   }
 
