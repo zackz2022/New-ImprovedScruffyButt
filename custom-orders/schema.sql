@@ -73,3 +73,28 @@ CREATE TABLE IF NOT EXISTS custom_order_agreement_replies (
   recorded_at TEXT NOT NULL,
   FOREIGN KEY (source, source_id, revision) REFERENCES custom_order_agreement_email (source, source_id, revision)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS custom_order_project_closeout (
+  source TEXT NOT NULL CHECK (source = 'tally-live'),
+  source_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  agreement_verified_at TEXT,
+  upfront_invoice_id TEXT UNIQUE,
+  upfront_cents INTEGER,
+  upfront_payment_refs TEXT,
+  started_at TEXT,
+  work_summary TEXT,
+  final_total_cents INTEGER,
+  final_invoice_id TEXT UNIQUE,
+  final_balance_cents INTEGER,
+  final_payment_refs TEXT,
+  settled_at TEXT,
+  rights_pdf BLOB,
+  rights_status TEXT CHECK (rights_status IN ('verified', 'not-required')),
+  delivery_summary TEXT,
+  receipt_confirmed_at TEXT,
+  completed_at TEXT,
+  completion_record TEXT,
+  PRIMARY KEY (source, source_id, revision),
+  FOREIGN KEY (source, source_id, revision) REFERENCES custom_order_lead_decisions (source, source_id, revision)
+) WITHOUT ROWID;
