@@ -2,11 +2,11 @@
 // estimateServiceCart for Creative Cart quotes. Monetary results are integer cents.
 
 export const HOURLY_CENTS = 6500;            // $65/hr labor
-export const ADDON_RATIO_CENTS = 10000;      // $100/hr add-on ratio
+export const ADDON_RATIO_CENTS = HOURLY_CENTS; // $65/hr add-on rate
 export const FULL_PAYMENT_THRESHOLD = 85000; // $850
 export const UPFRONT_PERCENT = 65;
 export const FEE_PERCENT = 15;
-export const BRANDING_DEPOSIT_CENTS = 7500;  // $75 per branding item
+export const BRANDING_DEPOSIT_CENTS = 7500;  // $75 nonrefundable per branding kit
 export const BRANDING_PERCENT = 35;
 export const DISCOUNT_PERCENT = 20;
 export const LABOR_CAP_MULTIPLIER = 2;
@@ -16,118 +16,123 @@ export const FLOOR_LARGE_HOURS = 14;
 const percent = (n, p) => Math.floor((n * p + 50) / 100);
 const isInt = (n) => Number.isSafeInteger(n);
 
-export function calculateServiceCart(items, options = {}) {
-  if (!Array.isArray(items) || !items.length || items.length > 100) throw new Error("Invalid cart");
-
-  const lines = [];
-  let packageCount = 0, brandingQty = 0, brandingBase = 0, hasCorporate = false;
-  let graphicCount = 0, addonCount = 0, simpleCount = 0;
-
-  for (const item of items) {
-    const { id, name, type, quantity, baseCents, addonCents = 0, hours = 0, isPackage = false, isCorporate = false, addons = [] } = item;
-
-    if (typeof id !== "string" || !id) throw new Error("Invalid catalog item: id");
-    if (typeof name !== "string" || !name) throw new Error("Invalid catalog item: name");
-    if (!isInt(quantity) || quantity < 1 || quantity > 100) throw new Error("Invalid quantity");
-    if (!isInt(baseCents) || baseCents < 0 || baseCents > 100000000) throw new Error("Invalid baseCents");
-    if (!isInt(addonCents) || addonCents < 0 || addonCents > 100000000) throw new Error("Invalid addonCents");
-    if (typeof hours !== "number" || !Number.isFinite(hours) || hours < 0 || hours > 1000) throw new Error("Invalid hours");
-    if (!Array.isArray(addons)) throw new Error("Invalid addons");
-
-    let unitAddonCents = 0, unitAddonHours = 0;
-    for (const a of addons) {
-      const ah = Number(a.hours) || 0;
-      const ap = Number(a.priceCents) || 0;
-      if (a.percentOfBase) unitAddonCents += percent(baseCents, Number(a.percentOfBase) || 0);
-      else unitAddonCents += Math.max(ap, Math.round(ah * ADDON_RATIO_CENTS));
-      unitAddonHours += ah;
-      if (a.isGraphic) graphicCount += quantity;
-    }
-    addonCount += addons.length * quantity;
-
-    const base = baseCents * quantity;
-    const addonsTotal = unitAddonCents * quantity;
-    const unitHours = hours + unitAddonHours;
-    const rawLabor = isPackage ? 0 : Math.round(unitHours * HOURLY_CENTS) * quantity;
-    const corporate = isCorporate || type === "corporate";
-    const cap = corporate ? Infinity : base * LABOR_CAP_MULTIPLIER;
-    const labor = Math.min(rawLabor, cap);
-
-    lines.push({ id, name, type, quantity, base, addons: addonsTotal, labor, unitHours, laborCapped: rawLabor > labor, rawLabor, isPackage: !!isPackage, isCorporate: corporate });
-
-    if (isPackage) packageCount += 1;
-    if (type === "branding") { brandingQty += quantity; brandingBase += base; }
-    if (corporate) hasCorporate = true;
-    if (!isPackage && type !== "maintenance") simpleCount += 1;
-  }
-
-  const sumLineLabor = lines.reduce((s, l) => s + l.labor, 0);
-  const baseAndAddons = lines.reduce((s, l) => s + l.base + l.addons, 0);
-
-  let floorHours = 0;
-  if (simpleCount >= 9) floorHours = FLOOR_LARGE_HOURS;
-  else if (simpleCount >= 3) floorHours = FLOOR_SMALL_HOURS;
-  else if (simpleCount >= 1 && addonCount >= 3) floorHours = FLOOR_SMALL_HOURS;
-
-  const brandingBundle = brandingQty >= 2 || (brandingQty >= 1 && graphicCount >= 2);
-  if (brandingBundle) floorHours = Math.max(floorHours, FLOOR_SMALL_HOURS);
-
-  const totalLabor = Math.max(sumLineLabor, floorHours * HOURLY_CENTS);
-  const grossTotal = baseAndAddons + totalLabor;
-
-  const onlyPackages = lines.every((l) => l.isPackage);
-  let upfrontPercent;
-  if (packageCount >= 2) upfrontPercent = UPFRONT_PERCENT;
-  else if (packageCount === 1 && onlyPackages) upfrontPercent = 100;
-  else if (grossTotal < FULL_PAYMENT_THRESHOLD) upfrontPercent = 100;
-  else upfrontPercent = UPFRONT_PERCENT;
-
-  const discountEligible = grossTotal > FULL_PAYMENT_THRESHOLD || packageCount >= 2;
-  const upfrontLabor = percent(totalLabor, upfrontPercent);
-  const discount = discountEligible ? percent(upfrontLabor, DISCOUNT_PERCENT) : 0;
+// One payment breakdown for the quotation tool and the sandbox checkout.
+// All amounts are cents. A signed-up partner must be verified before a backend
+// checkout can pass businessPartner=true; a client-supplied flag is not proof.
+function computePaymentBreakdown({ subtotal, labor, brandingFee, corporate, qualifyingScope, businessPartner = false }) {
+  const grossTotal = subtotal + labor + brandingFee;
+  const laborDiscountEligible = labor > 0 &&
+    (corporate || (grossTotal >= 200000 && qualifyingScope));
+  const upfrontLabor = corporate ? labor : Math.round(labor * 0.65);
+  const laborDiscount = laborDiscountEligible ? Math.round(upfrontLabor * 0.20) : 0;
+  const partnerDiscount = businessPartner && !corporate
+    ? Math.round((subtotal + labor) * 0.20) : 0;
+  const partnerWins = partnerDiscount > laborDiscount;
+  const discount = partnerWins ? partnerDiscount : laborDiscount;
+  const discountRule = partnerWins ? "registered-business-partner"
+    : laborDiscount ? "upfront-labor-only" : "none";
+  const netBase = partnerWins ? subtotal - Math.round(subtotal * 0.20) : subtotal;
+  const netLabor = partnerWins ? labor - Math.round(labor * 0.20) : labor;
   const total = grossTotal - discount;
-
-  const candidates = [];
-  candidates.push({ label: upfrontPercent === 100 ? "Full payment" : "Standard deposit", cents: percent(total, upfrontPercent) });
-  if (brandingQty > 0 && !brandingBundle) {
-    candidates.push({ label: "Branding deposit", cents: BRANDING_DEPOSIT_CENTS * brandingQty + percent(brandingBase, BRANDING_PERCENT) });
-  }
-  if (hasCorporate) {
-    candidates.push({ label: "Corporate labor upfront", cents: Math.max(totalLabor, percent(total, UPFRONT_PERCENT)) });
-  }
-
-  const winner = candidates.reduce((a, b) => (b.cents > a.cents ? b : a));
-  let dueNow = Math.min(winner.cents, total);
-  if (total < FULL_PAYMENT_THRESHOLD) dueNow = total;
-
-  const payments = [];
-  if (dueNow >= total) {
-    payments.push({ label: "Full payment", cents: total });
-  } else {
-    const fee = percent(total, FEE_PERCENT);
-    if (dueNow <= fee) {
-      payments.push({ label: "15% non-refundable fee", cents: dueNow });
-    } else {
-      payments.push({ label: "15% non-refundable fee", cents: fee });
-      payments.push({ label: "50% project payment", cents: dueNow - fee });
-    }
-  }
-
+  const calculatedInitial = Math.round(netBase * 0.35) +
+    (corporate ? netLabor : Math.round(netLabor * 0.65)) + brandingFee -
+    (partnerWins ? 0 : laborDiscount);
+  const dueNow = total <= FULL_PAYMENT_THRESHOLD
+    ? total : Math.min(total, calculatedInitial);
   return {
-    currency: "USD",
-    lines,
-    payments,
-    grossTotal,
-    discount,
-    discountEligible,
-    totalLabor,
-    floorHours,
-    brandingBundle,
-    total,
-    dueNow,
-    balance: total - dueNow,
-    upfrontPercent,
-    depositRule: winner.label
+    grossTotal, total, discount, discountRule, laborDiscountEligible,
+    dueNow, balance: total - dueNow, deposit: Math.round(netBase * 0.35)
+  };
+}
+
+export function calculateServiceCart(items, options = {}) {
+  if (!Array.isArray(items) || items.length < 1 || items.length > 100)
+    throw new Error("Invalid cart");
+  const lines = [];
+  let packages = 0, standaloneUnits = 0, hasCorporate = false, kits = 0;
+  let websitePages = 0, hasWebsite = false, customizations = 0, hasStandaloneKit = false;
+  for (const item of items) {
+    const { id, name, type, quantity, baseCents, addonCents = 0, hours = 0,
+      isPackage = false, isCorporate = false, addons = [], isBrandingKit = false } = item;
+    if (typeof id !== "string" || !id || typeof name !== "string" || !name)
+      throw new Error("Invalid catalog item");
+    if (!isInt(quantity) || quantity < 1 || quantity > 100)
+      throw new Error("Invalid quantity");
+    if (!isInt(baseCents) || baseCents < 0 || baseCents > 100000000 ||
+        !isInt(addonCents) || addonCents < 0 || addonCents > 100000000)
+      throw new Error("Invalid item price");
+    if (!Number.isFinite(hours) || hours < 0 || hours > 1000 || !Array.isArray(addons))
+      throw new Error("Invalid item hours or add-ons");
+    let unitAddons = addonCents;
+    let extraPages = 0;
+    for (const addon of addons) {
+      if (!Number.isFinite(addon.hours ?? 0) || (addon.hours ?? 0) < 0 ||
+          !isInt(addon.priceCents ?? 0) || (addon.priceCents ?? 0) < 0)
+        throw new Error("Invalid add-on");
+      unitAddons += addon.percentOfBase
+        ? percent(baseCents, Number(addon.percentOfBase) || 0)
+        : Math.max(addon.priceCents ?? 0, Math.round((addon.hours || 0) * HOURLY_CENTS));
+      if (addon.id === "addon-extra-page") extraPages++;
+      customizations += quantity;
+    }
+    const base = baseCents * quantity;
+    const addonsTotal = unitAddons * quantity;
+    const corporate = isCorporate || type === "corporate";
+    const kit = isBrandingKit || type === "branding";
+    if (kit) {
+      kits += quantity;
+      if (!isPackage) hasStandaloneKit = true;
+    }
+    if (isPackage) packages += quantity;
+    else if (type !== "maintenance") {
+      standaloneUnits += quantity;
+      if (["single", "standard", "complex", "website", "corporate"].includes(type)) {
+        hasWebsite = true;
+        const pageMinimum = type === "complex" ? 4 : type === "standard" ? 3 : 1;
+        websitePages += (pageMinimum + extraPages) * quantity;
+      }
+    }
+    hasCorporate ||= corporate;
+    lines.push({ id, name, type, quantity, base, addons: addonsTotal,
+      labor: 0, rawLabor: 0, isPackage: !!isPackage, isCorporate: corporate,
+      unitHours: hours, laborCapped: false });
+  }
+  // A single, agreed project allowance; never stack labor on package lines.
+  if (hasWebsite && Number.isSafeInteger(options.pageCount) && options.pageCount > 0)
+    websitePages = Math.max(websitePages, options.pageCount);
+  let floorHours = 0;
+  if (standaloneUnits) {
+    if (hasCorporate) floorHours = 48;
+    else if (hasWebsite) floorHours =
+      websitePages > 3 || standaloneUnits > 1 || customizations > 0 ? 48 : 24;
+    else if (standaloneUnits >= 7 || packages || hasStandaloneKit) floorHours = 14;
+    else if (standaloneUnits > 1 || customizations > 0) floorHours = 6;
+    else floorHours = 2;
+  }
+  const totalLabor = floorHours * HOURLY_CENTS;
+  const baseAndAddons = lines.reduce((n, l) => n + l.base + l.addons, 0);
+  const brandingFee = kits * BRANDING_DEPOSIT_CENTS;
+  // Do not trust partner status from customer-provided checkout selections.
+  const quote = computePaymentBreakdown({
+    subtotal: baseAndAddons, labor: totalLabor, brandingFee,
+    corporate: hasCorporate && totalLabor > 0,
+    qualifyingScope: standaloneUnits > 1 || customizations > 0 || websitePages > 3,
+    businessPartner: options.businessPartnerVerified === true
+  });
+  const payments = [];
+  if (quote.dueNow === quote.total) payments.push({ label: "Full payment", cents: quote.total });
+  else {
+    if (brandingFee) payments.push({ label: "Nonrefundable branding-kit fee", cents: brandingFee });
+    payments.push({ label: "Initial project payment", cents: quote.dueNow - brandingFee });
+  }
+  return {
+    currency: "USD", lines, payments, totalLabor, floorHours,
+    brandingFee, brandingBundle: kits >= 2, grossTotal: quote.grossTotal,
+    discount: quote.discount, discountRule: quote.discountRule,
+    discountEligible: quote.laborDiscountEligible, total: quote.total,
+    dueNow: quote.dueNow, balance: quote.balance,
+    upfrontPercent: quote.total <= FULL_PAYMENT_THRESHOLD ? 100 : 35,
+    depositRule: quote.total <= FULL_PAYMENT_THRESHOLD ? "Full payment" : "Scoped deposit"
   };
 }
 
@@ -142,6 +147,7 @@ export function toCartLine(service, addons = [], quantity = 1) {
     hours: service.effortHours,
     isPackage: !!service.isPackage,
     isCorporate: !!service.isCorporate,
+    isBrandingKit: service.type === "branding" || !!service.isBrandingKit,
     addons: addons.map((a) => ({
       id: a.id,
       name: a.name,
@@ -194,6 +200,8 @@ export function priceCheckout(catalog, selections) {
       lines,
       subtotal,
       laborAdjustment: result.totalLabor - lineLabor,
+      brandingFee: result.brandingFee,
+      discountRule: result.discountRule,
       discount: result.discount,
       total: result.total,
       dueNow: result.dueNow,
@@ -377,29 +385,18 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   const hourlyRate = HOURLY_CENTS;
   const labor = hours * hourlyRate;
   const brandingFee = kitCount * BRANDING_DEPOSIT_CENTS;
-  const grossTotal = subtotal + labor + brandingFee;
-  const multiService = serviceUnits > 1 || customizationUnits > 0;
-  const laborDiscountEligible = labor > 0 && (corporate || (grossTotal >= 200000 && (multiService || websitePages > 3)));
-  const corporateLaborUpfront = corporate && labor > 0;
-  const laborDueBeforeDiscount = corporateLaborUpfront ? labor : Math.round(labor * 65 / 100);
-  const laborDiscount = laborDiscountEligible ? Math.round(laborDueBeforeDiscount * 20 / 100) : 0;
-  const partnerDiscount = businessPartner ? Math.round((subtotal + labor) * 20 / 100) : 0;
-  // The larger eligible discount wins for non-corporate work; do not stack.
-  const usePartner = !corporate && partnerDiscount > laborDiscount;
-  const discount = usePartner ? partnerDiscount : laborDiscount;
-  const discountRule = usePartner ? "registered-business-partner" : laborDiscount ? "upfront-labor-only" : "none";
-  const total = grossTotal - discount;
-  const depositBase = usePartner ? subtotal - Math.round(subtotal * 20 / 100) : subtotal;
-  const depositLabor = usePartner ? labor - Math.round(labor * 20 / 100) : labor;
-  const calculatedInitial = Math.round(depositBase * 35 / 100) +
-    (corporateLaborUpfront ? depositLabor : Math.round(depositLabor * 65 / 100)) +
-    brandingFee - (usePartner ? 0 : laborDiscount);
-  const initial = total <= FULL_PAYMENT_THRESHOLD ? total : Math.min(total, calculatedInitial);
+  const quote = computePaymentBreakdown({
+    subtotal, labor, brandingFee, corporate: corporate && labor > 0,
+    qualifyingScope: serviceUnits > 1 || customizationUnits > 0 || websitePages > 3,
+    businessPartner
+  });
   return {
     currency: "USD", subtotal, structured: true, corporate,
     websitePages, minimumWebsitePages: websitePages, laborTier, hours, hourlyRate,
-    labor, brandingFee, kitCount, grossTotal, laborDiscountEligible,
-    discount, discountRule, total, deposit: Math.round(depositBase * 35 / 100),
-    initial, remaining: total - initial, minimumTotal: total
+    labor, brandingFee, kitCount, grossTotal: quote.grossTotal,
+    laborDiscountEligible: quote.laborDiscountEligible,
+    discount: quote.discount, discountRule: quote.discountRule,
+    total: quote.total, deposit: quote.deposit,
+    initial: quote.dueNow, remaining: quote.balance, minimumTotal: quote.total
   };
 }
