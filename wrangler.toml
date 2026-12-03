@@ -4,8 +4,19 @@ compatibility_date = "2026-11-22"
 
 [vars]
 STORE_ORIGIN = "https://zackz2022.github.io"
-PAYPAL_ENVIRONMENT = "sandbox"
+PAYPAL_ENVIRONMENT = "live"
 
 [[d1_databases]]
 binding = "AFFILIATES_DB"
 database_id = "47cd55d2-cba8-4d26-b4f8-de2f63c77a8a"
+
+[env.sandbox]
+name = "scruffybuttpaypal-sandbox"
+
+[env.sandbox.vars]
+STORE_ORIGIN = "https://zackz2022.github.io"
+PAYPAL_ENVIRONMENT = "sandbox"
+
+[[env.sandbox.d1_databases]]
+binding = "AFFILIATES_DB"
+database_id = "REPLACE_WITH_SANDBOX_D1_DATABASE_ID"
