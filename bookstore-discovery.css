@@ -1,0 +1,75 @@
+.book-preview {
+  width: min(38rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: clamp(1rem, 4vw, 2rem);
+  color: #fffbf5;
+  background: #1d1018;
+  border: 1px solid #d4af37;
+  border-radius: 1rem;
+  overflow: auto;
+}
+
+.book-preview::backdrop {
+  background: rgb(9 5 8 / 78%);
+}
+
+.book-preview h2,
+.shop-cart-suggestions h4 {
+  color: #f5d57a;
+}
+
+.book-preview-header,
+.book-preview-actions,
+.shop-cart-suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+}
+
+.book-preview-header {
+  justify-content: space-between;
+}
+
+.book-preview-layout {
+  display: grid;
+  grid-template-columns: minmax(5rem, 9rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.book-preview-layout img {
+  width: 100%;
+  height: auto;
+  border-radius: .5rem;
+}
+
+.book-preview-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.shop-cart-suggestions {
+  margin: 1rem 0;
+  border-top: 1px solid rgb(245 213 122 / 40%);
+  padding-top: .75rem;
+}
+
+.shop-cart-suggestions ul {
+  display: grid;
+  gap: .5rem;
+  list-style: none;
+  padding: 0;
+}
+
+.shop-cart-suggestions p {
+  margin-block: .25rem .75rem;
+}
+
+@media (max-width: 420px) {
+  .book-preview-layout {
+    grid-template-columns: minmax(4rem, 6rem) minmax(0, 1fr);
+  }
+}

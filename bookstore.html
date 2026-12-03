@@ -666,10 +666,12 @@ html {
 
 <link rel="icon" type="image/png" href="logo.png">
   <link rel="canonical" href="https://zackz2022.github.io/New-ImprovedScruffyButt/bookstore.html">
+<link rel="stylesheet" href="convenience.css"><link rel="stylesheet" href="bookstore-discovery.css">
+<link rel="stylesheet" href="bookstore-reviews.css">
 </head>
 
 
-<body>
+<body class="client-experience">
 
 
 <!-- ================================================
@@ -686,11 +688,11 @@ html {
       <details class="home-masthead-menu homepage-dropdown">
         <summary>Menu</summary>
         <nav class="site-page-nav" aria-label="Main navigation">
-<a href="about.html">Paws, Passion &amp; Purpose: The Story Behind Who I Am</a>
-<a href="gallery.html">Flex &amp; Finesse ShowCase</a>
+<a href="about.html">Paws, Passion &amp; Purpose — About</a>
+<a href="gallery.html">Flex &amp; Finesse — Portfolio</a>
 
-<a href="digital-media.html">Scruffy Digital Directory</a>
-<a href="bookstore.html">The Royal Paw Marketplace</a>
+
+<a href="bookstore.html">The Royal Paw Marketplace &amp; Digital Bookstore</a>
 <a href="design-catalog.html">Design Catalog</a>
 <a href="creative-services.html">Creative Services</a>
 
@@ -700,6 +702,8 @@ html {
 <a href="policies.html">The Fine Print &amp; Customer Agreement Center</a>
 <a href="faq.html">FAQ</a>
 <a href="contact.html">The Luxe Lounge</a>
+<a href="services.html">Glitter &amp; Grind — Services</a><a href="hire.html">Hire Me / Request a Quote</a>
+  <a href="creative-cart.html"><span aria-hidden="true">🛒</span> <span>Creative Cart (<span data-creative-count>0</span>)</span></a>
 </nav>
       </details>
       <div class="home-slogan">
@@ -724,7 +728,7 @@ class="digital-shop">
 
 <div class="shop-heading">
 
-<h2>The Royal Paw Marketplace</h2>
+<h2>The Royal Paw Marketplace &amp; Digital Bookstore</h2>
 
 <p>
 
@@ -850,13 +854,39 @@ role="status"
 class="shop-results">
 </div>
 
+<dialog class="book-preview" id="book-preview" aria-labelledby="book-preview-title">
+  <div class="book-preview-header">
+    <strong>Sneak peek</strong>
+    <form method="dialog"><button class="btn btn-secondary" type="submit" autofocus>Close</button></form>
+  </div>
+  <div class="book-preview-layout">
+    <img id="book-preview-cover" alt="" width="144" height="200">
+    <div>
+      <h2 id="book-preview-title"></h2>
+      <p id="book-preview-description"></p>
+      <strong>$29.00</strong>
+    </div>
+  </div>
+  <div class="book-preview-actions">
+    <a id="book-preview-details" class="btn btn-secondary">Full book details</a>
+    <button id="book-preview-add" class="btn btn-primary" type="button">Add to cart</button>
+  </div>
+  <p id="book-preview-status" role="status"></p>
+</dialog>
+
 <section class="shop-cart" aria-labelledby="book-cart-heading">
-  <h3 id="book-cart-heading">Your cart <span id="cart-count">(0 items)</span></h3>
+  <h3 id="book-cart-heading" tabindex="-1">Your cart <span id="cart-count">(0 items)</span></h3>
+  <p><a href="reviews.html" data-review-link hidden>Customer reviews</a></p>
   <ul id="cart-items" class="shop-cart-items"></ul>
   <div class="shop-cart-summary">
     <span id="cart-empty">Your cart is empty.</span>
     <strong>Total: <span id="cart-total">$0.00</span></strong>
   </div>
+  <section id="cart-suggestions" class="shop-cart-suggestions" aria-labelledby="cart-suggestions-heading" hidden>
+    <h4 id="cart-suggestions-heading">You might also like</h4>
+    <p>Based on the books you explore in this tab.</p>
+    <ul id="cart-suggestions-list"></ul>
+  </section>
   <p class="book-note">Checkout is currently in PayPal test mode. No real payment or book delivery is processed through this test checkout.</p>
   <div id="paypal-button-container"></div>
   <p id="checkout-status" role="status" aria-live="polite">
@@ -867,6 +897,35 @@ class="shop-results">
     <p>Every page you read is a step toward the life you want to build. Take what speaks to you and start with one small step today.</p>
     <p>Enjoy <strong>30% off your next book</strong>. Email us with your PayPal order number and the title you want, and we’ll adjust the price before you buy.</p>
     <p><a href="mailto:misshannah@scruffybuttdigitaldesigns.com?subject=30%25%20off%20my%20next%20book">Request my 30% discount</a></p>
+    <form id="checkout-feedback" class="review-form" hidden>
+      <h4>How was your checkout experience?</h4>
+      <fieldset>
+        <legend>Rate your experience</legend>
+        <div class="rating-choices">
+          <label class="rating-choice"><input type="radio" name="stars" value="1" aria-label="1 star" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="2" aria-label="2 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="3" aria-label="3 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="4" aria-label="4 stars" required><span aria-hidden="true">★</span></label>
+          <label class="rating-choice"><input type="radio" name="stars" value="5" aria-label="5 stars" required><span aria-hidden="true">★</span></label>
+        </div>
+      </fieldset>
+      <label for="feedback-comment">Tell us what worked or what we could improve (optional)</label>
+      <textarea id="feedback-comment" name="feedback" rows="3" maxlength="500" aria-describedby="feedback-help"></textarea>
+      <p id="feedback-help">Please leave out payment details and personal information. Your rating counts toward our overall average. We review concerns privately.</p>
+      <p><label><input type="checkbox" name="sharePublicly"> Allow us to publish my feedback if it qualifies.</label></p>
+      <div data-display-name hidden>
+        <label for="feedback-name">Name to display (optional)</label>
+        <input id="feedback-name" name="displayName" type="text" maxlength="40" placeholder="Bookstore customer">
+      </div>
+      <div id="feedback-photo-field" hidden>
+        <label for="feedback-photo">Add a picture (optional)</label>
+        <input id="feedback-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="feedback-photo-help">
+        <p id="feedback-photo-help">JPG, PNG, or WebP up to 5 MB. Your picture stays private.</p>
+      </div>
+      <button class="btn btn-primary" type="submit">Send feedback</button>
+    </form>
+    <p id="feedback-status" role="status"></p>
+    <p><a href="reviews.html" data-review-link hidden>Read customer reviews</a></p>
   </section>
 </section>
 
@@ -1045,6 +1104,7 @@ Contact
 <script src="script.js"></script>
 <script src="payment-config.js"></script>
 <script src="affiliate-referral.js"></script>
+<script src="bookstore-analytics.js"></script>
 
 
 <!-- ================================================
@@ -1616,6 +1676,11 @@ function renderShop() {
     `${filteredProducts.length} digital product${filteredProducts.length === 1 ? "" : "s"} found`;
 
 
+  if (!filteredProducts.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No books match your search in this category.";
+    shopGrid.appendChild(empty);
+  }
   filteredProducts.forEach(product => {
 
     const card =
@@ -1624,6 +1689,7 @@ function renderShop() {
 
     card.className =
       "shop-card";
+    card.dataset.category = product.category;
 
 
     const bookId = product.id;
@@ -1633,7 +1699,7 @@ function renderShop() {
       <div class="shop-card-inner">
 
 
-        <a class="shop-cover book-cover-link" href="books/book-${bookId}.html" aria-label="Details for ${product.title}">
+        <a class="shop-cover book-cover-link" href="books/book-${bookId}.html" aria-label="Details for ${product.title}" data-view-book="${bookId}">
           <img src="${bookId === 57 ? "covers/book-57.png" : `covers/book-${bookId}.webp`}" alt="" loading="lazy">
         </a>
 
@@ -1648,7 +1714,7 @@ function renderShop() {
 
 
           <h3>
-            <a class="book-title-link" href="books/book-${bookId}.html">${product.title}</a>
+            <a class="book-title-link" href="books/book-${bookId}.html" data-view-book="${bookId}">${product.title}</a>
           </h3>
 
 
@@ -1669,12 +1735,10 @@ function renderShop() {
           </div>
 
 
-          <button
-            class="shop-buy"
-            type="button"
-            data-add-book="${bookId}">
-            🐾 ADD TO CART
-          </button>
+          <div class="book-preview-controls">
+            <button class="btn btn-secondary" type="button" data-preview-book="${bookId}">Sneak peek</button>
+            <button class="shop-buy" type="button" data-add-book="${bookId}">🐾 ADD TO CART</button>
+          </div>
 
 
         </div>
@@ -1695,38 +1759,19 @@ function renderShop() {
    CATEGORY FILTERS
 ================================================ */
 
-document
-  .querySelectorAll(
-    ".shop-filter"
-  )
-  .forEach(button => {
-
-    button.addEventListener(
-      "click",
-      () => {
-
-        document
-          .querySelectorAll(
-            ".shop-filter"
-          )
-          .forEach(btn => {
-
-            btn.classList.toggle("active", btn === button);
-            btn.setAttribute("aria-pressed", String(btn === button));
-
-          });
-
-
-        activeCategory =
-          button.dataset.shopFilter;
-
-
-        renderShop();
-
-      }
-    );
-
+const categoryBar = document.querySelector(".shop-filters");
+categoryBar.addEventListener("click", event => {
+  const button = event.target.closest("button[data-shop-filter]");
+  if (!button || !categoryBar.contains(button)) return;
+  const category = button.dataset.shopFilter;
+  if (category !== "all" && !scruffyProducts.some(p => p.category === category)) return;
+  activeCategory = category;
+  categoryBar.querySelectorAll("button[data-shop-filter]").forEach(btn => {
+    btn.classList.toggle("active", btn === button);
+    btn.setAttribute("aria-pressed", String(btn === button));
   });
+  renderShop();
+});
 
 
 /* ================================================
@@ -1759,6 +1804,123 @@ const paypalContainer = document.getElementById("paypal-button-container");
 const cart = new Map();
 const cartStorageKey = "scruffy-book-cart";
 const maxQuantityPerBook = 20;
+const bookPreview = document.getElementById("book-preview");
+const previewCover = document.getElementById("book-preview-cover");
+const previewTitle = document.getElementById("book-preview-title");
+const previewDescription = document.getElementById("book-preview-description");
+const previewDetails = document.getElementById("book-preview-details");
+const previewAdd = document.getElementById("book-preview-add");
+const previewStatus = document.getElementById("book-preview-status");
+const cartSuggestions = document.getElementById("cart-suggestions");
+const cartSuggestionsList = document.getElementById("cart-suggestions-list");
+const interestKey = "scruffy-book-interest";
+let recentBooks = [];
+let previewedBook = null;
+let previewTrigger = null;
+
+function reportBookActivity(type, bookId) {
+  document.dispatchEvent(new CustomEvent("bookstore:activity", { detail: { type, bookId } }));
+}
+
+function rememberBook(id) {
+  recentBooks = [id, ...recentBooks.filter(previousId => previousId !== id)].slice(0, 8);
+  try {
+    sessionStorage.setItem(interestKey, JSON.stringify(recentBooks));
+  } catch {
+    // Suggestions still work while this page remains open.
+  }
+}
+
+function renderSuggestions() {
+  const relevant = [...recentBooks, ...Array.from(cart.keys()).reverse()];
+  const categories = new Set(relevant.map(id => scruffyProducts.find(book => book.id === id)?.category));
+  const related = scruffyProducts.filter(book => categories.has(book.category));
+  const recommendations = [...new Set([...recentBooks, ...related.map(book => book.id)])]
+    .filter(id => !cart.has(id)).slice(0, 3);
+  if (cartSuggestions.contains(document.activeElement)) {
+    document.getElementById("book-cart-heading").focus();
+  }
+  cartSuggestionsList.replaceChildren();
+  for (const id of recommendations) {
+    const book = scruffyProducts.find(product => product.id === id);
+    const row = document.createElement("li");
+    const details = document.createElement("a");
+    details.href = `books/book-${id}.html`;
+    details.textContent = book.title;
+    details.dataset.viewBook = String(id);
+    const preview = document.createElement("button");
+    preview.className = "btn btn-secondary";
+    preview.type = "button";
+    preview.textContent = "Sneak peek";
+    preview.setAttribute("aria-label", `Sneak peek of ${book.title}`);
+    preview.dataset.previewBook = String(id);
+    row.append(details, preview);
+    cartSuggestionsList.append(row);
+  }
+  cartSuggestions.hidden = recommendations.length === 0;
+}
+
+function openBookPreview(id, trigger) {
+  const book = scruffyProducts.find(product => product.id === id);
+  if (!book) return;
+  rememberBook(id);
+  reportBookActivity("book_preview", id);
+  const detailsUrl = `books/book-${id}.html`;
+  if (typeof bookPreview.showModal !== "function") {
+    location.href = detailsUrl;
+    return;
+  }
+
+  previewedBook = book;
+  previewTrigger = trigger;
+  previewTitle.textContent = book.title;
+  previewDescription.textContent = book.description;
+  previewCover.src = id === 57 ? "covers/book-57.png" : `covers/book-${id}.webp`;
+  previewDetails.href = detailsUrl;
+  previewStatus.textContent = "";
+  bookPreview.showModal();
+}
+
+function browseBook(event) {
+  const preview = event.target.closest("[data-preview-book]");
+  if (preview) {
+    openBookPreview(Number(preview.dataset.previewBook), preview);
+    return;
+  }
+  const details = event.target.closest("[data-view-book]");
+  if (details) rememberBook(Number(details.dataset.viewBook));
+}
+
+try {
+  const savedBooks = JSON.parse(sessionStorage.getItem(interestKey) || "[]");
+  if (Array.isArray(savedBooks)) {
+    recentBooks = [...new Set(savedBooks)].filter(id => scruffyProducts.some(book => book.id === id)).slice(0, 8);
+  }
+} catch {
+  // Ignore invalid or unavailable saved interest.
+}
+
+if (document.referrer) {
+  const referrer = new URL(document.referrer);
+  const id = Number(referrer.pathname.match(/\/books\/book-(\d+)\.html$/)?.[1]);
+  if (referrer.origin === location.origin && scruffyProducts.some(book => book.id === id)) rememberBook(id);
+}
+
+shopGrid.addEventListener("click", browseBook);
+cartSuggestions.addEventListener("click", browseBook);
+bookPreview.addEventListener("close", () => {
+  renderSuggestions();
+  if (previewTrigger?.isConnected) previewTrigger.focus();
+  else document.getElementById("book-cart-heading").focus();
+});
+previewAdd.addEventListener("click", () => {
+  if (!previewedBook) return;
+  const { id, title } = previewedBook;
+  const existing = cart.get(id)?.quantity || 0;
+  previewStatus.textContent = updateQuantity(id, existing + 1)
+    ? `${title} was added to your cart.`
+    : `You can add up to ${maxQuantityPerBook} copies of each book.`;
+});
 
 function setCheckoutStatus(message) {
   checkoutStatus.textContent = message;
@@ -1811,9 +1973,11 @@ function renderCart() {
   cartCount.textContent = `(${totalQuantity} item${totalQuantity === 1 ? "" : "s"})`;
   cartTotal.textContent = `$${(totalQuantity * 29).toFixed(2)}`;
   cartEmpty.hidden = totalQuantity > 0;
+  renderSuggestions();
 }
 
 function updateQuantity(id, quantity) {
+  const previousQuantity = cart.get(id)?.quantity || 0;
   if (quantity < 1) {
     cart.delete(id);
   } else if (quantity <= maxQuantityPerBook) {
@@ -1821,9 +1985,14 @@ function updateQuantity(id, quantity) {
     cart.set(id, { id, name: product.title, quantity });
   } else {
     setCheckoutStatus(`You can add up to ${maxQuantityPerBook} copies of each book.`);
-    return;
+    return false;
+  }
+  if (quantity > previousQuantity) {
+    rememberBook(id);
+    reportBookActivity("book_add", id);
   }
   renderCart();
+  return true;
 }
 
 shopGrid.addEventListener("click", event => {
@@ -1898,6 +2067,7 @@ function loadPayPalCheckout() {
           `Test payment complete. No book delivery is triggered by this test. Order ${result.orderId}.`
         );
         document.getElementById("purchase-thank-you").hidden = false;
+        document.dispatchEvent(new CustomEvent("bookstore:verified-checkout", { detail: result.reviewToken }));
         document.getElementById("purchase-thank-you-heading").focus();
 
       },
@@ -1951,7 +2121,10 @@ loadPayPalCheckout();
 </script>
 
 
+<script src="convenience.js" defer></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"8d6de6c7e8f84395bb03f87fc8dcb738"}'></script>
+<script defer src="creative-cart-link.js"></script>
+<script defer src="bookstore-reviews.js"></script>
 </body>
 
 </html>
