@@ -65,7 +65,8 @@ function renderSummary(summary) {
   const rows = [
     ["Service and add-on subtotal", summary.subtotal],
     ["Labor", summary.lines.reduce((total, line) => total + line.labor, 0)],
-    ...(summary.laborAdjustment ? [["Labor minimum adjustment", summary.laborAdjustment]] : []),
+    ...(summary.laborAdjustment ? [["Agreed project labor allowance", summary.laborAdjustment]] : []),
+    ...(summary.brandingFee ? [["Nonrefundable branding-kit fee", summary.brandingFee]] : []),
     ["Eligible discount", -summary.discount || 0],
     ["Full order total", summary.total],
     ["Due now", summary.dueNow],
