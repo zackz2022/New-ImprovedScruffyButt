@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Service Checkout | Scruffy Butt Digital Designs</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="service-checkout.css">
+</head>
+<body class="client-experience">
+  <main class="container service-checkout">
+    <nav aria-label="Quick links">
+      <a href="index.html">Home</a>
+      <a href="pricing.html">Services and pricing</a>
+      <a href="creative-cart.html">Creative Cart (<span data-creative-count>0</span>)</a>
+    </nav>
+    <h1>Service Checkout</h1>
+    <p>Choose services and add-ons to see your total. Sandbox payments use PayPal test accounts.</p>
+    <form id="service-checkout" data-api="">
+      <div id="service-lines"></div>
+      <button type="button" class="btn btn-secondary" id="add-service">Add another service</button>
+      <section class="resource-card" id="checkout-summary" aria-labelledby="checkout-summary-heading">
+        <h2 id="checkout-summary-heading">Order summary</h2>
+        <p id="checkout-summary-empty">Choose a service to see pricing.</p>
+        <ul id="checkout-breakdown"></ul>
+        <dl id="checkout-totals" hidden></dl>
+        <button class="btn btn-primary" id="confirm-payment" type="submit" disabled>Continue to PayPal Sandbox</button>
+      </section>
+    </form>
+    <p id="checkout-status" role="status"></p>
+  </main>
+  <template id="service-template">
+    <fieldset class="resource-card">
+      <legend></legend>
+      <label>Service <select name="service" required></select></label>
+      <label>Quantity <input name="quantity" type="number" min="1" max="100" value="1" required></label>
+      <details>
+        <summary>Choose add-ons</summary>
+        <div class="checkout-addon-list"></div>
+      </details>
+      <button class="btn btn-secondary" type="button" data-remove-service>Remove service</button>
+    </fieldset>
+  </template>
+  <script defer src="creative-cart-link.js"></script>
+  <script type="module" src="service-checkout.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+name = "scruffybutt-service-checkout-sandbox"
+main = "service-checkout-worker.js"
+compatibility_date = "2026-12-02"
+workers_dev = true
+
+[vars]
+PAYPAL_ENVIRONMENT = "sandbox"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[triggers]
+crons = ["*/5 * * * *"]
