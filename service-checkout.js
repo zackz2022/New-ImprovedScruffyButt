@@ -1,4 +1,4 @@
-import catalog from "./catalog.json" with { type: "json" };
+import catalog from "./checkout-catalog-browser.mjs";
 import { ADDON_RATIO_CENTS, priceCheckout } from "./pricing.js";
 
 const form = document.querySelector("#service-checkout");
@@ -7,6 +7,10 @@ const fields = document.querySelector("#service-lines");
 const addButton = document.querySelector("#add-service");
 const payButton = document.querySelector("#confirm-payment");
 const status = document.querySelector("#checkout-status");
+const connectionStatus = document.querySelector("#checkout-connection-status");
+const retryConnection = document.querySelector("#retry-connection");
+const removeSelect = document.querySelector("#remove-service-select");
+const removeButton = document.querySelector("#remove-service");
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const money = cents => currency.format(cents / 100);
 const storageKey = "scruffy-service-sandbox-checkout";
@@ -35,11 +39,6 @@ function addService(previous) {
     label.append(input, " " + addon.name + " (" + rate + ")");
     row.querySelector(".checkout-addon-list").append(label);
   }
-  row.querySelector("[data-remove-service]").addEventListener("click", () => {
-    row.remove();
-    render();
-    addButton.focus();
-  });
   fields.append(row);
   return select;
 }
@@ -103,18 +102,63 @@ function render() {
   }
   renderSummary(calculation?.summary);
   addButton.disabled = rows.length >= 25;
+  const previousSelection = removeSelect.value;
+  removeSelect.replaceChildren();
+  const placeholder = new Option("Choose a service to remove", "");
+  removeSelect.add(placeholder);
+  rows.forEach((row, index) => {
+    const serviceLabel = row.querySelector("select").selectedOptions[0]?.textContent || "Unselected service";
+    removeSelect.add(new Option("Service " + (index + 1) + ": " + serviceLabel, String(index)));
+  });
+  removeSelect.value = rows[Number(previousSelection)] && previousSelection !== ""
+    ? previousSelection : "";
+  removeButton.disabled = busy || removeSelect.value === "";
   payButton.disabled = busy || !checkoutReady || !calculation?.summary.dueNow ||
     !form.checkValidity() || items.some(item => !item.item_id);
 }
 
 async function request(path, body) {
-  const response = await fetch(new URL(path, api), {
-    cache: "no-store",
-    ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
-  });
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch(new URL(path, api), {
+      cache: "no-store",
+      ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
+    });
+  } catch {
+    throw new Error("Cannot connect to the PayPal Sandbox service. Check the connection or retry.");
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("The sandbox service returned an unexpected response. Retry the connection.");
+  }
   if (!response.ok) throw new Error(data.error || "Sandbox Checkout could not finish the request.");
   return data;
+}
+
+async function checkConnection() {
+  checkoutReady = false;
+  connectionStatus.textContent = "Checking secure PayPal Sandbox connection…";
+  retryConnection.hidden = true;
+  render();
+  if (!api) {
+    connectionStatus.textContent = "The sandbox connection address is not configured.";
+    retryConnection.hidden = false;
+    return false;
+  }
+  try {
+    const readiness = await request("/health");
+    checkoutReady = readiness.sandboxReady === true;
+    connectionStatus.textContent = checkoutReady
+      ? "PayPal Sandbox is connected. Choose a service to continue."
+      : "The sandbox is not ready for payments yet. Retry after configuration is complete.";
+  } catch (error) {
+    connectionStatus.textContent = error.message;
+  }
+  retryConnection.hidden = checkoutReady;
+  render();
+  return checkoutReady;
 }
 
 async function restore() {
@@ -128,11 +172,8 @@ async function restore() {
     status.textContent = "You can review prices here. Sandbox checkout is awaiting connection.";
     return;
   }
-  const readiness = await request("/health");
-  checkoutReady = readiness.sandboxReady;
-  render();
-  if (!checkoutReady) {
-    status.textContent = "Sandbox checkout is awaiting connection.";
+  if (!(await checkConnection())) {
+    status.textContent = "PayPal Sandbox payments are unavailable until the connection is ready.";
     return;
   }
   if (returned === "cancel") {
@@ -166,6 +207,25 @@ async function restore() {
 addButton.addEventListener("click", () => {
   addService().focus();
   render();
+});
+removeSelect.addEventListener("change", () => {
+  removeButton.disabled = removeSelect.value === "" || busy;
+});
+removeButton.addEventListener("click", () => {
+  const index = Number(removeSelect.value);
+  if (removeSelect.value === "" || !fields.children[index]) return;
+  fields.children[index].remove();
+  render();
+  addButton.focus();
+});
+retryConnection.addEventListener("click", async () => {
+  retryConnection.disabled = true;
+  try {
+    const ready = await checkConnection();
+    status.textContent = ready ? "" : "PayPal Sandbox payments are still unavailable.";
+  } finally {
+    retryConnection.disabled = false;
+  }
 });
 form.addEventListener("input", render);
 form.addEventListener("submit", async event => {
