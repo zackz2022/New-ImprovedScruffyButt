@@ -18,8 +18,8 @@ database_id = "91f4411b-70f2-45ed-bad0-c7e5af19c2f1"
 [vars]
 PAYPAL_ENVIRONMENT = "sandbox"
 
-[secrets]
-required = ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"]
+# Required Worker secrets: PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET.
+# Manage these in Cloudflare; never commit their values.
 
 [observability]
 enabled = true
