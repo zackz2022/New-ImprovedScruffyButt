@@ -52,9 +52,17 @@ function paypalRequest(token, path, options = {}) {
 }
 
 function configured(env) {
-  return env.PAYPAL_ENVIRONMENT === "sandbox" && Boolean(
-    env.CHECKOUT_DB && env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.CHECKOUT_RETURN_URL
-  );
+  if (env.PAYPAL_ENVIRONMENT !== "sandbox" ||
+      !env.CHECKOUT_DB || !env.PAYPAL_CLIENT_ID || !env.PAYPAL_CLIENT_SECRET ||
+      !env.CHECKOUT_ORIGIN || !env.CHECKOUT_RETURN_URL) return false;
+  try {
+    const allowedOrigin = new URL(env.CHECKOUT_ORIGIN);
+    const returnUrl = new URL(env.CHECKOUT_RETURN_URL);
+    return allowedOrigin.protocol === "https:" &&
+      allowedOrigin.origin === env.CHECKOUT_ORIGIN &&
+      returnUrl.protocol === "https:" &&
+      returnUrl.origin === allowedOrigin.origin;
+  } catch { return false; }
 }
 
 function validateRequestId(id) {
