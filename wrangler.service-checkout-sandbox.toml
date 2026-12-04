@@ -3,6 +3,15 @@ main = "service-checkout-worker.js"
 compatibility_date = "2026-12-02"
 workers_dev = true
 
+# This D1 database already exists in the Cloudflare sandbox account.
+# No schema migration is applied by this configuration alone.
+[[d1_databases]]
+binding = "CHECKOUT_DB"
+database_name = "scruffy-service-checkout-sandbox"
+database_id = "91f4411b-70f2-45ed-bad0-c7e5af19c2f1"
+
+# CHECKOUT_ORIGIN and CHECKOUT_RETURN_URL must be configured together for
+# the exact preview website origin before testing. Do not use production URLs.
 [vars]
 PAYPAL_ENVIRONMENT = "sandbox"
 
