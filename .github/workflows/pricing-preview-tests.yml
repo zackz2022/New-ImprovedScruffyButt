@@ -1,0 +1,25 @@
+name: Pricing and sandbox checkout preview tests
+
+on:
+  push:
+    branches:
+      - preview/approved-package-site-branding-rules-20261203
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pricing-and-checkout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check Node runtime
+        run: node --version
+      - name: Run client pricing checks
+        run: node --test service-pricing.test.mjs
+      - name: Run sandbox checkout and receipt checks (mock PayPal/Resend)
+        run: node --test service-checkout.test.mjs
