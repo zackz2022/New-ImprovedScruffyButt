@@ -18,6 +18,11 @@
     </nav>
     <h1>Service Checkout</h1>
     <p>Choose services and add-ons to see your total. Sandbox payments use PayPal test accounts.</p>
+    <section class="resource-card checkout-connectivity" aria-labelledby="checkout-connection-heading">
+      <h2 id="checkout-connection-heading">Sandbox payment connection</h2>
+      <p id="checkout-connection-status" role="status" aria-live="polite">Checking secure PayPal Sandbox connection…</p>
+      <button type="button" class="btn btn-secondary" id="retry-connection" hidden>Retry connection</button>
+    </section>
     <form id="service-checkout" data-api="https://checkout-sandbox.scruffybuttdigitaldesigns.com/">
       <div id="service-lines"></div>
       <button type="button" class="btn btn-secondary" id="add-service">Add another service</button>
@@ -28,8 +33,14 @@
         <dl id="checkout-totals" hidden></dl>
         <button class="btn btn-primary" id="confirm-payment" type="submit" disabled>Continue to PayPal Sandbox</button>
       </section>
+      <section class="checkout-remove-controls" aria-labelledby="remove-service-heading">
+        <h2 id="remove-service-heading">Manage selected services</h2>
+        <label for="remove-service-select">Select a service to remove</label>
+        <select id="remove-service-select" aria-label="Choose a service to remove"></select>
+        <button type="button" class="btn btn-secondary" id="remove-service" disabled>Remove selected service</button>
+      </section>
     </form>
-    <p id="checkout-status" role="status"></p>
+    <p id="checkout-status" role="status" aria-live="polite"></p>
   </main>
   <template id="service-template">
     <fieldset class="resource-card">
@@ -40,7 +51,6 @@
         <summary>Choose add-ons</summary>
         <div class="checkout-addon-list"></div>
       </details>
-      <button class="btn btn-secondary" type="button" data-remove-service>Remove service</button>
     </fieldset>
   </template>
   <script defer src="creative-cart-link.js"></script>
