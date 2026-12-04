@@ -112,6 +112,16 @@ function call(path, body, settings = env, callingOrigin = origin) {
 
 try {
   const order = { request_id: requestId, items, expected_total: summary.total, expected_due_now: summary.dueNow };
+  // Sandbox must fail closed if the preview origin and return URL disagree.
+  for (const misconfigured of [
+    { ...env, CHECKOUT_ORIGIN: "" },
+    { ...env, CHECKOUT_RETURN_URL: "" },
+    { ...env, CHECKOUT_RETURN_URL: "https://wrong-preview.example/service-checkout.html" },
+    { ...env, CHECKOUT_ORIGIN: "http://checkout.example" },
+    { ...env, PAYPAL_CLIENT_SECRET: "" }
+  ]) {
+    assert.equal((await call("/api/checkout", order, misconfigured)).status, 503);
+  }
   assert.equal((await call("/api/checkout", order, { ...env, PAYPAL_ENVIRONMENT: "live" })).status, 503);
   assert.equal((await call("/api/checkout", order, env, "https://other.example")).status, 403);
   assert.equal((await call("/api/checkout", { ...order, expected_due_now: 1 })).status, 409);
