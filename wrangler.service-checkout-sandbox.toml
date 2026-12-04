@@ -10,10 +10,16 @@ binding = "CHECKOUT_DB"
 database_name = "scruffy-service-checkout-sandbox"
 database_id = "91f4411b-70f2-45ed-bad0-c7e5af19c2f1"
 
-# CHECKOUT_ORIGIN and CHECKOUT_RETURN_URL must be configured together for
-# the exact preview website origin before testing. Do not use production URLs.
+# DEPLOYMENT HOLD: An isolated pricing-preview website URL has not been
+# verified. The existing sandbox Worker still points to an older preview URL.
+# Do not deploy this Wrangler configuration until CHECKOUT_ORIGIN and
+# CHECKOUT_RETURN_URL are both set to the exact same HTTPS preview origin.
+# Preserve existing non-secret email sender and recipient bindings as well.
 [vars]
 PAYPAL_ENVIRONMENT = "sandbox"
+
+[secrets]
+required = ["PAYPAL_CLIENT_ID", "PAYPAL_CLIENT_SECRET"]
 
 [observability]
 enabled = true
