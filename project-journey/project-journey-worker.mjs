@@ -861,10 +861,10 @@ async function ownerInvoiceReviewPage(request,env){
   const safe=v=>escapeHtml(String(v??""));
   let detail='<p class="hint">Enter a purchase order to review its invoice status.</p>';
   if(po){
-    if(!/^SBDD-20\\d{2}-\\d{7}$/.test(po))detail='<p class="warn">Enter a valid SBDD purchase order.</p>';
+    if(!/^SBDD-20\d{2}-\d{7}$/.test(po))detail='<p class="warn">Enter a valid SBDD purchase order.</p>';
     else {
       const order=await env.JOURNEY_DB.prepare(
-        "SELECT id,purchase_order,service,stage FROM journey_orders WHERE purchase_order=?"
+        "SELECT id,purchase_order,client_email,service,stage FROM journey_orders WHERE purchase_order=?"
       ).bind(po).first();
       if(!order)detail='<p class="warn">This purchase order was not found.</p>';
       else {
@@ -880,7 +880,7 @@ async function ownerInvoiceReviewPage(request,env){
           let approved=false,lines=[];
           try {
             lines=JSON.parse(q.approved_lines_json);
-            paypalDraftFromApprovedQuote({order:{...order,client_email:"test@example.invalid"},
+            paypalDraftFromApprovedQuote({order,
               approvedQuote:{quoteId:q.quote_id,purchaseOrder:po,approvalStatus:"approved",
                 ownerApprovedAt:q.owner_approved_at,revision:q.revision,phase:q.phase,
                 currency:q.currency,expectedCents:q.expected_cents,lines}});
