@@ -1,5 +1,5 @@
 const clientEmail = document.getElementById("client-email").textContent;
-const businessEmail = "misshannah@scruffybuttdigitaldesigns.com";
+const businessEmail = "celestehannah@mail.scruffybuttdigitaldesigns.com";
 const actionPanel = document.getElementById("order-actions");
 const historyList = document.getElementById("order-history");
 const emailPanel = document.getElementById("email-panel");
