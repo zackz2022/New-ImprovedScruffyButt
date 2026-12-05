@@ -29,7 +29,7 @@ const ids=["client.name","client.email","project.purchaseOrder","project.service
 form.addEventListener("submit",async event=>{
  event.preventDefault();draft.hidden=true;status.textContent="Loading securely…";
  const po=document.getElementById("po").value.trim().toUpperCase();
- if(!/^SBDD-\d{4}-\d{7,8}$/.test(po)){status.textContent="Enter a valid purchase order.";return;}
+ if(!/^SBDD-\\d{4}-\\d{7,8}$/.test(po)){status.textContent="Enter a valid purchase order.";return;}
  try{
   const res=await fetch("/__private/agreement-data?purchaseOrder="+encodeURIComponent(po),{credentials:"same-origin",cache:"no-store"});
   if(!res.ok)throw Error("lookup");
