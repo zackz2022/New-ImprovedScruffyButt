@@ -69,7 +69,8 @@ const status=document.getElementById("request-status");
 const api=typeof config.apiBase==="string" && /^https:\/\/[A-Za-z0-9.-]+(?::443)?$/.test(config.apiBase)?config.apiBase:"";
 const enabled=config.enabled===true && !!api && !!config.turnstileSiteKey;
 let verification="";
-const submissionKey=crypto.randomUUID();
+// Retain the same idempotency key on retries. Rotate after a confirmed successful submission.
+let submissionKey=crypto.randomUUID();
 const message=s=>{status.textContent=s;};
 if(!enabled){message("The secure request system is in preview. Please use the current request form.");return;}
 const script=document.createElement("script");
@@ -104,7 +105,9 @@ form.addEventListener("submit",async event=>{
    const result=await response.json();
    if(result.received!==true||!/^[A-Za-z0-9_-]{4,80}$/.test(result.purchaseOrder||""))throw Error("invalid");
    message("Your request was received. Purchase order: "+result.purchaseOrder+". Keep this number for future reference.");
-   form.hidden=true;
+   form.reset();
+   submissionKey=crypto.randomUUID();
+   // The form remains available for the next request; the saved PO stays in the confirmation.
  }catch{
    message("We couldn't verify that your request was received. Please use the current request form or contact us.");
  }finally{
