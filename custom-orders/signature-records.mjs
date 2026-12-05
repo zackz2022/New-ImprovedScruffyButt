@@ -70,16 +70,17 @@ export function validateSigningPayload(payload) {
   return true;
 }
 
-export async function recordAuthenticatedSignature(db, {inviteId, token, payload, signedPdf}) {
+export async function recordAuthenticatedSignature(db, {inviteId, token, payload, signedPdf, signedAt = new Date().toISOString()}) {
   validateSigningPayload(payload);
   if (!db || !isText(inviteId,64) || !/^[a-f0-9]{64}$/.test(token || "") ||
-      !isPdf(signedPdf) || signedPdf.byteLength > 1_500_000) throw new TypeError("Invalid signed document");
+      !isPdf(signedPdf) || signedPdf.byteLength > 1_500_000 ||
+      typeof signedAt !== "string" || !Number.isFinite(Date.parse(signedAt)))
+    throw new TypeError("Invalid signed document");
   const pdf = pdfBytes(signedPdf);
   const tokenHash = await sha256Hex(token);
   const payloadJson = JSON.stringify(payload);
   const payloadHash = await sha256Hex(payloadJson);
   const pdfHash = await sha256Hex(signedPdf);
-  const signedAt = new Date().toISOString();
   const record = await db.prepare(`
     SELECT i.source_id, i.revision, i.agreement_sha256, p.purchase_order
     FROM custom_order_signature_invites i
