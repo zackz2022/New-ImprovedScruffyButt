@@ -1,8 +1,11 @@
 // Private first-party intake admission. Bind ONE Durable Object ID for the
 // entire website, NOT one ID per visitor/IP. No public route is installed.
-// Serial transaction enforces 50 distinct accepted submissions per rolling 30s.
+// Serialized admission: 50 immediate/30s, excess held in private waiting storage,
+// maximum 100 total accepted/rolling 2m. The overflow is not discarded.
 export const WINDOW_MS=30_000;
 export const MAX_IN_WINDOW=50;
+export const TOTAL_WINDOW_MS=120_000;
+export const MAX_IN_TWO_MINUTES=100;
 export const RETRY_SECONDS=60;
 export const DUPLICATE_WINDOW_MS=15*60_000;
 const DIGEST=/^[a-f0-9]{64}$/;
@@ -47,21 +50,23 @@ export async function admitWebsiteSubmission(storage,{
   const matched=projectHash?live.find(e=>e.hash===projectHash):null;
   if(matched)return Object.freeze({accepted:true,reused:true,
     duplicate:true,submissionId:matched.id,
-    acceptedAt:new Date(matched.at).toISOString()});
+    lane:matched.lane||"immediate",acceptedAt:new Date(matched.at).toISOString()});
   const entries=(await tx.get("accepted-submissions"))||[];
   if(!Array.isArray(entries))throw new Error("Admission ledger invalid");
   const active=entries.filter(e=>e&&Number.isSafeInteger(e.at)&&
-   e.at>now-WINDOW_MS&&e.at<=now);
+   KEY.test(e.id||"")&&e.at>now-TOTAL_WINDOW_MS&&e.at<=now);
+  const immediateCount=active.filter(e=>e.lane==="immediate"&&e.at>now-WINDOW_MS).length;
   const byId=active.find(e=>e.id===submissionId);
   if(byId)return Object.freeze({accepted:true,reused:true,
-    duplicate:false,submissionId,
+    duplicate:false,submissionId,lane:byId.lane||"immediate",
     acceptedAt:new Date(byId.at).toISOString()});
-  if(active.length>=MAX_IN_WINDOW)throw new SubmissionRateLimitError();
-  await tx.put("accepted-submissions",[...active,{id:submissionId,at:now}]);
+  if(active.length>=MAX_IN_TWO_MINUTES)throw new SubmissionRateLimitError();
+  const lane=immediateCount>=MAX_IN_WINDOW?"waiting":"immediate";
+  await tx.put("accepted-submissions",[...active,{id:submissionId,at:now,lane}]);
   if(projectHash)await tx.put("recent-project-fingerprints",
-    [...live,{hash:projectHash,id:submissionId,at:now}]);
+    [...live,{hash:projectHash,id:submissionId,at:now,lane}]);
   return Object.freeze({accepted:true,reused:false,duplicate:false,
-   submissionId,acceptedAt:new Date(now).toISOString()});
+   submissionId,lane,acceptedAt:new Date(now).toISOString()});
  });
 }
 // Release the slot ONLY for a verified failed durable persist, using the
