@@ -3,9 +3,9 @@
 // The owner-approved input MUST come from a private, authorized server lookup.
 import {buildFederalCopyrightTerms,createFederalCopyrightDraftPdf} from "./federal-copyright-form.mjs";
 import {sha256Hex} from "./signature-records.mjs";
-const PO=/^SBDD-\\d{4}-[A-Z0-9]{8}$/;
+const PO=/^SBDD-\d{4}-[A-Z0-9]{8}$/;
 const REQUEST=/^[A-Za-z0-9_-]{1,100}$/;
-const EMAIL=/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;
+const EMAIL=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const HEX=/^[a-f0-9]{64}$/;
 function deepCopy(value){return JSON.parse(JSON.stringify(value));}
 function frozen(value){
