@@ -73,6 +73,8 @@ globalThis.fetch = async (input, options = {}) => {
     assert.match(request.text, /Discount|discount/);
     assert.match(request.text, /Credit applied to order/);
     assert.match(request.text, /Remaining balance/);
+    assert.match(request.text, /Confirmation code: TEST-CAPTURE/);
+    assert.match(request.text, /Payment method: PayPal sandbox/);
     assert.equal(options.headers["Idempotency-Key"], "sandbox-checkout-" + requestId);
     return Response.json(acceptReceipt ? { id: "test-email" } : {}, { status: acceptReceipt ? 200 : 503 });
   }
