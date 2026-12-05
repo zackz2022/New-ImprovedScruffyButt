@@ -524,27 +524,25 @@ async function paypalPrivateHealth(env,request){
       try { authorization="Basic "+btoa(client+":"+secret); }
       catch { reason="paypal-authorization-encoding-failed"; }
       if(authorization){
-        let outbound,headers,baseRequest;
+        // Cloudflare Workers can reject rebuilding a POST Request from a Request
+        // whose body is already a stream. Use the same direct URL fetch as paypalAuth.
+        let headers;
         try{
-          baseRequest=new Request("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
-            method:"POST",body:"grant_type=client_credentials"
+          headers=new Headers({
+            "Authorization":authorization,
+            "Content-Type":"application/x-www-form-urlencoded"
           });
-        }catch{reason="paypal-base-request-error";}
-        if(baseRequest){
-          try{headers=new Headers({"Authorization":authorization,
-            "Content-Type":"application/x-www-form-urlencoded"});}
-          catch{reason="paypal-authorization-header-error";}
-        }
-        if(baseRequest&&headers){
+        }catch{reason="paypal-authorization-header-error";}
+        if(headers){
           try{
-            outbound=new Request(baseRequest,{headers,redirect:"error"});
-          }catch{
-            reason="paypal-request-options-error";
-          }
-        }
-        if(outbound){
-          try{r=await fetch(outbound,{signal:AbortSignal.timeout(8000)});}
-          catch(error){
+            r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
+              method:"POST",
+              headers,
+              body:"grant_type=client_credentials",
+              redirect:"error",
+              signal:AbortSignal.timeout(8000)
+            });
+          }catch(error){
             const name=error?.name;
             reason=(name==="TimeoutError"||name==="AbortError")?
               "paypal-network-timeout":name==="TypeError"?"paypal-network-type-error":
