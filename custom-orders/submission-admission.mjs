@@ -41,6 +41,15 @@ export async function admitWebsiteSubmission(storage,{
     (idempotencyHash!==null&&!DIGEST.test(idempotencyHash)))
   throw new TypeError("Verified first-party submission required");
  return storage.transaction(async tx=>{
+  // Guard against a clock moving backwards while parallel requests wait
+  // for the global Durable Object transaction. Never let an older request
+  // timestamp erase quota history from a newer admitted request.
+  const highWatermark=await tx.get("admission-high-watermark-ms");
+  if(highWatermark!==undefined&&
+     (!Number.isSafeInteger(highWatermark)||highWatermark<0))
+   throw new Error("Admission clock ledger invalid");
+  now=Math.max(now,highWatermark||0);
+  await tx.put("admission-high-watermark-ms",now);
   // Deduplication is evaluated BEFORE rate limiting. Five clicks with
   // identical verified project details only use one admission slot.
   const recent=(await tx.get("recent-project-fingerprints"))||[];
