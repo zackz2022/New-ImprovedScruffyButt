@@ -1,6 +1,6 @@
-// Private connection audit for signed intake and future direct website requests.
-// A Cloudflare edge IP on a Tally webhook identifies the WEBHOOK PROVIDER,
-// never the original browser/customer. Do not trust X-Forwarded-For.
+// Private connection audit for first-party website intake.
+// Legacy Tally records are read-only migration compatibility.
+// Do not trust X-Forwarded-For or customer-provided IPs.
 // No global queue, IP-based PO allocation or artificial 1-second delay.
 const SUBMISSION=/^[A-Za-z0-9_-]{1,100}$/;
 const IP4=/^(?:\d{1,3}\.){3}\d{1,3}$/;
@@ -11,7 +11,7 @@ function edgeIp(request){
  if(IP4.test(raw)&&raw.split(".").some(o=>Number(o)>255))return null;
  return raw;
 }
-export function startConnectionAudit(request,{source="tally-live",at=Date.now()}={}){
+export function startConnectionAudit(request,{source="website-direct",at=Date.now()}={}){
  if(!Number.isFinite(at)||at<0||!["tally-live","website-direct"].includes(source))
   throw new TypeError("Invalid connection audit context");
  const connectionIp=edgeIp(request);
