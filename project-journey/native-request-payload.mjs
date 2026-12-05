@@ -25,5 +25,5 @@ export function formatRequestedWork(services, addOns=[], notes="") {
 export function buildNativeIntakeRequest({name,email,requestedDate,submissionKey,turnstileToken,services,addOns,notes}){
   const work=formatRequestedWork(services,addOns,notes);
   return {name:clip(name,100),email:clip(email,254),requestedDate:clip(requestedDate,10),
-    submissionKey,turnstileToken,service:work.service,description:work.description};
+    submissionKey,turnstileToken,service:work.service,description:work.description,services:work.services};
 }
