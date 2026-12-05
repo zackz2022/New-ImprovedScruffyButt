@@ -15,13 +15,15 @@ const storage={transaction(fn){
  chain=run.catch(()=>{});return run;
 }};
 const base=1796500000000;
-const attempts=await Promise.allSettled(Array.from({length:60},(_,i)=>
+const attempts=await Promise.allSettled(Array.from({length:110},(_,i)=>
  admitWebsiteSubmission(storage,{submissionId:id(i+1),now:base+(i%10)})));
-assert.equal(attempts.filter(x=>x.status==="fulfilled").length,50);
+assert.equal(attempts.filter(x=>x.status==="fulfilled").length,100);
+const accepted=attempts.filter(x=>x.status==="fulfilled").map(x=>x.value);
+assert.equal(accepted.filter(x=>x.lane==="immediate").length,50);
+assert.equal(accepted.filter(x=>x.lane==="waiting").length,50);
 const rejected=attempts.filter(x=>x.status==="rejected");
 assert.equal(rejected.length,10);
 assert(rejected.every(x=>x.reason instanceof SubmissionRateLimitError));
-assert(rejected.every(x=>x.reason.code==="SUBMISSION_RATE_LIMIT"));
 const rejectedResponse=submissionRateLimitResponse(rejected[0].reason);
 assert.equal(rejectedResponse.status,429);
 assert.equal(rejectedResponse.headers.get("Retry-After"),"60");
@@ -32,20 +34,22 @@ assert.deepEqual(await rejectedResponse.json(),{
 });
 assert.equal(admissionResultForScreen({code:"SUBMISSION_RATE_LIMIT"}),
  "Error submitting. Try again in a minute.");
-const replay=await admitWebsiteSubmission(storage,{submissionId:id(1),now:base+15000});
+const replay=await admitWebsiteSubmission(storage,{submissionId:id(51),now:base+15000});
 assert.equal(replay.reused,true);
-await assert.rejects(admitWebsiteSubmission(storage,{submissionId:id(100),now:base+29999}),
+assert.equal(replay.lane,"waiting");
+await assert.rejects(admitWebsiteSubmission(storage,{submissionId:id(200),now:base+30001}),
  e=>e.code==="SUBMISSION_RATE_LIMIT");
-const passed=await admitWebsiteSubmission(storage,{submissionId:id(100),now:base+30001});
+const passed=await admitWebsiteSubmission(storage,{submissionId:id(200),now:base+120001});
 assert.equal(passed.reused,false);
+assert.equal(passed.lane,"immediate");
 const release=await releaseUnpersistedSubmission(storage,{
- submissionId:id(100),acceptedAt:passed.acceptedAt,persistenceFailed:true
+ submissionId:id(200),acceptedAt:passed.acceptedAt,persistenceFailed:true
 });
 assert.equal(release.released,true);
-const again=await admitWebsiteSubmission(storage,{submissionId:id(100),now:base+30002});
+const again=await admitWebsiteSubmission(storage,{submissionId:id(200),now:base+120002});
 assert.equal(again.accepted,true);
 await assert.rejects(releaseUnpersistedSubmission(storage,{
- submissionId:id(100),acceptedAt:again.acceptedAt,persistenceFailed:false
+ submissionId:id(200),acceptedAt:again.acceptedAt,persistenceFailed:false
 }),/Verified rollback/);
 // Verify atomic SQL claim has newest-first priority and aged-job guard.
 // The database itself enforces ordering; this mock captures query and binds.
@@ -66,4 +70,4 @@ assert.match(sql,/CASE WHEN created_at<=\? THEN 0 ELSE 1 END/);
 assert.match(sql,/CASE WHEN created_at>\? THEN created_at END DESC/);
 assert.equal(binds[2],new Date(base+30000-120000).toISOString());
 assert.equal(called,1);
-console.log("PASS: 50/30s global concurrent admission, 51st 429, one-minute retry, idempotency, rollback, newest-first SQL and aged-job protection");
+console.log("PASS: 50 immediate/30s, requests 51-100 waiting, 101st 429, one-minute retry, idempotency, rollback, newest-first SQL and aged-job protection");
