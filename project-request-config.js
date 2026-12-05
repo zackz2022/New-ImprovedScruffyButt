@@ -4,5 +4,5 @@
 globalThis.SCRUFFY_PROJECT_INTAKE = Object.freeze({
   enabled: false,
   endpoint: "",
-  siteKey: ""
+  siteKey: "0x4AAAAAAGgwpr8UR5OhpwXB"
 });
