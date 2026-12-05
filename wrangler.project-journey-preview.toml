@@ -1,0 +1,28 @@
+# Preview only: isolated native project-request and Project Journey Worker
+# DO NOT deploy without creating sandbox D1, applying project-journey-schema.sql,
+# provisioning Turnstile, configuring Resend/Asana secrets and reviewing route access.
+name = "scruffybutt-project-journey-preview"
+main = "custom-orders/project-journey-worker.mjs"
+compatibility_date = "2026-12-04"
+workers_dev = false
+
+[vars]
+JOURNEY_ENABLE_INTAKE = "false"
+JOURNEY_ENABLE_ACCESS = "false"
+JOURNEY_ENABLE_OUTBOUND = "false"
+# Set these to the exact HTTPS hostnames only in private environment configuration:
+# JOURNEY_ALLOWED_ORIGIN = "https://preview.example.com"
+# JOURNEY_PUBLIC_URL = "https://preview.example.com/project-journey.html"
+# TURNSTILE_EXPECTED_HOSTNAME = "preview.example.com"
+# JOURNEY_OWNER_EMAIL = "owner@example.com"
+# ASANA_INTAKE_PROJECT_GID = "..."
+
+# Add D1 binding after creating an isolated sandbox database:
+# [[d1_databases]]
+# binding = "JOURNEY_DB"
+# database_name = "scruffy-journey-sandbox"
+# database_id = "REPLACE_WITH_SANDBOX_D1_ID"
+
+# Secrets via wrangler secret put, NEVER commit their values:
+# TURNSTILE_SECRET, RESEND_API_KEY, RESEND_FROM, ASANA_PAT
+# Resend send-from may be configured as a nonsecret [vars] value where appropriate.
