@@ -244,9 +244,69 @@ async function status(request,env) {
   if (!order||!stages.has(order.stage)) return invalid(401,request,env);
   return response({purchaseOrder:order.purchase_order,stage:order.stage},200,request,env);
 }
+
+const accessJwkCache={until:0,keys:[]};
+function jwtBytes(piece) {
+  if (typeof piece!=="string"||!/^[A-Za-z0-9_-]+$/.test(piece)||piece.length>12000) throw Error("Invalid JWT encoding");
+  const base64=piece.replace(/-/g,"+").replace(/_/g,"/");
+  const binary=atob(base64.padEnd(Math.ceil(base64.length/4)*4,"="));
+  return Uint8Array.from(binary,c=>c.charCodeAt(0));
+}
+function jwtJson(piece) {
+  return JSON.parse(new TextDecoder().decode(jwtBytes(piece)));
+}
+async function validOwnerAccessJwt(request,env) {
+  const token=request.headers.get("Cf-Access-Jwt-Assertion")||"";
+  if (!env.JOURNEY_ACCESS_AUD||!env.JOURNEY_ACCESS_ISS||!env.JOURNEY_ALLOWED_OWNER_EMAIL||
+      token.length<100||token.length>12000) return false;
+  const parts=token.split(".");
+  if(parts.length!==3)return false;
+  try {
+    const header=jwtJson(parts[0]),payload=jwtJson(parts[1]);
+    if(header.alg!=="RS256"||typeof header.kid!=="string"||header.kid.length>200)return false;
+    const now=Math.floor(Date.now()/1000);
+    if(!Number.isInteger(payload.exp)||payload.exp<=now||
+       (payload.nbf!==undefined && (!Number.isInteger(payload.nbf)||payload.nbf>now))||
+       (payload.iat!==undefined && (!Number.isInteger(payload.iat)||payload.iat>now+60)))return false;
+    if(payload.iss!==env.JOURNEY_ACCESS_ISS||
+       !(Array.isArray(payload.aud)?payload.aud.includes(env.JOURNEY_ACCESS_AUD):payload.aud===env.JOURNEY_ACCESS_AUD)||
+       typeof payload.email!=="string"||payload.email.toLowerCase()!==env.JOURNEY_ALLOWED_OWNER_EMAIL.toLowerCase())return false;
+    const issuer=new URL(env.JOURNEY_ACCESS_ISS);
+    if(issuer.protocol!=="https:"||issuer.pathname!=="/"||issuer.search||issuer.hash)return false;
+    if(Date.now()>accessJwkCache.until){
+      const certs=await fetch(issuer.origin+"/cdn-cgi/access/certs",{signal:AbortSignal.timeout(5000)});
+      if(!certs.ok)return false;
+      const keys=(await certs.json()).keys;
+      if(!Array.isArray(keys))return false;
+      accessJwkCache.keys=keys;
+      accessJwkCache.until=Date.now()+60*1000;
+    }
+    const key=accessJwkCache.keys.find(x=>x.kid===header.kid&&x.kty==="RSA");
+    if(!key)return false;
+    const cryptoKey=await crypto.subtle.importKey("jwk",key,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+    return crypto.subtle.verify("RSASSA-PKCS1-v1_5",cryptoKey,jwtBytes(parts[2]),encoder.encode(parts[0]+"."+parts[1]));
+  }catch{return false;}
+}
+async function asanaPrivateHealth(env,request){
+  if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true")return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  if(!env.ASANA_PAT||!/^[0-9]{10,30}$/.test(env.ASANA_INTAKE_PROJECT_GID||""))
+    return response({authenticated:false,projectAccessible:false},503,request,env);
+  const headers={"Authorization":"Bearer "+env.ASANA_PAT,"Accept":"application/json"};
+  try{
+    const auth=await fetch("https://app.asana.com/api/1.0/users/me",{headers,redirect:"error",signal:AbortSignal.timeout(6000)});
+    if(!auth.ok)return response({authenticated:false,projectAccessible:false},200,request,env);
+    const project=await fetch("https://app.asana.com/api/1.0/projects/"+env.ASANA_INTAKE_PROJECT_GID,
+      {headers,redirect:"error",signal:AbortSignal.timeout(6000)});
+    return response({authenticated:true,projectAccessible:project.ok},200,request,env);
+  }catch{return response({authenticated:false,projectAccessible:false},503,request,env);}
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
+    if (url.pathname==="/__private/asana-check" && request.method==="GET" &&
+        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return asanaPrivateHealth(env,request);
     if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
     if (request.method==="POST" && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
     if (origin && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
