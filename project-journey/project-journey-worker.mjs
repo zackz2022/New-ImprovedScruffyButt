@@ -853,6 +853,60 @@ async function ownerCreateSandboxInvoiceDraft(request,env) {
 
 
 
+
+function makeFictionalAgreementPdf() {
+  const enc=new TextEncoder();
+  let pdf="%PDF-1.4\n";
+  const offsets=[0];
+  function object(id,body){offsets[id]=enc.encode(pdf).length;pdf+=id+" 0 obj\n"+body+"\nendobj\n";}
+  const text="BT /F1 14 Tf 36 760 Td (FICTIONAL SANDBOX AGREEMENT - UNSIGNED) Tj ET";
+  object(1,"<< /Type /Catalog /Pages 2 0 R >>");
+  object(2,"<< /Type /Pages /Count 1 /Kids [3 0 R] >>");
+  object(3,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
+  object(4,"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  object(5,"<< /Length "+enc.encode(text).length+" >>\nstream\n"+text+"\nendstream");
+  const start=enc.encode(pdf).length;
+  pdf+="xref\n0 6\n0000000000 65535 f \n";
+  for(let i=1;i<=5;i++)pdf+=String(offsets[i]).padStart(10,"0")+" 00000 n \n";
+  pdf+="trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+start+"\n%%EOF\n";
+  return enc.encode(pdf);
+}
+async function ownerCreateFictionalAgreementTest(request,env){
+  const url=new URL(request.url),po="SBDD-2026-0000008",revision=99,kind="other";
+  if(request.method!=="POST"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
+     env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE!=="true"||
+     env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="false"||
+     env.JOURNEY_ENABLE_INVOICE_DRAFTS!=="false"||
+     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||
+     !env.JOURNEY_PRIVATE_AGREEMENTS||!env.JOURNEY_DB)return invalid(404,request,env);
+  if(request.headers.get("Origin")!==url.origin||
+     request.headers.get("Sec-Fetch-Site")!=="same-origin"||
+     !(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const order=await env.JOURNEY_DB.prepare(
+    "SELECT id FROM journey_orders WHERE purchase_order=?").bind(po).first();
+  if(!order)return invalid(404,request,env);
+  const existing=await env.JOURNEY_DB.prepare(
+    "SELECT verification_state FROM journey_agreement_evidence WHERE order_id=? AND revision=? AND agreement_kind=?"
+  ).bind(order.id,revision,kind).first();
+  if(existing)return Response.redirect(url.origin+"/__private/invoice-review?po="+po,303);
+  const bytes=makeFictionalAgreementPdf();
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  const sha=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+  const key="sandbox/"+po+"/revision-"+revision+"/"+kind+"/"+crypto.randomUUID()+".pdf";
+  try{
+    await env.JOURNEY_PRIVATE_AGREEMENTS.put(key,bytes,{
+      httpMetadata:{contentType:"application/pdf",contentDisposition:"attachment"},
+      customMetadata:{sha256:sha,purchaseOrder:po,revision:String(revision),agreementKind:kind}
+    });
+    const now=new Date().toISOString();
+    const r=await env.JOURNEY_DB.prepare(
+      "INSERT OR IGNORE INTO journey_agreement_evidence(order_id,revision,agreement_kind,document_sha256,private_document_ref,received_at,recorded_by,verification_state) VALUES(?,?,?,?,?,?,?,'received')"
+    ).bind(order.id,revision,kind,sha,key,now,env.JOURNEY_ALLOWED_OWNER_EMAIL).run();
+    if(r.meta?.changes!==1)return invalid(409,request,env);
+    return Response.redirect(url.origin+"/__private/invoice-review?po="+po,303);
+  }catch{return response({status:"sandbox-test-document-review-required"},503,request,env);}
+}
+
 async function ownerUploadAgreementEvidence(request,env) {
   const url=new URL(request.url);
   if(request.method!=="POST" ||
@@ -1117,6 +1171,11 @@ async function ownerInvoiceReviewPage(request,env) {
           po==="SBDD-2026-0000008";
         const uploadReady=(env.JOURNEY_ENABLE_AGREEMENT_UPLOADS==="true"||smokeUpload) &&
           !!env.JOURNEY_PRIVATE_AGREEMENTS;
+        const noFileTest=smokeUpload?
+          '<section><h3>Test without choosing a file</h3>'+
+          '<p>Creates a fictional UNSIGNED PDF in the private Sandbox for revision 99. It does not verify a signature or approve an invoice.</p>'+
+          '<form method="post" action="/__private/create-fictional-agreement-test">'+
+          '<button type="submit">Create Fictional Test Document</button></form></section>':'';
         const uploadPanel='<section><h3>Receive signed agreement PDF</h3>'+
           '<p>Private PDF upload requires owner access and secure R2 storage. Uploaded documents '+
           'are recorded as Received, never automatically Verified.</p>'+
@@ -1166,7 +1225,7 @@ async function ownerInvoiceReviewPage(request,env) {
         result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
           " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
           "</p><h3>Requested services</h3>"+requested+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+agreementPanel+uploadPanel+readiness+approval;
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+agreementPanel+noFileTest+uploadPanel+readiness+approval;
       }
     }
   }
@@ -1246,6 +1305,7 @@ export default {
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
     if(url.pathname==="/__private/upload-agreement-evidence")return ownerUploadAgreementEvidence(request,env);
+    if(url.pathname==="/__private/create-fictional-agreement-test")return ownerCreateFictionalAgreementTest(request,env);
     if(url.pathname==="/__private/agreement-download")return ownerAgreementDownload(request,env);
     if(url.pathname==="/__private/agreement-review")return ownerAgreementReview(request,env);
     if(url.pathname==="/__private/approve-sandbox-quote")return ownerApproveSandboxQuote(request,env);
