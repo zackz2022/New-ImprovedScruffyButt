@@ -1322,6 +1322,15 @@ async function ownerAgreementFormPage(request,env){
     '<button type="button" id="preview-signature">Preview Signature — Do Not Submit</button>'+
     '<p id="signature-status" role="status" aria-live="polite">Signature area is empty.</p>'+
     '<p><small>No customer signature or approval is created on this page.</small></p></section>';
+  // Locked customer download preview: an owner's private audit PDF link is separate.
+  // Real export requires the customer AND any required owner signatures, the
+  // finalized immutable signed document, and separate verified invoice evidence.
+  const pdfDownloads='<section><h2>Download Completed Documents</h2>'+
+    '<p>A final PDF copy of the signed agreement will be available after all required signatures and the owner approval are verified.</p>'+
+    '<p><button type="button" disabled aria-disabled="true" title="Final signatures not verified">Download Signed Agreement PDF — Locked</button></p>'+
+    '<p><b>Invoice PDF:</b> A finalized invoice copy will be available after the applicable final invoice and required signature records are completed and verified.</p>'+
+    '<p><button type="button" disabled aria-disabled="true" title="Final invoice not verified">Download Final Invoice PDF — Locked</button></p>'+
+    '<p>No PDF is available from this signing preview. Customers will not need to download and reupload forms to sign.</p></section>';
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<meta name="robots" content="noindex,nofollow">'+
@@ -1337,6 +1346,7 @@ async function ownerAgreementFormPage(request,env){
     '<section><h2>What this form covers</h2><p>'+safe(cfg.description)+'</p>'+
     '<p><b>When required:</b> '+safe(cfg.when)+'</p></section>'+
     signatureMarkup+
+    pdfDownloads+
     '<section><h2>Form Status</h2><p>'+safe(status)+'</p>'+detail+
     '<p>This is a private owner-only preview. Customer forms, electronic signing and notifications are not enabled.</p></section>'+
     (kind==="section_4"?'<p>Final invoice payment verification is not connected to this form yet. Do not send or sign it early.</p>':'')+
@@ -1564,7 +1574,8 @@ async function ownerInvoiceReviewPage(request,env) {
           '<li>Server-verified pricing and deposit snapshot: Not connected</li>'+
           '<li>Signed agreement form: '+(hasVerifiedAgreement?'Verified record exists — approval gate remains disabled':'Not verified')+'</li>'+
           '<li>Approved quote record: '+(hasApprovedSnapshot?'Exists (verification still required)':'Missing')+'</li>'+
-          '<li>PayPal Sandbox invoice creation: Disabled</li></ul>'+
+          '<li>PayPal Sandbox invoice creation: Disabled</li>'+
+          '<li>Signed agreement, copyright transfer, and finalized invoice PDF downloads: Locked until required final signatures, owner approval, and applicable payment verification</li></ul>'+
           '<p>No charge can be approved until pricing and signed agreement verification are integrated.</p></section>';
         const enabled=env.JOURNEY_ENABLE_QUOTE_APPROVALS==="true" && false;
         const existing= (invoices.results||[]).some(i=>i.phase==="upfront"&&i.revision===1);
