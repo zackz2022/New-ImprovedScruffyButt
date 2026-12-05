@@ -1167,6 +1167,95 @@ async function ownerAgreementReview(request,env) {
   return Response.redirect(url.origin+"/__private/invoice-review?po="+encodeURIComponent(params.po),303);
 }
 
+
+async function ownerAgreementFormPage(request,env){
+  const url=new URL(request.url);
+  if(request.method!=="GET"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
+    env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_DB)return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const po=url.searchParams.get("po")||"",kind=url.searchParams.get("kind")||"";
+  if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||
+     !["sections_1_3","nda","section_4"].includes(kind))return invalid(400,request,env);
+  const safe=value=>escapeHtml(String(value??""));
+  const order=await env.JOURNEY_DB.prepare(
+    "SELECT id,purchase_order,client_name FROM journey_orders WHERE purchase_order=?"
+  ).bind(po).first();
+  if(!order)return invalid(404,request,env);
+  const result=await env.JOURNEY_DB.prepare(
+    "SELECT revision,verification_state FROM journey_agreement_evidence WHERE order_id=? AND agreement_kind=? ORDER BY revision DESC LIMIT 1"
+  ).bind(order.id,kind).first();
+  const cfg={
+    sections_1_3:{
+      title:"Customer Policies & Project Agreement",
+      when:"Initial project agreement — before the project begins",
+      description:"Explains the services being ordered, project terms, payment and service policies, privacy preferences, AI tool permissions, and portfolio or photo permissions."
+    },
+    nda:{
+      title:"Confidentiality Agreement (NDA)",
+      when:"Only when the selected project requires a confidentiality agreement",
+      description:"Explains how confidential business, project, and customer information must be protected and who may share it."
+    },
+    section_4:{
+      title:"Copyright Transfer & Final Project Release Form",
+      when:"After the final balance invoice is fully paid and payment independently verified",
+      description:"This is NOT part of the initial agreement. After verified final payment, the form will be prepared with the purchase order, date, client name, requested services, customizations and add-ons. The client completes remaining fields and signs, then the owner reviews, approves, and signs."
+    }
+  }[kind];
+  const status=result?
+    result.verification_state==="verified"?"Approved":
+    result.verification_state==="rejected"?"Needs a corrected form":"Received — awaiting review":
+    "Not received";
+  const detail=result?"<p><b>Latest version:</b> "+safe(result.revision)+"</p>":"";
+  const q=encodeURIComponent(po);
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'+
+    '<meta name="robots" content="noindex,nofollow">'+
+    '<title>'+safe(cfg.title)+'</title>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}a{color:#ffb8df}p{overflow-wrap:anywhere}</style>'+
+    '</head><body>'+
+    '<p><a href="/__private/agreement-forms?po='+q+'">All Agreement Forms</a></p>'+
+    '<h1>'+safe(cfg.title)+'</h1>'+
+    '<p><b>Purchase order:</b> '+safe(po)+'</p>'+
+    '<p><b>Customer:</b> '+safe(order.client_name)+'</p>'+
+    '<section><h2>What this form covers</h2><p>'+safe(cfg.description)+'</p>'+
+    '<p><b>When required:</b> '+safe(cfg.when)+'</p></section>'+
+    '<section><h2>Form Status</h2><p>'+safe(status)+'</p>'+detail+
+    '<p>This is a private owner-only preview. Customer forms, electronic signing and notifications are not enabled.</p></section>'+
+    (kind==="section_4"?'<p>Final invoice payment verification is not connected to this form yet. Do not send or sign it early.</p>':'')+
+    '<p><a href="/__private/invoice-review?po='+q+'">Return to purchase order review</a></p>'+
+    '</body></html>';
+  return new Response(html,{headers:{...commonHeaders,
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none'",
+    "Vary":"Cookie"}});
+}
+async function ownerAgreementFormsIndex(request,env){
+  const url=new URL(request.url);
+  if(request.method!=="GET"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
+     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_DB)return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const po=url.searchParams.get("po")||"";
+  if(!/^SBDD-20\d{2}-\d{7}$/.test(po))return invalid(400,request,env);
+  const order=await env.JOURNEY_DB.prepare("SELECT id FROM journey_orders WHERE purchase_order=?").bind(po).first();
+  if(!order)return invalid(404,request,env);
+  const q=encodeURIComponent(po),safe=x=>escapeHtml(String(x??""));
+  const link=(kind,title,blurb)=>'<section><h2><a href="/__private/agreement-form?po='+q+'&kind='+kind+'">'+safe(title)+'</a></h2><p>'+safe(blurb)+'</p></section>';
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'+
+    '<title>Agreement Forms</title><style>body{font:17px/1.55 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;color:#fff;background:#18121b}h1{color:#ff8dca}a{color:#ffb8df}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}</style>'+
+    '</head><body><p><a href="/__private/invoice-review?po='+q+'">Back to purchase order</a></p>'+
+    '<h1>Agreement Forms</h1><p>Purchase order: '+safe(po)+'</p>'+
+    '<p>Each agreement has its own page, instructions and status. This is a private preview only.</p>'+
+    link('sections_1_3','Customer Policies & Project Agreement','Initial customer project policies and approvals')+
+    link('nda','Confidentiality Agreement (NDA)','Only when a project requires a confidentiality agreement')+
+    link('section_4','Copyright Transfer & Final Project Release Form','Available only after the remaining balance is paid and payment independently verified')+
+    '</body></html>';
+  return new Response(html,{headers:{...commonHeaders,
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none'",
+    "Vary":"Cookie"}});
+}
+
 async function ownerInvoiceReviewPage(request,env) {
   const url=new URL(request.url);
   if(request.method!=="GET" || url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com" ||
@@ -1332,10 +1421,11 @@ async function ownerInvoiceReviewPage(request,env) {
           return rows.length?(rows[0].verification_state==="verified"?"Approved":
             rows[0].verification_state==="rejected"?"Needs corrected form":"Waiting for review"):"Not received";
         };
-        const previewRow=(name,kind,required,detail)=>'<li><b>'+safe(name)+'</b> — '+
+        const previewRow=(name,kind,required,detail)=>'<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind='+encodeURIComponent(kind)+'"><b>'+safe(name)+'</b></a> — '+
           (required?safe(latestFormStatus(kind)):'Not required for this preview')+
           '<p>'+safe(detail)+'</p></li>';
-        const formPlan='<section><h3>Forms Required for This Job</h3>'+
+        const formPlan='<section><h3>Agreement Forms — Separate Pages</h3>'+
+          '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">Open all Agreement Forms</a></p>'+
           '<p>Preview which forms a customer would receive. These choices are not saved or sent.</p>'+
           '<form method="get" action="/__private/invoice-review">'+
           '<input type="hidden" name="po" value="'+safe(po)+'">'+
@@ -1467,6 +1557,8 @@ export default {
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
+    if(url.pathname==="/__private/agreement-forms")return ownerAgreementFormsIndex(request,env);
+    if(url.pathname==="/__private/agreement-form")return ownerAgreementFormPage(request,env);
     if(url.pathname==="/__private/upload-agreement-evidence")return ownerUploadAgreementEvidence(request,env);
     if(url.pathname==="/__private/create-fictional-agreement-test")return ownerCreateFictionalAgreementTest(request,env);
     if(url.pathname==="/__private/agreement-download")return ownerAgreementDownload(request,env);
