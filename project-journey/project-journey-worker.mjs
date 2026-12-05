@@ -1245,7 +1245,13 @@ async function ownerAgreementFormPage(request,env){
     '<p><b>Included hours:</b> The number of hours included depends on the agreed services and package, and will be shown on the approved quote.</p>'+
     '<p><b>Additional billable hours:</b> Work beyond the included hours requires agreement. Where hourly billing applies, the approved labor rate is $65/hour; packages and branding kits are not billed hourly.</p>'+
     '<p><b>Final balance and credits:</b> Any independently verified payments already received will be credited to the final invoice. If a balance remains, it will be stated separately before payment is requested.</p>'+
-    '<p><b>Your invoice copy and receipt:</b> After an invoice payment is independently verified, a copy of the invoice and a payment receipt will be made available to the customer. The receipt will show the purchase order, invoiced amount, verified payment, credit applied, and either Paid in Full or Balance Due, based on the verified remaining amount. An unpaid or partly paid invoice will never be labeled Paid in Full.</p>'+
+    '<h3>Invoice Payment Status</h3>'+
+    '<p>The invoice and receipt will display one of four statuses, based on the verified payment record:</p>'+
+    '<ul><li><b>Paid</b> — The full amount due on the applicable invoice has been verified as received.</li>'+
+    '<li><b>Balance Due</b> — One or more payments or credits have been applied, but an amount remains owed.</li>'+
+    '<li><b>Unpaid</b> — No payment has been verified for this invoice.</li>'+
+    '<li><b>Final Payment Pending</b> — The final remaining-balance invoice is awaiting confirmed settlement. Do not mark it Paid or release the copyright transfer form.</li></ul>'+
+    '<p><b>Your invoice copy and receipt:</b> After payment is independently verified, a copy of the invoice and an accurate payment receipt will be made available. They will show the purchase order, invoice total, verified payments, credits applied, remaining balance, and the applicable payment status. No unverified payment may be shown as Paid.</p>'+
     '<h3>Payment History & Transaction Confirmations</h3>'+
     '<p>Every verified payment will be listed separately with the payment amount, date received, payment method, and provider transaction confirmation code. This includes deposit payments and payments toward the final balance.</p>'+
     '<div role="region" aria-label="Payment history preview" style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Payment received</th><th>Amount</th><th>Payment method</th><th>Transaction confirmation code</th></tr></thead>'+
