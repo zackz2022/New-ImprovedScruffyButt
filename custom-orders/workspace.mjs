@@ -1,6 +1,5 @@
 import { agreementStatus, handleAgreement } from "./agreements.mjs";
 import { decisionStatus, renderAnswers, reviewLead } from "./lead-decisions.mjs";
-import { receiveTally } from "./tally-intake.mjs";
 import { receiveResend } from "./resend-intake.mjs";
 import { sendAgreementEmail } from "./agreement-email.mjs";
 import { projectCloseout } from "./project-closeout.mjs";
@@ -59,7 +58,7 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function renderLead(lead, formId) {
+function renderLead(lead) {
   const title = escapeHtml(lead.title);
   if (lead.source !== "tally-live") return `<li><strong>Sample lead</strong><br>${title}</li>`;
 
@@ -70,7 +69,7 @@ function renderLead(lead, formId) {
     <br><time datetime="${escapeHtml(lead.submitted_at)}">${escapeHtml(lead.submitted_at.slice(0, 10))}</time>
     <p><a href="/leads/${encodeURIComponent(lead.source_id)}">Open inquiry</a></p>
     <details><summary>View inquiry</summary>${renderAnswers(lead, escapeHtml)}
-    <p><a href="https://tally.so/forms/${escapeHtml(formId)}/submissions">Open Tally submissions for attachments</a></p></details></li>`;
+    </details></li>`;
 }
 
 export default {
@@ -78,7 +77,9 @@ export default {
     const url = new URL(request.url);
     if (url.hostname === env.INTAKE_TEST_HOST) {
       if (url.pathname === "/webhooks/paypal-invoices") return handlePayPalEvent(request, env);
-      return url.pathname === "/webhooks/resend" ? receiveResend(request, env) : receiveTally(request, env);
+      if (url.pathname === "/webhooks/resend") return receiveResend(request, env);
+      // Retired third-party intake endpoints do not accept submissions.
+      return new Response("Not found", { status: 404, headers });
     }
     if (url.hostname !== env.WORKSPACE_HOST) return new Response("Not found", { status: 404, headers });
     if (!await isOwner(request, env)) return new Response("Access denied", { status: 403, headers });
@@ -121,30 +122,6 @@ export default {
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", {
       status: 405, headers: { ...headers, Allow: "GET, HEAD" }
     });
-    if (url.pathname === "/setup/tally" || url.pathname === "/setup/tally-live") {
-      const isLive = url.pathname === "/setup/tally-live";
-      const secret = isLive ? env.TALLY_LIVE_SECRET : env.TALLY_TEST_SECRET;
-      const formId = isLive ? env.TALLY_LIVE_FORM_ID : env.TALLY_TEST_FORM_ID;
-      const formName = isLive ? "Design Project Inquiry" : "Custom Orders Intake Test";
-      const title = isLive ? "Live Tally setup" : "Tally test setup";
-      const endpoint = isLive ? "/tally/live" : "/tally";
-      if (!secret || !env.INTAKE_TEST_HOST || !formId) {
-        return new Response("Tally setup is unavailable.", { status: 503, headers });
-      }
-      const body = `<!doctype html><html lang="en"><meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
-      <style>body { background:#100c13; color:#fff6ef; margin:2rem auto; width:min(92%,42rem); font:1rem/1.6 system-ui,sans-serif; }
-      h1 { color:#f5d57a; } input { width:100%; box-sizing:border-box; padding:.5rem; } a { color:#f5d57a; }</style>
-      <main><h1>${title}</h1><p>Use these values on the ${formName} form.</p>
-      <p><label>Endpoint URL<input readonly value="https://${escapeHtml(env.INTAKE_TEST_HOST)}${endpoint}"></label></p>
-      <p><label>Signing secret<input readonly value="${escapeHtml(secret)}" autocomplete="off" spellcheck="false"></label></p>
-      <p>Keep this value private. Paste it directly into the Tally webhook signing secret field.</p>
-      <p><a href="https://tally.so/forms/${escapeHtml(formId)}/integrations">Open form integrations</a></p>
-      <p><a href="/">Back to Custom Orders</a></p></main></html>`;
-      return new Response(request.method === "HEAD" ? null : body, {
-        headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" }
-      });
-    }
     if (url.pathname !== "/") return new Response("Not found", { status: 404, headers });
 
     let leads;
@@ -174,7 +151,7 @@ export default {
 
     const newLeads = leads.filter(lead => !lead.decision);
     const reviewed = leads.filter(lead => lead.decision);
-    const renderList = rows => `<ul>${rows.map(lead => renderLead(lead, env.TALLY_LIVE_FORM_ID)).join("")}</ul>`;
+    const renderList = rows => `<ul>${rows.map(lead => renderLead(lead)).join("")}</ul>`;
     const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>Custom Orders | Scruffy Butt Digital Designs</title>
@@ -188,7 +165,7 @@ export default {
       dd { margin: 0 0 .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
       li { background: #241520; border: 1px solid #9f7443; padding: 1rem; border-radius: .65rem; }
       </style></head><body><main><h1>Custom Orders</h1>
-      <p>Scruffy Butt Digital Designs</p><p><a href="/setup/tally-live">Live Tally setup</a> · <a href="/setup/tally">Tally test setup</a></p>
+      <p>Scruffy Butt Digital Designs</p><p>New first-party intake is in private development. Historical requests remain accessible.</p>
       <h2>New leads</h2>
       ${newLeads.length ? renderList(newLeads) : "<p>No new inquiries.</p>"}
       ${reviewed.length ? `<h2>Reviewed inquiries</h2>${renderList(reviewed)}` : ""}
