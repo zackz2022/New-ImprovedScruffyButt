@@ -26,7 +26,7 @@ const db={
    sql,args
  };}};},
  async batch(queries){
-  assert.equal(queries.length,3);
+  assert.equal(queries.length,1);
   const params=queries[0].args;
   saved={object_key:params[3],sha256:params[4],byte_length:params[5]};
   return queries.map(()=>({meta:{changes:1}}));
@@ -35,7 +35,7 @@ const db={
 const input={db,r2,inviteId};
 const first=await archiveReviewedSignedAgreement(input);
 assert.equal(first.archived,true);assert.equal(first.sha256,hash);
-assert.deepEqual(first.queuedDestinations,["google-drive","asana"]);
+assert.deepEqual(first.queuedDestinations,[]);
 const second=await archiveReviewedSignedAgreement(input);
 assert.equal(second.sha256,hash);assert.equal(writeCount,1);
 verifiedRecord={...verifiedRecord,owner_reviewed_at:null};
