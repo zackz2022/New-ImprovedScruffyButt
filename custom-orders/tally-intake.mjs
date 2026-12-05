@@ -1,5 +1,6 @@
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
 import { notifyOwnerPurchaseOrderFailureSafely } from "./purchase-order-alerts.mjs";
+import { startConnectionAudit, recordConnectionAuditSafely } from "./request-connection-audit.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -69,6 +70,7 @@ export async function receiveTally(request, env) {
   if (Number(request.headers.get("Content-Length")) > maxPayloadBytes) return reply(413);
 
   let poAssignmentUnderway=null;
+  let audit=null;
   try {
     const payload = await readWebhookBody(request, maxPayloadBytes);
     if (!payload) return reply(413);
@@ -76,6 +78,7 @@ export async function receiveTally(request, env) {
     const key = await crypto.subtle.importKey("raw", encoder.encode(secret),
       { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
     if (!await crypto.subtle.verify("HMAC", key, signed, payload)) return reply(401);
+    if(isLive)audit=startConnectionAudit(request,{source:"tally-live"});
 
     let event;
     try {
@@ -105,6 +108,10 @@ export async function receiveTally(request, env) {
         reservePurchaseOrder(db, submissionId, submittedAtIso)
       ]);
       poAssignmentUnderway=null;
+      // Separate private audit row; this write never serializes other orders.
+      await recordConnectionAuditSafely(db,audit,{
+        sourceId:submissionId,resultCode:"ACCEPTED"
+      });
     } else {
       const title = data.fields.find(field => field?.type === "INPUT_TEXT" && field.label === "Sample project name")?.value;
       if (typeof title !== "string" || !title.trim() || title.length > 140) return reply(400);
@@ -116,6 +123,9 @@ export async function receiveTally(request, env) {
       // The intake batch is atomic: no partial customer order is filed.
       // If an insert collision or database failure occurs, tell the owner
       // that the PO assignment is unconfirmed instead of retrying silently.
+      await recordConnectionAuditSafely(env.ORDERS,audit,{
+        sourceId:poAssignmentUnderway,resultCode:"PO_ASSIGNMENT_UNCONFIRMED"
+      });
       await notifyOwnerPurchaseOrderFailureSafely(env,{
         sourceId:poAssignmentUnderway,code:"PO_ASSIGNMENT_UNCONFIRMED"
       });
