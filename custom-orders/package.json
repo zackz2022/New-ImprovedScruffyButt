@@ -7,6 +7,8 @@
     "pdf-lib": "^1.17.1"
   },
   "scripts": {
-    "test:packet": "node signed-packet.test.mjs"
+    "test:packet": "node signed-packet.test.mjs",
+    "test:invoice": "node invoice-pdf.test.mjs",
+    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs"
   }
 }
