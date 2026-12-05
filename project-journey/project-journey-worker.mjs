@@ -512,23 +512,37 @@ async function paypalPrivateHealth(env,request){
   let connected=false,reason="configuration-incomplete";
   if(env.JOURNEY_PAYPAL_ENVIRONMENT==="sandbox"&&env.JOURNEY_PAYPAL_WEBHOOK_ID&&
      env.JOURNEY_PAYPAL_CLIENT_ID&&env.JOURNEY_PAYPAL_CLIENT_SECRET){
-    try{
-      const r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
-        method:"POST",headers:{
-          "Authorization":"Basic "+btoa(env.JOURNEY_PAYPAL_CLIENT_ID+":"+env.JOURNEY_PAYPAL_CLIENT_SECRET),
-          "Content-Type":"application/x-www-form-urlencoded"
-        },body:"grant_type=client_credentials",redirect:"error",signal:AbortSignal.timeout(8000)
-      });
-      if(r.status===401||r.status===403)reason="paypal-credentials-rejected";
-      else if(!r.ok)reason="paypal-api-unavailable";
-      else{
-        const body=await r.json();
-        connected=typeof body.access_token==="string"&&body.access_token.length>0;
-        reason=connected?"authenticated":"invalid-paypal-response";
+    // Distinguish malformed credential bindings from network failures. No values are logged or returned.
+    const client=env.JOURNEY_PAYPAL_CLIENT_ID,secret=env.JOURNEY_PAYPAL_CLIENT_SECRET;
+    if(typeof client!=="string"||typeof secret!=="string"||
+      !client.length||!secret.length) reason="paypal-credential-type-error";
+    else if(client!==client.trim()||secret!==secret.trim()) reason="paypal-credentials-contain-edge-whitespace";
+    else if(!/^[\\x21-\\x7E]+$/.test(client)||!/^[\\x21-\\x7E]+$/.test(secret))
+      reason="paypal-credential-encoding-error";
+    else{
+      let r;
+      try{
+        r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
+          method:"POST",headers:{
+            "Authorization":"Basic "+btoa(client+":"+secret),
+            "Content-Type":"application/x-www-form-urlencoded"
+          },body:"grant_type=client_credentials",redirect:"error",signal:AbortSignal.timeout(8000)
+        });
+      }catch(error){
+        reason=(error?.name==="TimeoutError"||error?.name==="AbortError")?
+          "paypal-network-timeout":"paypal-fetch-error";
       }
-    }catch(error){
-      reason=(error?.name==="TimeoutError"||error?.name==="AbortError")?
-        "paypal-network-timeout":"paypal-connection-error";
+      if(r){
+        if(r.status===401||r.status===403)reason="paypal-credentials-rejected";
+        else if(!r.ok)reason="paypal-api-unavailable";
+        else{
+          try{
+            const body=await r.json();
+            connected=typeof body.access_token==="string"&&body.access_token.length>0;
+            reason=connected?"authenticated":"invalid-paypal-response";
+          }catch{reason="invalid-paypal-response";}
+        }
+      }
     }
   }
   const heading=connected?"Authentication successful":"Authentication unsuccessful";
