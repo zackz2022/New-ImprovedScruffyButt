@@ -1219,12 +1219,12 @@ async function ownerAgreementFormPage(request,env){
     '(function(){'+
     'const canvas=document.getElementById("signature-pad");'+
     'if(!canvas)return;'+
-    'const ctx=canvas.getContext("2d");let drawing=false,ink=false;'+
-    'function reset(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;document.getElementById("signature-status").textContent="Signature area is empty.";}'+
+    'const ctx=canvas.getContext("2d");if(!ctx)return;let drawing=false,ink=false,activePointer=null;'+
+    'function reset(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;drawing=false;activePointer=null;document.getElementById("signature-status").textContent="Signature area is empty.";}'+
     'function point(ev){const b=canvas.getBoundingClientRect();return {x:(ev.clientX-b.left)*canvas.width/b.width,y:(ev.clientY-b.top)*canvas.height/b.height};}'+
-    'canvas.addEventListener("pointerdown",function(e){drawing=true;canvas.setPointerCapture(e.pointerId);const p=point(e);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#191919";ctx.lineTo(p.x+.3,p.y+.3);ctx.stroke();ink=true;e.preventDefault();});'+
-    'canvas.addEventListener("pointermove",function(e){if(!drawing)return;const p=point(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();});'+
-    'function end(){drawing=false;} canvas.addEventListener("pointerup",end);canvas.addEventListener("pointercancel",end);'+
+    'canvas.addEventListener("pointerdown",function(e){if(drawing||e.pointerType==="mouse"&&e.button!==0)return;drawing=true;activePointer=e.pointerId;try{canvas.setPointerCapture(e.pointerId);}catch(_){}const p=point(e);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#191919";ctx.lineTo(p.x+.3,p.y+.3);ctx.stroke();ink=true;document.getElementById("signature-status").textContent="Signature drawn. Use Preview Signature to check.";e.preventDefault();});'+
+    'canvas.addEventListener("pointermove",function(e){if(!drawing||e.pointerId!==activePointer)return;const p=point(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();});'+
+    'function end(e){if(e.pointerId!==activePointer)return;drawing=false;activePointer=null;} canvas.addEventListener("pointerup",end);canvas.addEventListener("pointercancel",end);canvas.addEventListener("lostpointercapture",end);'+
     'document.getElementById("clear-signature").addEventListener("click",reset);'+
     'document.getElementById("preview-signature").addEventListener("click",function(){'+
     'const name=document.getElementById("signer-name").value.trim();const agreed=document.getElementById("signer-ack").checked;'+
@@ -1271,7 +1271,7 @@ async function ownerAgreementFormPage(request,env){
     '<meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<meta name="robots" content="noindex,nofollow">'+
     '<title>'+safe(cfg.title)+'</title>'+
-    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}a{color:#ffb8df}p{overflow-wrap:anywhere}.signbox{background:#2a202c;padding:16px;border-radius:12px}.signbox label{display:block;margin:14px 0 5px}.signbox input[type=text]{box-sizing:border-box;width:100%;padding:12px;border-radius:7px;border:1px solid #d8ac61;font-size:17px}.signbox canvas{width:100%;max-width:100%;height:190px;background:#fff;border:2px solid #d8ac61;border-radius:8px;touch-action:none;display:block;box-sizing:border-box}.signbox button{padding:12px 18px;background:#ff8dca;color:#191019;border:0;border-radius:7px;font-size:16px;margin:12px 8px 6px 0}.ack{display:flex!important;align-items:flex-start;gap:8px}.ack input{margin-top:8px}@media print{.signbox{display:none}}</style>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0;min-width:0;box-sizing:border-box}a{color:#ffb8df}p{overflow-wrap:anywhere}.signbox{background:#2a202c;padding:16px;border-radius:12px}.signbox label{display:block;margin:14px 0 5px}.signbox input[type=text]{box-sizing:border-box;width:100%;padding:12px;border-radius:7px;border:1px solid #d8ac61;font-size:17px}.signbox canvas{width:100%;max-width:100%;height:190px;background:#fff;border:2px solid #d8ac61;border-radius:8px;touch-action:none;display:block;box-sizing:border-box}.signbox button{padding:12px 18px;background:#ff8dca;color:#191019;border:0;border-radius:7px;font-size:16px;margin:12px 8px 6px 0}.ack{display:flex!important;align-items:flex-start;gap:8px}.ack input{margin-top:8px}@media print{.signbox{display:none}}</style>'+
     '</head><body>'+
     '<p><a href="/__private/agreement-forms?po='+q+'">All Agreement Forms</a></p>'+
     '<h1>'+safe(cfg.title)+'</h1>'+
