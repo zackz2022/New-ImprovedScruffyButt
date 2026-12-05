@@ -1,4 +1,5 @@
 import { renderAgreementReviewPage } from "./internal-agreement-review-page.mjs";
+import { buildStartProjectAsanaTask } from "./asana-start-project-task.mjs";
 // Preview-only native intake and client milestone API.
 // Deploy as an isolated Worker only after sandbox D1 migration and secret setup.
 // No Tally, production checkout, or existing Custom Orders Worker routes are changed.
@@ -118,16 +119,7 @@ async function sendOwnerNotification(env,order) {
 }
 async function createAsanaTask(env,order) {
   if (!env.ASANA_PAT || !env.ASANA_INTAKE_PROJECT_GID) throw Error("Asana disabled");
-  const task={
-    name:"Start Project | "+order.purchase_order+" | "+order.client_name,
-    notes:"New project request. Purchase order: "+order.purchase_order+
-      "\nService: "+order.service+
-      "\nStatus: Awaiting owner review.\nSource: Scruffy Butt internal website."+
-      "\nAction: Review the original request in the protected owner workspace, then approve Start Project to prepare Sections 1-3 agreement."+
-      "\nNot an invoice and no payment requested.",
-    projects:[env.ASANA_INTAKE_PROJECT_GID],
-    assignee:"me"
-  };
+  const task=buildStartProjectAsanaTask(order,env.ASANA_INTAKE_PROJECT_GID);
   const resp=await fetch("https://app.asana.com/api/1.0/tasks",{
     method:"POST",headers:{"Authorization":"Bearer "+env.ASANA_PAT,"Content-Type":"application/json"},
     body:JSON.stringify({data:task}),signal:AbortSignal.timeout(10000)
