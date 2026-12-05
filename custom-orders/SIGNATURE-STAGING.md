@@ -404,3 +404,36 @@ temporary personal photographs, authentication secrets or unrelated
 working files indefinitely. Access must be restricted, with audit logs
 and lawful exceptions. Seek legal review before changing the customer's
 previously signed agreement or implementing destructive retention.
+
+## Federal copyright form with order-populated service terms
+
+`federal-copyright-form.mjs` generates a private, owner-approved,
+unexecuted copyright rights form PDF linked to the exact purchase order
+and revision. It transfers service names, quantities, descriptions,
+approved line prices, add-ons, customizations, total, included hours and
+item-specific delivery terms from the **server-approved order snapshot**,
+not from visitor-controlled form fields. Changes require a reviewed
+new order revision and freshly prepared copyright form.
+
+Required rights fields: author/creator identity, current copyright owner,
+intended recipient, description of covered work, expressly included rights,
+retained rights, third-party and AI limits, arrangement type
+(assignment / license / no transfer), full-payment condition where an
+assignment is intended, and authorized-signatory capacity. These fields
+must be verified by the rights holder before issue; the adapter does not
+infer that a client owns copyright simply by ordering or paying.
+
+Federal references: 17 U.S.C. 101 (work made for hire), 201(a) (initial
+ownership), 202 (ownership of a copy versus the copyright), 204(a)
+(written and rights-holder-signed transfers), and 15 U.S.C. 7001
+(electronic-signature rules for covered transactions). Federal copyright
+law is primary; state contract law may still apply to noncopyright terms.
+
+**Important:** A PDF draft or client acknowledgement alone does not
+constitute a completed transfer. Before activation, implement a separate
+verified rights-owner or authorized-agent signature and audit record,
+customer acknowledgement as applicable, documented effective date,
+the executed document's integrity hash, correct conditional payment check,
+and review by a qualified U.S. copyright attorney. The preview form is
+not sent automatically; no live signing endpoint is added. Original
+approved Sections 1-3 and the privately delivered Section 4 are untouched.
