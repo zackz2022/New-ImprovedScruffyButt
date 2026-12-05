@@ -531,10 +531,21 @@ async function paypalPrivateHealth(env,request){
         "paypal-network-timeout":"paypal-connection-error";
     }
   }
-  const text=connected?"PayPal Sandbox authenticated. Webhook delivery and invoice settlement NOT yet verified.":
-    "PayPal Sandbox authentication unsuccessful ("+reason+"). Webhooks remain disabled.";
-  return new Response(text,{status:connected?200:503,headers:{
-    ...commonHeaders,"Content-Type":"text/plain; charset=utf-8","Vary":"Cookie"
+  const heading=connected?"Authentication successful":"Authentication unsuccessful";
+  const detail=connected?"PayPal Sandbox credentials accepted.":reason;
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'+
+    '<meta name="robots" content="noindex,nofollow"><title>Private PayPal Sandbox Check</title>'+
+    '<style>body{font:18px/1.5 system-ui,sans-serif;max-width:650px;margin:24px auto;padding:16px;'+
+    'color:#25202b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.5rem;line-height:1.3}'+
+    '.status{font-weight:700;margin-top:20px}.reason{font-family:ui-monospace,monospace;'+
+    'padding:12px;background:#f4f2f5;border-radius:8px;overflow-wrap:anywhere}</style></head>'+
+    '<body><h1>PayPal Sandbox Security Test</h1><p class="status">'+heading+'</p>'+
+    '<p>Diagnostic result:</p><p class="reason">'+escapeHtml(detail)+'</p>'+
+    '<p>Webhooks remain disabled. No payment or email was triggered.</p></body></html>';
+  return new Response(html,{status:connected?200:503,headers:{
+    ...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
+    "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
   }});
 }
 export default {
