@@ -501,7 +501,7 @@ gets a newly cloned terms schedule and PDF, unique digest and recipient-bound
 handoff. No previous recipient name, payment, signature drawing, initials,
 email verification code or other customer state is used as a default on the
 next request. `blankNextCopyrightForm()` returns the exact blank client
-form state after a **confirmed** secure delivery, not earlier. The frozen,
+form state only after **both** confirmed secure delivery **and** independent verification that a copy of the request's exact PDF was filed under the correct PO/revision in restricted project storage, not earlier. The frozen,
 signed, versioned business record is retained in private storage.
 
 Required live workflow before any actual sending:
@@ -516,8 +516,7 @@ Required live workflow before any actual sending:
 5. For a transfer, obtain the **actual rights holder's** authenticated,
    recorded signature, separately from the recipient's acknowledgement.
    A customer-only signature cannot transfer the creator's copyright.
-6. Only after secure send is confirmed, clear the new-input UI; never
-   destroy saved client records. Record delivery status privately.
+6. After delivery is confirmed AND the exact immutable PDF has been copied\n   into the restricted project filing system and its checksum verified,\n   replace the data-entry UI with a fresh blank instance of the same design.\n   Never delete, overwrite, or clear the archived customer request. Record\n   delivery and filing receipts privately.
 7. After signing and owner review, retain the executed original and
    independently stamped final PDF in the customer's isolated restricted
    legal archive; create a fresh blank next request.
@@ -527,3 +526,23 @@ authenticated rights-holder signing endpoint is installed by this change.**
 No existing signed form or original approved Sections 1-3 PDF is replaced.
 Run tests, connect each service adapter securely, verify both iPhone and
 Android drawing behavior, and obtain legal review before publication.
+
+## Clarification: copy the template; never delete a previous request
+
+`authorizeCopyrightFormReset()` is the staging barrier for changing the
+**visible editable UI** to a freshly instantiated blank form, not clearing
+databases, removing files, or deleting the previous customer's record.
+It refuses to authorize a reset unless the backend supplies independently
+verified secure-delivery and restricted-project-filing receipts both
+identifying the same purchase order, revision, recipient and PDF SHA-256.
+The restricted primary copy must exist, be checksum verified and retain its
+source original. A successful email send alone is insufficient.
+
+Retain original inquiry, approved revision, generated form, verified delivery
+receipt, and all later signature, final PDF and payment/ownership evidence
+in their respective PO-specific records. Never carry any names, initials,
+drawn signature, email codes or other customer values forward into a
+new customer entry. The standard design is recreated from a pristine
+template. Verification of actual storage and mail provider results remains
+a production integration prerequisite; receipt flags may not originate
+from customer/browser-provided input.
