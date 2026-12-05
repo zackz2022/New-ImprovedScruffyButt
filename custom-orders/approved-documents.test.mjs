@@ -44,7 +44,7 @@ const reloaded=await loadOwnerApprovedDocuments(db,inviteId);
 assert.equal(reloaded.revision,2);
 docs[2]={...docs[2],document_index:4};
 await assert.rejects(loadOwnerApprovedDocuments(db,inviteId),/malformed/);
-assert.rejects(loadOwnerApprovedDocuments(db,"bad"),/Invalid private invitation/);
+await assert.rejects(loadOwnerApprovedDocuments(db,"bad"),/Invalid private invitation/);
 await assert.rejects(saveOwnerApprovedDocuments(db,{
  sourceId:"test-lead",revision:2,ownerApprovedSource:source,
  documentLabels:["Sections 1-3","Section 4"]
