@@ -31,6 +31,9 @@ async function paypalSignature(request,event,env,token){
   const names=["auth-algo","cert-url","transmission-id","transmission-sig","transmission-time"];
   const values=Object.fromEntries(names.map(n=>[n.replaceAll("-","_"),h.get("paypal-"+n)]));
   if(Object.values(values).some(x=>typeof x!=="string"||!x||x.length>2048))return false;
+  // Require a fresh, parseable transmission time, even when PayPal confirms the signature.
+  const stamp=Date.parse(values.transmission_time);
+  if(!Number.isFinite(stamp)||Math.abs(Date.now()-stamp)>300000)return false;
   let cert;
   try{cert=new URL(values.cert_url);}catch{return false;}
   if(cert.protocol!=="https:"||!cert.hostname.endsWith(".paypal.com")||cert.port||
@@ -76,8 +79,11 @@ async function nativePayPalWebhook(request,env){
     if(!await paypalSignature(request,data.obj,env,token))return providerResponse(401);
     const event=data.obj;
     if(event.event_type!=="INVOICING.INVOICE.PAID")return providerResponse(200);
-    const id=[event.resource?.id,event.resource?.invoice?.id].find(x=>paymentInvoiceId.test(x||""));
-    if(!id||!/^WH-[A-Za-z0-9-]{8,100}$/.test(event.id||""))return providerResponse(400);
+    const candidates=[event.resource?.id,event.resource?.invoice?.id]
+      .filter(x=>typeof x==="string"&&paymentInvoiceId.test(x));
+    if(!candidates.length||new Set(candidates).size!==1||
+      !/^WH-[A-Za-z0-9-]{8,100}$/.test(event.id||""))return providerResponse(400);
+    const id=candidates[0];
     const pending=await env.JOURNEY_DB.prepare(
       "SELECT i.invoice_id,i.order_id,i.purchase_order,i.expected_cents,i.settled_at,o.purchase_order AS official_po "+
       "FROM journey_payment_invoices i JOIN journey_orders o ON o.id=i.order_id WHERE i.invoice_id=?"
