@@ -1,72 +1,56 @@
-# Timestamp-priority intake + 50 per rolling 30 seconds
+# Timestamp-priority intake: 50 immediate / 30 seconds and 100 total / 2 minutes
 
-**Preview implementation only; no new public form endpoint has been deployed.**
+**Preview implementation only; not deployed to public customer submissions.**
 
-## Exact owner rules
-- Every accepted FIRST-PARTY request gets a **server** acceptance timestamp
-  (UTC ISO 8601 millisecond precision) and unique server submission ID.
-  Never trust a browser-supplied timestamp/IP/PO number.
-- A **single global** Cloudflare Durable Object instance for this website
-  serializes admissions across all IPs. It admits at most **50 distinct
-  accepted requests within any rolling 30,000 milliseconds**.
-  Do not use per-IP KV or individual DO IDs for the global quota.
-- The 51st distinct request gets HTTP **429**, JSON code
-  `SUBMISSION_RATE_LIMIT`, `Retry-After: 60`, and exact customer-screen
-  text **"Error submitting. Try again in a minute."**
-  This is a policy delay, not a guarantee that a slot opens exactly 60s later.
-- Retried requests with the SAME verified submission ID are idempotent.
-  A failed durable save may release admission ONLY if server-side recovery
-  verifies the request was never persisted. Accepted requests keep their
-  timestamp; none is silently deleted or replaced.
-- Order processing claims the **most recently accepted, pending** timestamp
-  first using an atomic D1 SQL `UPDATE ... RETURNING`, with an anti-starvation
-  guard: requests older than 120s are processed oldest-first until caught up.
-  This is intentionally not strict LIFO when old work would be starved.
-- Queues by themselves do NOT guarantee newest-first. The queue must only
-  wake a private timestamp-priority scheduler which claims D1 jobs; the
-  earlier FIFO per-message consumer must be replaced or adapted before
-  shipping this priority rule.
-- Concurrent customer requests remain independently tracked and don't
-  share locks on the processing stage. Global admission serialization only
-  protects the 50/30s quota; it does not serialize PDF/signature/payment work.
-  Cloudflare rate limiting/WAF and backend resource safeguards remain separate.
+## Current owner rules
+- The server supplies an immutable accepted timestamp (UTC, milliseconds)
+  and canonical request ID, independent of the customer's IP.
+- A single global Cloudflare Durable Object serializes all website admissions.
+  In any rolling 30 seconds, the first 50 accepted requests use the
+  `immediate` lane. The 51st and later are **accepted into waiting**
+  rather than rejected, so long as the total accepted in a rolling
+  120 seconds is below 100.
+- **100 total in two minutes:** the 101st receives HTTP 429 and
+  `SUBMISSION_RATE_LIMIT`, with exact screen text
+  "Error submitting. Try again in a minute."
+  `Retry-After: 60` requests the customer retry after 60 seconds; it
+  does not guarantee immediate availability.
+- The waiting request retains its original accepted timestamp and identity.
+  It must be durably recorded with state `waiting` in private D1/R2
+  **before** a successful submission response is shown.
+- Repeated submissions with the same verified name/email/project
+  fingerprint within 15 minutes reuse the original request and do not
+  count toward either quota.
+- `waiting-job-promotion.mjs` promotes a limited number of stored waiting
+  jobs to `pending` when configured processing capacity is available.
+  Promotions use atomic UPDATE/RETURNING and choose oldest-waiting first.
+  Newer pending jobs are processed first afterward by the timestamp
+  scheduler, subject to its existing two-minute anti-starvation guard.
+- A failed customer request stops only that request. No PO number or
+  database slot is reserved for a failed, unpersisted submission.
+  Every accepted request ultimately needs a unique randomized numeric PO,
+  validated against the database. External emails, invoices and payments
+  must be protected by their own idempotency rules.
 
-## Files
-- `submission-admission.mjs`: Durable Object storage transaction quota;
-  server error mapping and verified rollback helper
-- `timestamp-priority-scheduler.mjs`: newest-first D1 atomic job claim
-  with 120s fairness guard
-- `submission-priority.test.mjs`: 60 simulated concurrent admissions,
-  50 successful, 10 rejected, exact 429, retry, expiry, rollback and SQL shape
-- `../submission-feedback.js`: accessible submission-screen response helper;
-  `../request.html` contains a hidden live status element for later wiring
+## Source files and integration prerequisites
+- `submission-admission.mjs`: serial rate admission + deduplication,
+  return lane `immediate` or `waiting`
+- `high-volume-queue-schema.sql`: D1 private job state includes
+  `admission_lane` and `waiting` (preview schema only)
+- `waiting-job-promotion.mjs`: atomic bounded waiting-to-pending promotion
+- `timestamp-priority-scheduler.mjs`: newest-first active job selection
+- `submission-priority.test.mjs`, `project-dedup.test.mjs`,
+  `waiting-job-promotion.test.mjs`: synthetic tests
+- `../submission-feedback.js`: error helper, awaiting live form wiring
 
-## Required integration before deployment
-1. Bind a **single global Durable Object** instance to the first-party
-   submission endpoint; only a trusted server route calls admission.
-2. Require CSRF/session protections, bot screening, size checks, request
-   field validation and an authenticated/replay-safe idempotency key.
-3. Persist the order, timestamp and payload privately with unique ID.
-   The Durable Object quota is NOT a cross-service atomic transaction
-   with D1/R2; recover failed saves deterministically. Reused requests
-   older than 30s must be deduplicated by the durable D1 ID as well.
-4. Publish only an opaque queue wake token, then let the private D1
-   scheduler pick eligible jobs by server timestamp. Do not run
-   simultaneous uncoordinated pollers without atomic claims.
-5. Connect the website submission form to the verified route. On 429,
-   show the exact error text and allow retry after a minute;
-   keep entered fields in the browser without claiming a saved order.
-6. Load-test at 50, 51, 100 and 1000 parallel attempts, 29.999s/30.001s
-   windows, retries, outages, 120s aging, concurrency, duplicate POs and
-   external service throttling.
-7. Monitor rolling-window rejections, queue age, backlog, database
-   lock contention, retry rate, DLQ, latency and persistence failures.
-   Confirm abuse-control limits do not unfairly block shared-IP users.
-
-**Status:** Code and tests committed to preview branch only. Tests have not
-been executed against Cloudflare Durable Objects/D1 or a browser.
-The active request.html remains an honest planner/contact page until
-the secure first-party submit route is available.
+**Before deployment:** connect a secure first-party submit route to
+the single global Durable Object, persist accepted payloads in restricted
+storage, durably assign waiting/immediate D1 jobs, handle interrupted
+writes/recovery, release overflow only after verifying capacity,
+integrate job wakeups and DLQ monitoring, apply secure rate limits,
+and test simultaneous submissions plus unavailable storage and payment
+providers. Updating the preview source does NOT activate the new policy.
+No production migration or load test has been run.
 
 ## Duplicate click and repeat-project prevention
 
