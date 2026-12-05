@@ -347,3 +347,41 @@ sandbox tests and ensure PDF sizes, access permissions, Google Drive
 service credentials, sharing settings, backup verification and retention
 are reviewed before processing real customer documents. No live files
 have been uploaded as a result of this preview branch.
+
+## Approved project retention schedule (2026-12-05 owner request)
+
+- **Incomplete request:** 45 days after its last activity; then flag
+  for owner review and closure, rather than silently deleting records.
+- **Active projects:** retained in the active workspace, with a review
+  after two years of inactivity. A two-year review is not automatic
+  project cancellation or destruction. Completion can occur earlier;
+  a project does NOT have to wait two years for archiving.
+- **Completed projects:** after approval and verified final payment,
+  create the single consolidated master PDF, archive in private R2, and
+  queue a separate restricted Google Drive **Final Legal Archive**
+  backup immediately. Each project remains a separate file.
+- **Final legal archive:** the owner's intent is retention indefinitely
+  for ownership, agreements, copyright history, receipts, and potential
+  legal disputes. Periodic legal/privacy review can require exceptions
+  or disposal of unnecessary personal information; never promise
+  unconditional perpetual retention.
+- **Legal hold:** preserve affected records and suspend deletion while
+  a lawful hold or dispute is unresolved.
+- **Destructive cleanup:** OFF. The classification function
+  `retention-policy.mjs` only returns owner-review/archive actions.
+  No deletion scheduler or provider lifecycle rule has been deployed.
+
+The preview `policies.html` copyright Section 2 and customer-data
+Section 8 include customer-facing disclosure. Existing signed agreements
+and official PDF sections are not modified retroactively. Ensure the
+owner-approved forms carry the final legally reviewed wording **before**
+new customers electronically sign them. Do not retain verification
+secrets, unnecessary customer source photos, raw payment instruments,
+or unrelated sensitive material indefinitely.
+
+For cloud setup: ensure R2 bucket lifecycle expiration is DISABLED for
+final records; restrict Drive final folder access; disable accidental
+auto-deletion/overwrite; track access logs, record digest, backup
+confirmation, recovery tests and privacy/deletion exceptions. Provider
+connections, scheduled transfers, lifecycle automation and live deployment
+are still outstanding.
