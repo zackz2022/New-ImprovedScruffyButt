@@ -3,6 +3,7 @@
 // the actual copyright owner or authorized agent and verified intent.
 import {PDFDocument,StandardFonts} from "pdf-lib";
 import {sha256Hex} from "./signature-records.mjs";
+import {validateBusinessAgreementRecord,applyAgreementRecordStamp} from "./business-record-stamp.mjs";
 const PO=/^SBDD-\d{4}-[A-Z0-9]{8}$/;
 const valid=(s,n=300)=>typeof s==="string"&&s.trim().length>0&&s.length<=n&&!/[\x00-\x1f]/.test(s);
 const lineItems=(xs,name)=>{
@@ -29,6 +30,9 @@ export function buildFederalCopyrightTerms(approved,ownerAuthorization){
    !valid(approved.thirdPartyAndAiLimits,1000)||
    !valid(approved.deliveryTerms,500))
   throw new TypeError("Owner-approved copyright record incomplete");
+ const businessRecord=validateBusinessAgreementRecord(approved.businessRecord);
+ if(businessRecord.purchaseOrder!==approved.purchaseOrder||businessRecord.revision!==approved.revision)
+  throw new TypeError("Business identity must match approved order");
  const services=lineItems(approved.services,"services");
  const addons=lineItems(approved.addons||[],"add-ons");
  const customizations=lineItems(approved.customizations||[],"customizations");
@@ -40,7 +44,7 @@ export function buildFederalCopyrightTerms(approved,ownerAuthorization){
  // A server-controlled approved record; never derive selections or prices from
  // the signer's browser fields.
  return Object.freeze({
-  schema:"sbdd-federal-copyright-draft-v1",
+  schema:"sbdd-federal-copyright-draft-v1",businessRecord,
   purchaseOrder:approved.purchaseOrder,revision:approved.revision,
   projectTitle:approved.projectTitle,customerLegalName:approved.customerLegalName,
   creatorLegalName:approved.creatorLegalName,
@@ -130,5 +134,7 @@ export async function createFederalCopyrightDraftPdf(record){
  pdf.setTitle("Federal copyright rights draft - "+record.purchaseOrder);
  pdf.setSubject("Unexecuted owner-approved assignment or license terms");
  const bytes=new Uint8Array(await pdf.save({useObjectStreams:false}));
- return {pdf:bytes,sha256:await sha256Hex(bytes),pages:pdf.getPageCount()};
+ const stamped=await applyAgreementRecordStamp({pdfBytes:bytes,
+   record:record.businessRecord,stage:"prepared"});
+ return {pdf:stamped.pdf,sha256:stamped.sha256,pages:pdf.getPageCount()+1};
 }
