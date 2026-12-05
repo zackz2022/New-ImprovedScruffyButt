@@ -89,7 +89,7 @@ function redrawExtraForms(){
 }
 extraChoices.forEach(choice=>choice.addEventListener("change",redrawExtraForms));
 form.addEventListener("submit",async event=>{
- event.preventDefault();draft.hidden=true;loadedFields=null;extraChoices.forEach(c=>c.checked=false);redrawExtraForms();status.textContent="Loading securely…";
+ event.preventDefault();draft.hidden=true;loadedFields=null;extraChoices.forEach(c=>c.checked=false);for(const el of draft.querySelectorAll("[data-extra-form] input, [data-extra-form] textarea")){el.value="";}redrawExtraForms();status.textContent="Loading securely…";
  const po=document.getElementById("po").value.trim().toUpperCase();
  if(!/^SBDD-\\d{4}-\\d{7,8}$/.test(po)){status.textContent="Enter a valid purchase order.";return;}
  try{
