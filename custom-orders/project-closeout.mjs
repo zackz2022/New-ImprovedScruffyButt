@@ -98,10 +98,37 @@ function renderProject(id, project, env, escape) {
   } else {
     next = form("complete", "Complete", '<p><label>Follow-up notes (optional)<br><textarea name="summary" maxlength="3000"></textarea></label></p>');
   }
+  // Read-only account summary from the same private PO/revision that owns
+  // the verified signed agreement and registered sandbox PayPal invoices.
+  // Never treat user-entered invoice IDs as payments.
+  const upfrontCleared = Boolean(project.upfront_payment_refs && project.upfront_invoice_id);
+  const finalCleared = Boolean(project.settled_at);
+  const approvedTotal = Number.isSafeInteger(project.final_total_cents) ? project.final_total_cents : null;
+  const upfrontCredit = upfrontCleared ? Number(project.upfront_cents || 0) : 0;
+  const remaining = approvedTotal === null ? null : Math.max(0, approvedTotal - upfrontCredit -
+    (finalCleared ? Number(project.final_balance_cents || 0) : 0));
+  const paymentStatus = finalCleared ? "Paid" : !upfrontCleared ? "Unpaid" :
+    project.work_summary ? "Final Payment Pending" : "Balance Due";
+  const summaryRows = [
+    `<p>Purchase order: <strong>${escape(project.purchase_order || "Pending")}</strong></p>`,
+    `<p>Signed agreement: ${project.agreement_verified_at ? "Verified" : project.agreement_filed_at ? "Filed, awaiting signature review" : "Pending"}</p>`,
+    `<p>Payment status: <strong>${paymentStatus}</strong></p>`,
+    `<p>Cleared upfront credit: ${money(upfrontCredit)}</p>`,
+    `<p>Approved final total: ${approvedTotal === null ? "Pending final approval" : money(approvedTotal)}</p>`,
+    `<p>Remaining balance: ${remaining === null ? "To be determined" : money(remaining)}</p>`,
+    upfrontCleared ? `<p>Upfront PayPal invoice: ${escape(project.upfront_invoice_id)}</p>` : "",
+    finalCleared && project.final_invoice_id ? `<p>Final PayPal invoice: ${escape(project.final_invoice_id)}</p>` : "",
+    finalCleared ? `<p>Final settlement recorded: ${escape(project.settled_at)}</p>` : ""
+  ];
+  const accountSummary = `<section aria-labelledby="po-payment-summary"><h2 id="po-payment-summary">Agreement and PayPal invoice summary</h2>
+    ${summaryRows.join("")}
+    <p>PayPal sandbox records only. Customer payment dates and transaction confirmation IDs must be
+    taken from the verified PayPal record; a settlement timestamp is not a payment timestamp.</p>
+  </section>`;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Project closeout | Custom Orders</title><main><p><a href="/leads/${id}">Back to inquiry</a></p>
     <h1>${escape(project.title)}</h1><p>${project.purchase_order ? `PO ${escape(project.purchase_order)}` : "A PO is reserved when the agreement is verified."}</p>
-    <p>PayPal sandbox workflow</p>${next}</main></html>`;
+    <p>PayPal sandbox workflow</p>${accountSummary}${next}</main></html>`;
 }
 
 export async function projectCloseout(request, env, id, file, headers, escape) {
