@@ -48,3 +48,33 @@ ingress at the *router* only after ensuring no live flows still rely on it.
 - Legacy Tally handler and dependent database statements still exist.
 - First-party route, D1 migration and full end-to-end tests are pending.
 - Nothing in this staging directory is authorized for live deployment.
+
+## Retired entry-point cleanup
+
+On the preview branch, the `workspace.mjs` router rejects retired
+`/tally` and `/tally/live` URLs with 404, and no longer exposes
+`/setup/tally` or `/setup/tally-live` owner setup pages.
+The shared bounded request-body parser was moved into
+`request-body.mjs` so Resend, agreement email, project closeout and
+PayPal code no longer import the retired Tally handler.
+
+Public links in services, gallery, catalog, partnerships and bundled
+packages now point to `request.html` instead of `tally.so`.
+`request.html` and `multi-job-designs.html` no longer redirect to
+Tally. Until secure first-party intake is deployed, the request page
+honestly offers an internal project planner and contact-email fallback;
+it DOES NOT issue an order or pretend to file completed forms.
+
+**Retained legacy artifacts:** Old SQL source labels
+(`tally-live`, `tally-test`) remain for record history and
+compatibility with existing agreements, invoices and signatures.
+`tally-intake.mjs` and historical integration tests remain in the
+repository for now but are no longer referenced by the preview
+workspace router. Delete these only after migrating all historical
+fixtures and replacing source-specific SQL safely.
+
+**Deployment note:** This is preview source cleanup, not a production
+change. Verify route tests, direct submission flow and signed agreement
+migration before merging. When deploying, revoke obsolete Tally webhook
+secrets and disconnect retired webhooks in the former provider dashboard;
+a GitHub code change does not revoke external credentials.
