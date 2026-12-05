@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {getOrReservePurchaseOrder,verifyPurchaseOrderOwnership} from "./purchase-orders.mjs";
+import {getOrReservePurchaseOrder,verifyPurchaseOrderOwnership,purchaseOrderConflictResponse,PurchaseOrderInUseError} from "./purchase-orders.mjs";
 const byLead=new Map(),byPo=new Map();
 function makeDb(){
  return {prepare(sql){
@@ -31,15 +31,31 @@ const reused=await getOrReservePurchaseOrder(db,"one");
 assert.equal(reused.purchaseOrder,"SBDD-2026-ABCDEF12");
 assert.equal(reused.reused,true);
 await assert.rejects(verifyPurchaseOrderOwnership(db,"two","SBDD-2026-ABCDEF12"),/does not belong/);
-const generated=await getOrReservePurchaseOrder(db,"two","2026-12-05T14:00:00Z",{
- candidateNumber:"SBDD-2026-ABCDEF12"
+const conflict=await assert.rejects(
+ getOrReservePurchaseOrder(db,"two","2026-12-05T14:00:00Z",{
+  candidateNumber:"SBDD-2026-ABCDEF12"
+ }),error=>error instanceof PurchaseOrderInUseError &&
+   error.code==="PO_NUMBER_IN_USE" && error.status===409 &&
+   error.message==="PO number in use already");
+assert.equal(byLead.has("two"),false);
+assert.equal(byPo.size,1);
+const errorResponse=purchaseOrderConflictResponse(new PurchaseOrderInUseError("SBDD-2026-ABCDEF12"));
+assert.equal(errorResponse.status,409);
+assert.deepEqual(await errorResponse.json(),{
+ code:"PO_NUMBER_IN_USE",message:"PO number in use already"
 });
-assert.notEqual(generated.purchaseOrder,"SBDD-2026-ABCDEF12");
-assert.equal(byLead.get("two"),generated.purchaseOrder);
-assert.equal(byPo.get(generated.purchaseOrder),"two");
+const generated=await getOrReservePurchaseOrder(db,"two","2026-12-05T14:00:00Z",{
+ candidateNumber:"SBDD-2026-99887766"
+});
+assert.equal(generated.purchaseOrder,"SBDD-2026-99887766");
+assert.equal(generated.reused,false);
 assert.equal(await verifyPurchaseOrderOwnership(db,"two",generated.purchaseOrder),true);
 const repeated=await getOrReservePurchaseOrder(db,"two");
 assert.equal(repeated.purchaseOrder,generated.purchaseOrder);
+assert.equal(repeated.reused,true);
+await assert.rejects(getOrReservePurchaseOrder(db,"two","2026-12-05T14:00:00Z",{
+ candidateNumber:"SBDD-2026-12345678"
+}),/already has a different/);
 assert.equal(byLead.size,2);
 assert.equal(byPo.size,2);
 const conflictDb={prepare(sql){
@@ -47,4 +63,4 @@ const conflictDb={prepare(sql){
  return q;
 }};
 await assert.rejects(getOrReservePurchaseOrder(conflictDb,"three"),/database unavailable/);
-console.log("Unique PO reservation, duplicate collision retry, request ownership, idempotent replay passed");
+console.log("Unique PO reservation, duplicate collision rejection, request ownership, idempotent replay passed");
