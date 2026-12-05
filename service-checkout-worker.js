@@ -188,7 +188,7 @@ async function sendReceipts(env, id = null) {
         AND (? IS NULL OR request_id = ?)
       ORDER BY receipt_next_attempt LIMIT 5
     )
-    RETURNING request_id, summary_json
+    RETURNING request_id, summary_json, capture_id, receipt_created_at
   `).bind(now + retryDelay, now, id, id).all();
   await Promise.all(results.map(async record => {
     const summary = JSON.parse(record.summary_json);
