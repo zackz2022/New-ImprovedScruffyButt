@@ -1,3 +1,4 @@
+import { canonicalRequest, PO_FIELD_ID } from "./project-fields.mjs";
 // Scruffy Butt internal workspace: server-side mapping only.
 // This does not send, sign, publish, or file any agreement.
 // Keep personal data behind owner authentication; never put it in a public URL.
@@ -23,10 +24,21 @@ export function prepareInternalAgreementDraft(order, approval) {
   const requestDetails=read(order.description) || lookup(entries,"describe your request");
   const service=read(order.service) || lookup(entries,"package selected on the website");
   if (!service || !requestDetails) throw Error("Original request details required");
+  // This same snapshot is reused by agreement, invoice and copyright forms.
+  // Canonical field IDs travel with the purchase order, not public query strings.
+  const canonical=canonicalRequest({
+    name:customerName,email:customerEmail,service,description:requestDetails,
+    requestedDate:read(order.requested_date || order.requestedDate)
+  });
+  const fieldRecord={
+    version:canonical.version,
+    fields:{...canonical.fields,[PO_FIELD_ID]:po}
+  };
   return {
     kind:"internal-customer-agreement-draft",
     status:"owner-review-required",
     purchaseOrder:po,
+    fieldRecord,
     revision:approval.revision,
     source:"scruffy-internal-website",
     customer:{name:customerName,email:customerEmail},
