@@ -39,6 +39,6 @@ const partial=buildOwnerInvoicePdf({
 });
 assert.match(new TextDecoder().decode(partial),/Remaining balance: \$525\.00/);
 assert.throws(()=>buildOwnerInvoicePdf({...base,status:"Unpaid"}),/Inconsistent/);
-assert.throws(()=>buildOwnerInvoicePdf({...base,verifiedUpfrontCents:100,upfrontInvoiceId:null}),/Unlinked/);
+assert.throws(()=>buildOwnerInvoicePdf({...base,verifiedUpfrontCents:100,upfrontInvoiceId:null,status:"Balance Due"}),/Unlinked/);
 assert.throws(()=>buildOwnerInvoicePdf({...base,purchaseOrder:"BAD"}),/purchase order/);
 console.log("Owner invoice PDF structure and payment reconciliation tests passed");
