@@ -539,7 +539,7 @@ async function paypalPrivateHealth(env,request){
               method:"POST",
               headers,
               body:"grant_type=client_credentials",
-              redirect:"error",
+              redirect:"manual",
               signal:AbortSignal.timeout(8000)
             });
           }catch(error){
@@ -559,7 +559,22 @@ async function paypalPrivateHealth(env,request){
         }
       }
       if(r){
-        if(r.status===401||r.status===403)reason="paypal-credentials-rejected";
+        if([301,302,303,307,308].includes(r.status)){
+          // Only inspect destination classification. Never follow with Basic credentials.
+          const location=r.headers.get("Location");
+          if(!location)reason="paypal-redirect-without-location-"+r.status;
+          else{
+            try{
+              const target=new URL(location,"https://api-m.sandbox.paypal.com");
+              reason=target.hostname==="api-m.sandbox.paypal.com"?
+                "paypal-redirect-same-host-"+r.status:
+                target.hostname.endsWith(".paypal.com")?
+                "paypal-redirect-paypal-host-"+r.status:
+                "paypal-redirect-other-host-"+r.status;
+            }catch{reason="paypal-redirect-invalid-location-"+r.status;}
+          }
+        }
+        else if(r.status===401||r.status===403)reason="paypal-credentials-rejected";
         else if(!r.ok)reason="paypal-api-unavailable";
         else{
           try{
