@@ -121,10 +121,10 @@ async function createAsanaTask(env,order) {
   const task={
     name:"Start Project | "+order.purchase_order+" | "+order.client_name,
     notes:"New project request. Purchase order: "+order.purchase_order+
-      "\\nService: "+order.service+
-      "\\nStatus: Awaiting owner review.\\nSource: Scruffy Butt internal website."+
-      "\\nAction: Review the original request in the protected owner workspace, then approve Start Project to prepare Sections 1-3 agreement."+
-      "\\nNot an invoice and no payment requested.",
+      "\nService: "+order.service+
+      "\nStatus: Awaiting owner review.\nSource: Scruffy Butt internal website."+
+      "\nAction: Review the original request in the protected owner workspace, then approve Start Project to prepare Sections 1-3 agreement."+
+      "\nNot an invoice and no payment requested.",
     projects:[env.ASANA_INTAKE_PROJECT_GID],
     assignee:"me"
   };
