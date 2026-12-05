@@ -19,7 +19,7 @@ async function paypalAuth(env){
   const r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
     method:"POST",headers:{"Authorization":"Basic "+btoa(env.JOURNEY_PAYPAL_CLIENT_ID+":"+env.JOURNEY_PAYPAL_CLIENT_SECRET),
       "Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials",
-      signal:AbortSignal.timeout(8000),redirect:"error"
+      signal:AbortSignal.timeout(8000),redirect:"manual"
   });
   if(!r.ok)throw Error("Token rejected");
   const j=await r.json();
@@ -646,8 +646,12 @@ async function paypalPrivateInvoiceLookup(env,request){
       if(page>=Number(listing.total_pages||1))break;
     }
     return new Response(JSON.stringify({status:"lookup-complete",matches}),{status:200,headers});
-  }catch{
-    return new Response(JSON.stringify({status:"paypal-invoice-lookup-error"}),
+  }catch(error){
+    const diagnostic=error?.name==="TimeoutError"||error?.name==="AbortError"?"timeout":
+      /Token rejected/.test(String(error?.message||""))?"oauth-http-error":
+      /Invalid token/.test(String(error?.message||""))?"oauth-response-error":
+      error?.name==="TypeError"?"request-error":"unclassified";
+    return new Response(JSON.stringify({status:"paypal-invoice-lookup-error",diagnostic}),
       {status:503,headers});
   }
 }
