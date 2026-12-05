@@ -36,3 +36,18 @@ CREATE TABLE IF NOT EXISTS custom_order_signature_records (
     REFERENCES custom_order_lead_decisions(source,source_id,revision),
   FOREIGN KEY(invite_id) REFERENCES custom_order_signature_invites(invite_id)
 ) WITHOUT ROWID;
+
+-- Staging only. Email code and verification tokens are never stored in plaintext.
+-- Limit issuance to one challenge per invite; reissue a revoked invite for recovery.
+CREATE TABLE IF NOT EXISTS custom_order_signing_email_challenges (
+  invite_id TEXT PRIMARY KEY NOT NULL,
+  challenge_hash TEXT NOT NULL CHECK(length(challenge_hash)=64),
+  issued_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 5),
+  verified_at TEXT,
+  session_hash TEXT UNIQUE CHECK(session_hash IS NULL OR length(session_hash)=64),
+  session_expires_at TEXT,
+  consumed_at TEXT,
+  FOREIGN KEY(invite_id) REFERENCES custom_order_signature_invites(invite_id)
+) WITHOUT ROWID;
