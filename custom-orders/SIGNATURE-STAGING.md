@@ -152,3 +152,22 @@ without putting it in a query string or untrusted browser storage.
 State changes (expired/locked/verified) must be read from D1, never
 trusted from request parameters. The verified session must remain bound
 to exactly one invite and its approved document manifest.
+
+## Private verification route (staging only)
+
+`signing-code-route.mjs` joins the server-rendered page to the
+`verifyEmailChallenge` helper. It limits request size, checks Origin,
+requires a server-provided CSRF token, rejects malformed codes, and puts a
+verified session in a Secure, HttpOnly, SameSite=Strict cookie. It redirects
+to `/signing/review`, which is **not implemented**. This route is **not
+registered** in the deployed Worker. Tests in
+`signing-code-route.test.mjs` cover its fail-closed request checks.
+
+An upstream trusted router must **first** authenticate an invite-bound
+session, populate `context` from private server state, limit requests and
+issue a CSRF token. Neither the email address nor the invite ID or token
+may be accepted merely from HTML form fields. The review/signature route
+must read the HttpOnly cookie, independently check its hash and expiry in
+D1, and bind it to the same invite before showing approved documents or
+filing a signature. Add realistic D1 integration and concurrent-request
+tests before any activation.
