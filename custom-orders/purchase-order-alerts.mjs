@@ -29,7 +29,7 @@ export async function notifyOwnerPurchaseOrderFailure(env,{sourceId,code,purchas
    text:"A customer request has been stopped for manual PO review.\n"+
     "Error: "+code+"\n"+
     "Message: "+message+"\n"+
-    "Affected request reference: "+requestHash.slice(0,20)+"\n"+
+    "Request ID (private owner lookup): "+sourceId+"\n"+
     "PO number: "+(purchaseOrder||"not assigned")+"\n"+
     "Action: Open the private order admin dashboard, investigate the "+
     "existing PO registry and resolve the error before restarting processing.\n"+
