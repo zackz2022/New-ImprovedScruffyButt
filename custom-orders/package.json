@@ -9,6 +9,7 @@
   "scripts": {
     "test:packet": "node signed-packet.test.mjs",
     "test:invoice": "node invoice-pdf.test.mjs",
-    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs"
+    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs",
+    "test:handoff": "node packet-handoff.test.mjs"
   }
 }
