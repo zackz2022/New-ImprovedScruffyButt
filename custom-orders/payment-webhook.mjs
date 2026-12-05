@@ -1,5 +1,5 @@
 import { invoiceIdPattern } from "./paypal-invoice.mjs";
-import { readWebhookBody } from "./tally-intake.mjs";
+import { readWebhookBody } from "./request-body.mjs";
 
 export async function registerInvoice(db, sourceId, revision, phase, invoiceId, amount, total) {
   await db.prepare(`
