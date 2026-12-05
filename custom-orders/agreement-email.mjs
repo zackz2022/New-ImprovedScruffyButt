@@ -1,4 +1,4 @@
-import { reservePurchaseOrder } from "./purchase-orders.mjs";
+import { getOrReservePurchaseOrder } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
 
 const api = "https://api.resend.com";
@@ -83,10 +83,8 @@ export async function sendAgreementEmail(request, env, leadId, headers) {
   `).bind(leadId, revision).first();
   if (!owner) return respond("File the owner-signed agreement first.", 409);
 
-  await reservePurchaseOrder(db, leadId).run();
-  const order = await db.prepare(`
-    SELECT purchase_order FROM custom_order_purchase_orders WHERE source = 'tally-live' AND source_id = ?
-  `).bind(leadId).first();
+  const reservedOrder = await getOrReservePurchaseOrder(db, leadId);
+  const order = {purchase_order: reservedOrder.purchaseOrder};
   const token = crypto.randomUUID().replaceAll("-", "");
   await db.prepare(`
     INSERT INTO custom_order_agreement_email (source, source_id, revision, token, recipient, reply_to, sender, created_at)
