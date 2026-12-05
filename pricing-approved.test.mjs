@@ -22,7 +22,7 @@ assert.equal(kit.hours, 0);
 assert.equal(kit.brandingFee, 7500);
 
 const corporate = quote("p:Businesses:3:0", 1, { projectType: "corporate" });
-assert.equal(corporate.hours, 96); // branding kits trigger detailed corporate hours
+assert.equal(corporate.hours, 0); // standalone kits have no hourly labor
 
 const service = {
   id: "design", name: "Design", type: "design", quantity: 1, baseCents: 5000, hours: 1
