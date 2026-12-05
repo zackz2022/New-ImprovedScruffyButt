@@ -974,7 +974,7 @@ async function ownerUploadAgreementEvidence(request,env) {
     return uploadError("UPLOAD_TYPE_OR_SIZE",413,request,env);
   let form;
   try{form=await request.formData();}catch{return uploadError("MULTIPART_PARSE",400,request,env);}
-  const keys=["po","revision","kind","document","csrf"];
+  const keys=["po","revision","kind","document","csrf","replacesRevision"];
   if([...form.keys()].some(k=>!keys.includes(k)) ||
      keys.some(k=>form.getAll(k).length!==1))return uploadError("FORM_FIELDS",400,request,env);
   const po=form.get("po"),revision=Number(form.get("revision")),kind=form.get("kind");
@@ -984,16 +984,20 @@ async function ownerUploadAgreementEvidence(request,env) {
     return uploadError("FORM_SECURITY_TOKEN",403,request,env);
   if(!originMatches && !(fetchSite===null || fetchSite==="same-origin"||fetchSite==="same-site"))
     return uploadError("BROWSER_ORIGIN_CHECK",403,request,env);
+  const rawReplace=form.get("replacesRevision");
+  const replaced=rawReplace===""?null:Number(rawReplace);
   const file=form.get("document");
   if(typeof po!=="string"||!/^SBDD-20\d{2}-\d{7}$/.test(po) ||
      !Number.isInteger(revision)||revision<1||revision>999 ||
+     (replaced!==null&&(!Number.isInteger(replaced)||replaced<1||replaced>=revision)) ||
      !["sections_1_3","section_4","nda","other"].includes(kind) ||
      !(file instanceof File)||file.size<8||file.size>5000000 ||
      !/\.pdf$/i.test(file.name)||file.name.length>180 ||
      !["application/pdf","application/octet-stream",""].includes(file.type))
     return uploadError("PDF_FILE_METADATA",400,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" &&
-    (po!=="SBDD-2026-0000008"||revision!==100||kind!=="other"))return uploadError("TEST_PURCHASE_ORDER",403,request,env);
+    (po!=="SBDD-2026-0000008"||!([100,101].includes(revision))||kind!=="other"||
+     (revision===101&&replaced!==100)))return uploadError("TEST_PURCHASE_ORDER",403,request,env);
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70||bytes[4]!==45)
     return uploadError("PDF_HEADER",400,request,env);
@@ -1001,6 +1005,18 @@ async function ownerUploadAgreementEvidence(request,env) {
     "SELECT id FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
   if(!order)return uploadError("PO_NOT_FOUND",404,request,env);
+  if(replaced!==null){
+    const latest=await env.JOURNEY_DB.prepare(
+      "SELECT revision,verification_state FROM journey_agreement_evidence "+
+      "WHERE order_id=? AND agreement_kind=? ORDER BY revision DESC LIMIT 1"
+    ).bind(order.id,kind).first();
+    const top=await env.JOURNEY_DB.prepare(
+      "SELECT COALESCE(MAX(revision),0) AS max_revision FROM journey_agreement_evidence WHERE order_id=?"
+    ).bind(order.id).first();
+    if(!latest||Number(latest.revision)!==replaced||latest.verification_state!=="rejected"||
+       Number(top?.max_revision)+1!==revision)
+      return uploadError("REUPLOAD_REVISION_MISMATCH",409,request,env);
+  }
   const existing=await env.JOURNEY_DB.prepare(
     "SELECT verification_state FROM journey_agreement_evidence WHERE order_id=? AND revision=? AND agreement_kind=?"
   ).bind(order.id,revision,kind).first();
@@ -1215,6 +1231,10 @@ async function ownerInvoiceReviewPage(request,env) {
         ).bind(order.id).all();
         const evidence=(evidenceQuery.results||[]);
         const reviewCsrf=await reviewSecurityToken(po,env);
+        const nextEvidenceRevision=evidence.reduce((max,e)=>Math.max(max,Number(e.revision)||0),0)+1;
+        const replacementCsrf=await ownerUploadCsrfToken(po,env);
+        const replacementEnabled=env.JOURNEY_ENABLE_AGREEMENT_UPLOADS==="true" &&
+          !!env.JOURNEY_PRIVATE_AGREEMENTS && nextEvidenceRevision<=999;
         const evidenceMarkup=evidence.length?
           evidence.map(e=>{
             const query='?po='+encodeURIComponent(po)+'&revision='+encodeURIComponent(e.revision)+
@@ -1227,6 +1247,24 @@ async function ownerInvoiceReviewPage(request,env) {
             return '<section><b>Revision '+safe(e.revision)+' / '+safe(e.agreement_kind)+'</b>'+
               '<p>Status: '+safe(e.verification_state)+'</p>'+
               '<p><a href="/__private/agreement-download'+safe(query)+'">Download private PDF</a></p>'+
+              (e.verification_state==="rejected"?
+                '<div><h4>Corrected agreement</h4>'+
+                '<p>Keep the rejected file and its audit history. Submit a corrected PDF as a new revision.</p>'+
+                (evidence.some(other=>other.agreement_kind===e.agreement_kind&&Number(other.revision)>Number(e.revision))?
+                  '<p>A newer revision already exists for this document type.</p>':
+                  (replacementEnabled?
+                    '<form method="post" action="/__private/upload-agreement-evidence" enctype="multipart/form-data">'+
+                    '<input type="hidden" name="po" value="'+safe(po)+'">'+
+                    '<input type="hidden" name="csrf" value="'+safe(replacementCsrf)+'">'+
+                    '<input type="hidden" name="replacesRevision" value="'+safe(e.revision)+'">'+
+                    '<input type="hidden" name="revision" value="'+safe(nextEvidenceRevision)+'">'+
+                    '<input type="hidden" name="kind" value="'+safe(e.agreement_kind)+'">'+
+                    '<label for="replacement-'+safe(e.revision)+'-'+safe(e.agreement_kind)+'">Corrected signed PDF (maximum 5 MB)</label>'+
+                    '<input id="replacement-'+safe(e.revision)+'-'+safe(e.agreement_kind)+'" name="document" type="file" accept=".pdf,application/pdf" required>'+
+                    '<button type="submit">Reupload corrected PDF — Revision '+safe(nextEvidenceRevision)+'</button>'+
+                    '</form>':
+                    '<p>Reupload corrected PDF — available when secure uploads are enabled.</p>'))+
+                '</div>':'')+
               (canReview?'<form method="post" action="/__private/agreement-review">'+
               '<input type="hidden" name="po" value="'+safe(po)+'">'+
               '<input type="hidden" name="revision" value="'+safe(e.revision)+'">'+
@@ -1259,6 +1297,7 @@ async function ownerInvoiceReviewPage(request,env) {
           '<form method="post" action="/__private/upload-agreement-evidence" enctype="multipart/form-data">'+
           '<input type="hidden" name="po" value="'+safe(po)+'">'+
           '<input type="hidden" name="csrf" value="'+safe(uploadCsrf)+'">'+
+          '<input type="hidden" name="replacesRevision" value="">'+
           '<label>Revision<input type="number" name="revision" min="1" max="999" value="'+(smokeUpload?'100':'1')+'" required '+(smokeUpload?'readonly':'')+'></label>'+
           '<label>Document type<select name="kind">'+(smokeUpload?
           '<option value="other">Fictional unsigned test only</option>':
