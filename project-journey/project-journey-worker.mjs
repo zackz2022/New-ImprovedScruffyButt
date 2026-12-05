@@ -645,7 +645,30 @@ async function paypalPrivateInvoiceLookup(env,request){
       }
       if(page>=Number(listing.total_pages||1))break;
     }
-    return new Response(JSON.stringify({status:"lookup-complete",matches}),{status:200,headers});
+    const safe=(v)=>escapeHtml(String(v??"Not available"));
+    const entries=matches.length?matches.map(m=>
+      '<section class="invoice"><h2>Invoice #'+safe(m.invoice_number)+'</h2>'+
+      '<dl><dt>PayPal Invoice ID</dt><dd>'+safe(m.invoice_id)+'</dd>'+
+      '<dt>Invoice amount</dt><dd>'+safe(m.currency)+' '+safe(m.amount)+'</dd>'+
+      '<dt>Amount due</dt><dd>'+safe(m.currency)+' '+safe(m.due)+'</dd>'+
+      '<dt>Status</dt><dd>'+safe(m.status)+'</dd>'+
+      '<dt>Purchase order reference</dt><dd>'+safe(m.purchase_order_reference)+'</dd></dl></section>'
+    ).join(""):'<p>No matching Invoice #0003 was found in the first three Sandbox invoice pages.</p>';
+    const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+      '<meta name="viewport" content="width=device-width, initial-scale=1">'+
+      '<meta name="robots" content="noindex,nofollow"><title>PayPal Sandbox Invoice Lookup</title>'+
+      '<style>*,*:before,*:after{box-sizing:border-box}body{font:17px/1.5 system-ui,sans-serif;'+
+      'max-width:680px;margin:20px auto;padding:16px;color:#272431;overflow-wrap:anywhere}'+
+      'h1{font-size:1.55rem;line-height:1.25}h2{font-size:1.2rem}section{border:1px solid #ddd;'+
+      'border-radius:12px;padding:16px;margin-top:18px}dt{font-size:.9rem;color:#5a5260;'+
+      'margin-top:12px}dd{margin:2px 0 8px;font-weight:650;overflow-wrap:anywhere;'+
+      'word-break:break-word}p{overflow-wrap:anywhere}</style></head><body>'+
+      '<h1>PayPal Sandbox Invoice Verification</h1><p>Lookup complete</p>'+
+      entries+'<p>Read-only check. No payment has been made by this page.</p></body></html>';
+    return new Response(html,{status:200,headers:{...commonHeaders,
+      "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Vary":"Cookie",
+      "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+    }});
   }catch(error){
     const diagnostic=error?.name==="TimeoutError"||error?.name==="AbortError"?"timeout":
       /Token rejected/.test(String(error?.message||""))?"oauth-http-error":
