@@ -44,6 +44,16 @@ const { summary } = priceCheckout(catalog, items);
 assert.ok(summary.discount > 0);
 assert.equal(summary.lines.reduce((sum, line) => sum + line.total, 0) + summary.laborAdjustment - summary.discount, summary.total);
 assert.equal(summary.dueNow + summary.balance, summary.total);
+assert.equal(summary.hourlyRate, 6500);
+assert.equal(summary.includedHours, 14); // Multiple custom services + website: covered by website tier
+const branding = priceCheckout(catalog, [{ item_id: "svc-branding", quantity: 1 }]).summary;
+assert.equal(branding.brandingFee, 7500);
+assert.equal(branding.includedHours, 0);
+assert.equal(branding.payInFull, true);
+assert.equal(branding.dueNow, branding.total);
+assert.equal(branding.balance, 0);
+assert.equal(branding.lines.reduce((sum, line) => sum + line.total, 0) +
+  branding.laborAdjustment + branding.brandingFee - branding.discount, branding.total);
 assert.equal(priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1 }]).summary.discount, 0);
 assert.throws(() => priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1, addon_ids: ["addon-revision", "addon-revision"] }]));
 
@@ -60,7 +70,9 @@ globalThis.fetch = async (input, options = {}) => {
     const request = JSON.parse(options.body);
     assert.deepEqual(request.to, [env.RESEND_TEST_RECIPIENT]);
     assert.match(request.text, /Order total/);
-    assert.match(request.text, /Discount/);
+    assert.match(request.text, /Discount|discount/);
+    assert.match(request.text, /Credit applied to order/);
+    assert.match(request.text, /Remaining balance/);
     assert.equal(options.headers["Idempotency-Key"], "sandbox-checkout-" + requestId);
     return Response.json(acceptReceipt ? { id: "test-email" } : {}, { status: acceptReceipt ? 200 : 503 });
   }
