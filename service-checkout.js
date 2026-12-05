@@ -66,17 +66,19 @@ function renderSummary(summary) {
     ["Service and add-on subtotal", summary.subtotal],
     ["Labor", summary.lines.reduce((total, line) => total + line.labor, 0)],
     ...(summary.laborAdjustment ? [["Labor minimum adjustment", summary.laborAdjustment]] : []),
-    ["Eligible discount", -summary.discount || 0],
+    ...(summary.brandingFee ? [["Branding kit non-refundable fee", summary.brandingFee]] : []),
+    ["Included labor hours", summary.includedHours ?? 0],
+    ["Eligible upfront labor discount", -summary.discount || 0],
     ["Full order total", summary.total],
-    ["Due now", summary.dueNow],
+    [summary.payInFull ? "Full payment due now" : "Deposit and upfront labor due now", summary.dueNow],
     ["Remaining balance", summary.balance]
   ];
   for (const [label, amount] of rows) {
     const term = document.createElement("dt");
     const value = document.createElement("dd");
     term.textContent = label;
-    value.textContent = money(amount);
-    if (label === "Full order total" || label === "Due now") term.className = value.className = "order-total";
+    value.textContent = label === "Included labor hours" ? `${amount} hours ($65/hr)` : money(amount);
+    if (label === "Full order total" || label.includes("due now")) term.className = value.className = "order-total";
     totals.append(term, value);
   }
 }
