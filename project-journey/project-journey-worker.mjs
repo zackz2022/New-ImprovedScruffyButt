@@ -911,12 +911,27 @@ async function ownerInvoiceReviewPage(request,env) {
           try{return Array.isArray(JSON.parse(order.requested_work||"null"))&&
             JSON.parse(order.requested_work).length>0;}catch{return false;}
         })();
+        const evidenceQuery=await env.JOURNEY_DB.prepare(
+          "SELECT revision,agreement_kind,verification_state,received_at,verified_at FROM journey_agreement_evidence WHERE order_id=? ORDER BY revision,agreement_kind"
+        ).bind(order.id).all();
+        const evidence=(evidenceQuery.results||[]);
+        const evidenceMarkup=evidence.length?
+          '<ul>'+evidence.map(e=>'<li>Revision '+safe(e.revision)+' / '+
+            safe(e.agreement_kind)+': '+safe(e.verification_state)+
+            (e.verification_state==="verified"?' (verified)':' (does not authorize invoicing)')+
+            '</li>').join("")+'</ul>':
+          '<p>No agreement documents have been recorded for this purchase order.</p>';
+        const hasVerifiedAgreement=evidence.some(e=>e.verification_state==="verified"&&
+          e.agreement_kind==="sections_1_3");
+        const agreementPanel='<section><h3>Agreement evidence</h3>'+evidenceMarkup+
+          '<p>Only separately verified signed documents satisfy agreement checks. '+
+          'A received document alone is not approval.</p></section>';
         const hasApprovedSnapshot=(quotes.results||[]).length>0;
         const readiness='<section><h3>Invoice readiness</h3><ul>'+
           '<li>Purchase order registered: Yes</li>'+
           '<li>Structured service selections: '+(workPresent?'Available':'Missing')+'</li>'+
           '<li>Server-verified pricing and deposit snapshot: Not connected</li>'+
-          '<li>Verified signed customer agreement: Not connected</li>'+
+          '<li>Signed agreement evidence: '+(hasVerifiedAgreement?'Verified record exists — approval gate remains disabled':'Not verified')+'</li>'+
           '<li>Approved quote record: '+(hasApprovedSnapshot?'Exists (verification still required)':'Missing')+'</li>'+
           '<li>PayPal Sandbox invoice creation: Disabled</li></ul>'+
           '<p>No charge can be approved until pricing and signed agreement verification are integrated.</p></section>';
@@ -941,7 +956,7 @@ async function ownerInvoiceReviewPage(request,env) {
         result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
           " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
           "</p><h3>Requested services</h3>"+requested+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+readiness+approval;
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+agreementPanel+readiness+approval;
       }
     }
   }
