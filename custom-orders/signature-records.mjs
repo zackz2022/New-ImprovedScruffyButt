@@ -15,16 +15,16 @@ const isPdf = value => {
     new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-");
 };
 
-export async function prepareSigningInvite(db, {sourceId, revision, customerEmail, agreementPdf, expiration}) {
+export async function prepareSigningInvite(db, {sourceId, revision, customerEmail, agreementManifestSha256, expiration}) {
   if (!db || !isText(sourceId, 200) || !Number.isSafeInteger(revision) || revision < 1 ||
       !isText(customerEmail, 180) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customerEmail) ||
-      !isPdf(agreementPdf) || !Number.isFinite(Date.parse(expiration)) ||
+      !/^[a-f0-9]{64}$/.test(agreementManifestSha256 || "") || !Number.isFinite(Date.parse(expiration)) ||
       Date.parse(expiration) <= Date.now()) throw new TypeError("Invalid signing invitation");
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)),
     byte => byte.toString(16).padStart(2, "0")).join("");
   const inviteId = crypto.randomUUID();
   const tokenHash = await sha256Hex(token);
-  const agreementHash = await sha256Hex(agreementPdf);
+  const agreementHash = agreementManifestSha256;
   const result = await db.prepare(`
     INSERT INTO custom_order_signature_invites
       (source,source_id,revision,invite_id,token_sha256,agreement_sha256,
