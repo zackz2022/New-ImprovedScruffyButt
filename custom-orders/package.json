@@ -9,7 +9,8 @@
   "scripts": {
     "test:packet": "node signed-packet.test.mjs",
     "test:invoice": "node invoice-pdf.test.mjs",
-    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs",
-    "test:handoff": "node packet-handoff.test.mjs"
+    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs",
+    "test:handoff": "node packet-handoff.test.mjs",
+    "test:finalize": "node finalize-signature.test.mjs"
   }
 }
