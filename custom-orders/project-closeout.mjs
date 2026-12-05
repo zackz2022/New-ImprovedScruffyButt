@@ -1,7 +1,7 @@
 import { invoiceIdPattern, usdCents } from "./paypal-invoice.mjs";
 import { buildOwnerInvoicePdf } from "./invoice-pdf.mjs";
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
-import { readWebhookBody } from "./tally-intake.mjs";
+import { readWebhookBody } from "./request-body.mjs";
 import { registerInvoice, reverifyUpfrontInvoice, settleRegisteredInvoice } from "./payment-webhook.mjs";
 import { sendCompletionNotice, sendRightsRequest } from "./project-email.mjs";
 
