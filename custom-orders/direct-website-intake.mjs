@@ -67,7 +67,7 @@ function stateReply(job,duplicate=false){
   {"Retry-After":"10"});
  return respond({
   requestId:job.task_id,acceptedAt:job.created_at,
-  status:job.state==="waiting"?"waiting":"processing",
+  status:job.state==="waiting"?"waiting":job.state==="completed"?"completed":"processing",
   duplicate:!!duplicate,
   message:job.state==="waiting"?
    "Request saved in the waiting area. Processing will begin when capacity is available.":
@@ -129,9 +129,16 @@ export async function handleDirectSubmission(request,env){
  const taskId=admission.submissionId;
  // Durable DO admission deduplicates by project fingerprint. The D1 ledger
  // confirms previously persisted submissions; never add a second job.
- const existing=await env.ORDERS.prepare(
-  "SELECT task_id,state,created_at FROM website_order_jobs WHERE task_id=?"
- ).bind(taskId).first().catch(()=>null);
+ let existing;
+ try{
+  existing=await env.ORDERS.prepare(
+   "SELECT task_id,state,created_at FROM website_order_jobs WHERE task_id=?"
+  ).bind(taskId).first();
+ }catch{
+  // A failed D1 lookup is not proof that no job exists. Never overwrite
+  // its private R2 payload or create another PO during an outage.
+  return respond({code:"ORDER_LOOKUP_UNAVAILABLE"},503,{"Retry-After":"10"});
+ }
  if(existing){
   if(existing.state==="pending"){
    await enqueueOrderTask({db:env.ORDERS,queue:env.ORDER_QUEUE,taskId})
@@ -171,9 +178,12 @@ export async function handleDirectSubmission(request,env){
     message:"Request save needs verification. Please retry the same request."},
     503,{"Retry-After":"10"});
  }
- const saved=await env.ORDERS.prepare(
-  "SELECT task_id,state,created_at FROM website_order_jobs WHERE task_id=?"
- ).bind(taskId).first().catch(()=>null);
+ let saved;
+ try{
+  saved=await env.ORDERS.prepare(
+   "SELECT task_id,state,created_at FROM website_order_jobs WHERE task_id=?"
+  ).bind(taskId).first();
+ }catch{return respond({code:"RECORD_UNCONFIRMED"},503,{"Retry-After":"10"});}
  if(!saved)return respond({code:"RECORD_UNCONFIRMED"},503);
  await recordConnectionAuditSafely(env.ORDERS,audit,{
   sourceId:taskId,resultCode:"ACCEPTED"
@@ -182,8 +192,8 @@ export async function handleDirectSubmission(request,env){
   try{await enqueueOrderTask({
    db:env.ORDERS,queue:env.ORDER_QUEUE,taskId
   });}
-  catch{return respond({code:"QUEUE_UNAVAILABLE",
-    message:"Request saved. Processing is temporarily delayed.",
+  catch{return respond({code:"QUEUE_UNAVAILABLE",status:"waiting",
+    message:"Request safely saved. Processing is temporarily delayed.",
     requestId:taskId,acceptedAt:saved.created_at},202);}
  }
  return stateReply(saved,false);
