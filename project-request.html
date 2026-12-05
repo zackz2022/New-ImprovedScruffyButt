@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Project Request Preview | Scruffy Butt Digital Designs</title>
+<link rel="stylesheet" href="styles.css"><style>
+body{background:#140913;color:#fff3fa;font-family:Jost,Arial,sans-serif}main{max-width:810px;margin:2rem auto;padding:1.5rem}
+h1,h2{color:#ffdf86}fieldset,.panel{border:1px solid #d5af66;border-radius:12px;padding:1rem;margin:1rem 0}
+label{display:block;margin:.8rem 0}input,textarea,select{display:block;padding:.65rem;width:100%;max-width:100%;box-sizing:border-box}
+button{padding:.75rem 1.2rem;border-radius:8px;background:#f2ca75;color:#140913;border:0;font-weight:700}
+button:disabled{opacity:.5;cursor:not-allowed}.addon{border:1px solid #9b6a8e;padding:1rem;margin:1rem 0;border-radius:8px}
+a{color:#ffcf83} :focus-visible{outline:3px solid #ff7dbb} .hint{font-size:.9rem;color:#f2cddf}
+</style></head><body><main><p><a href="creative-cart.html">← Back to Creative Cart</a></p>
+<h1>Project Request — Website Preview</h1>
+<p>This form is being connected to our secure Cloudflare intake. Submissions stay disabled until the protected endpoint and verification are configured and tested. Do not enter real information during preview.</p>
+<form id="native-project-request" novalidate>
+<fieldset><legend>Customer information</legend>
+<label>Customer or business name <input name="name" maxlength="100" required autocomplete="name"></label>
+<label>Email <input name="email" type="email" maxlength="254" required autocomplete="email"></label>
+<label>Requested date (optional) <input name="requestedDate" type="date"></label></fieldset>
+<fieldset><legend>Requested services</legend><p>Only services selected in the Creative Cart appear here. Return to the cart to change selections.</p><div id="selected-services"></div>
+<h2>Customizations and add-on services</h2><div id="add-ons"></div>
+<button type="button" id="add-customization">Add customization</button>
+<label>Project instructions <textarea name="notes" rows="5" maxlength="1500"></textarea></label></fieldset>
+<fieldset><legend>Submit request</legend><div id="turnstile-widget"></div>
+<button type="submit" id="submit-request" disabled>Submit project request</button>
+<p id="request-status" role="status" aria-live="polite">Preview only — secure request intake is not enabled.</p>
+</fieldset></form></main><script type="module" src="project-request.js"></script></body></html>
