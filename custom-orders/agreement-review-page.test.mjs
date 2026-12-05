@@ -17,7 +17,7 @@ assert.doesNotMatch(html,/name="approvedTotalCents"/);
 assert.doesNotMatch(html,/manifestSha256/);
 const base=new URLSearchParams({
   printedName:"Jamie Example",signature:"Jamie Example",
-  "liability-reviewed":"on","esign-consent":"on","nda-reviewed":"on",
+  "liability-reviewed":"on","all-documents-reviewed":"on","esign-consent":"on","nda-reviewed":"on",
   gallery:"no",ai:"yes",photos:"no",rights:"decline",
   "initial-0":"JE","initial-1":"JE","initial-2":"JE","initial-3":"JE"
 });
