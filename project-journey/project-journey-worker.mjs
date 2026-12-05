@@ -1178,7 +1178,7 @@ async function ownerAgreementFormPage(request,env){
      !["sections_1_3","nda","section_4","liability_waiver"].includes(kind))return invalid(400,request,env);
   const safe=value=>escapeHtml(String(value??""));
   const order=await env.JOURNEY_DB.prepare(
-    "SELECT id,purchase_order,client_name,service FROM journey_orders WHERE purchase_order=?"
+    "SELECT id,purchase_order,client_name,service,requested_work FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
   if(!order)return invalid(404,request,env);
   const result=await env.JOURNEY_DB.prepare(
@@ -1212,12 +1212,63 @@ async function ownerAgreementFormPage(request,env){
     "Not received";
   const detail=result?"<p><b>Latest version:</b> "+safe(result.revision)+"</p>":"";
   const q=encodeURIComponent(po);
+  // Display only owner-approved quote components. Do not guess total, discounts, or payments.
+  const quoteRows=await env.JOURNEY_DB.prepare(
+    "SELECT phase,revision,currency,expected_cents,owner_approved_at FROM journey_approved_invoice_quotes "+
+    "WHERE order_id=? ORDER BY revision DESC"
+  ).bind(order.id).all();
+  const approvedQuotes=(quoteRows.results||[]).filter(x=>
+    x.owner_approved_at&&x.currency==="USD"&&Number.isSafeInteger(x.expected_cents)&&x.expected_cents>=0);
+  const usd=cents=>"$"+(Number(cents)/100).toFixed(2);
+  const initialQuote=approvedQuotes.find(x=>x.phase==="upfront");
+  const finalQuote=approvedQuotes.find(x=>x.phase==="remainder");
+  let services=[];
+  try{
+    const requested=JSON.parse(order.requested_work||"null");
+    if(Array.isArray(requested))services=requested.slice(0,30).map(x=>
+      typeof x==="string"?x:
+      x&&typeof x==="object"?
+        [x.name||x.service||x.title||x.item||"Service",x.customization||"",x.addOns||""].filter(v=>typeof v==="string"&&v.trim()).join(" — "):
+      "").filter(Boolean);
+  }catch{}
+  if(!services.length&&order.service)services=[String(order.service)];
+  const serviceRows=services.map((name,i)=>
+    '<label class="service-row"><input type="checkbox" checked aria-label="Requested service '+(i+1)+'"> '+safe(name)+'</label>').join("");
+  const quoteMarkup='<section><h2>Requested Services & Digital Invoice Preview</h2>'+
+    '<p>Check the requested services and add-ons below. Changes here are visual only; they will not alter your order or prices.</p>'+
+    (serviceRows||'<p>No requested services are recorded for this purchase order.</p>')+
+    '<p><b>Estimated total:</b> '+(initialQuote||finalQuote?
+      'Shown on the verified, owner-approved itemized quote; no combined total is assumed here.':
+      'Pending owner-approved itemized quote — no estimate available yet.')+'</p>'+
+    (initialQuote?'<p><b>Approved initial amount:</b> '+safe(usd(initialQuote.expected_cents))+'</p>':'')+
+    (finalQuote?'<p><b>Approved remaining invoice amount:</b> '+safe(usd(finalQuote.expected_cents))+'</p>':'')+
+    '<p><b>Included hours:</b> The number of hours included depends on the agreed services and package, and will be shown on the approved quote.</p>'+
+    '<p><b>Additional billable hours:</b> Work beyond the included hours requires agreement. Where hourly billing applies, the approved labor rate is $65/hour; packages and branding kits are not billed hourly.</p>'+
+    '<p><b>Final balance and credits:</b> Any independently verified payments already received will be credited to the final invoice. If a balance remains, it will be stated separately before payment is requested.</p>'+
+    '<p>Service details, customizations, add-ons, included hours, extra work, discounts and payment terms are subject to individual agreement. This preview does not generate an invoice or authorize charges.</p></section>';
+  const policySections=kind==="sections_1_3"?
+    ["Project Services & Deliverables","Pricing, Included Hours & Extra Work","Deposits, Payments & Final Balance","Privacy, AI & Portfolio Permissions","Changes, Delivery & Customer Approval"]:
+    kind==="liability_waiver"?
+    ["Project Information","Customer Responsibilities","Digital Services & Third-Party Limitations","Materials & Permissions","Liability Acknowledgment","Review & Signature"]:
+    kind==="nda"?
+    ["Confidential Information","Permitted Uses & Disclosure","Information Protection"]:
+    ["Approved Work & Copyright Transfer","Final Payment Verification","Client Acceptance & Owner Approval"];
+  const initialsMarkup='<section><h2>Initial Each Policy Section</h2>'+
+    '<p>Your initials can be suggested from your printed name. Each box stays editable so you may initial sections individually.</p>'+
+    policySections.map((label,i)=>'<label class="initial-row"><span>'+(i+1)+'. '+safe(label)+'</span>'+
+      '<input type="text" class="policy-initials" maxlength="8" placeholder="Initials" aria-label="Initials for '+safe(label)+'"></label>').join("")+
+    '</section>';
   // Mobile-friendly, owner-only signature UX rehearsal. No write endpoint exists:
   // never treat this preview as consent, a binding signature, or signed evidence.
   const signingNonce=crypto.randomUUID().replace(/-/g,"");
-  const signingScript=kind==="liability_waiver"?'<script nonce="'+signingNonce+'">'+
+  const signingScript='<script nonce="'+signingNonce+'">'+
     '(function(){'+
     'const canvas=document.getElementById("signature-pad");'+
+    'const nameField=document.getElementById("signer-name"),typedField=document.getElementById("typed-signature"),stylePreview=document.getElementById("signature-script-preview");'+
+    'function refreshName(){const name=nameField.value.trim(),initials=name.split(/\\s+/).filter(Boolean).map(part=>part[0]).join("").slice(0,8).toUpperCase();document.querySelectorAll(".policy-initials").forEach(el=>{if(!el.dataset.edited)el.value=initials;});}'+
+    'nameField.addEventListener("input",refreshName);'+
+    'document.querySelectorAll(".policy-initials").forEach(el=>el.addEventListener("input",()=>{el.dataset.edited="1";}));'+
+    'typedField.addEventListener("input",()=>{stylePreview.textContent=typedField.value||"Your cursive signature preview";});'+
     'if(!canvas)return;'+
     'const ctx=canvas.getContext("2d");if(!ctx)return;let drawing=false,ink=false,activePointer=null;'+
     'function reset(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;drawing=false;activePointer=null;document.getElementById("signature-status").textContent="Signature area is empty.";}'+
@@ -1254,32 +1305,38 @@ async function ownerAgreementFormPage(request,env){
     '<p>I acknowledge the responsibilities and ordinary project risks described above. Any release or limitation of liability must be consistent with the project agreement and applicable law. This form does not waive liability that cannot legally be waived, including fraud or intentional misconduct.</p>'+
     '<h3>6. Review and Signature</h3>'+
     '<p>I have read this form and had an opportunity to ask questions before signing its final approved version.</p>'+
-    '<div class="signbox"><h3>Try Signing on the Website</h3>'+
-    '<p><strong>Interactive preview only.</strong> Nothing you enter is submitted or stored.</p>'+
-    '<label for="signer-name">Full name</label><input id="signer-name" type="text" maxlength="120" autocomplete="off" placeholder="Full name">'+
-    '<label for="signature-pad">Draw your signature with your finger, stylus, or mouse</label>'+
-    '<canvas id="signature-pad" width="650" height="190" role="img" aria-label="Signature drawing area"></canvas>'+
+    '<p><small>The signing fields are shown below for all required agreements.</small></p></section>':
+    "";
+  const signatureMarkup='<section class="signbox"><h2>Print Name, Initial & Sign Online</h2>'+
+    '<p><strong>Signing preview only.</strong> No signature is saved or submitted.</p>'+
+    '<label for="signer-name">Printed full name</label>'+
+    '<input id="signer-name" type="text" maxlength="120" autocomplete="off" placeholder="Print full name">'+
+    initialsMarkup+
+    '<label for="signature-pad">Draw signature using finger, stylus, or mouse</label>'+
+    '<canvas id="signature-pad" width="650" height="190" role="img" aria-label="Draw your signature"></canvas>'+
     '<button type="button" id="clear-signature">Clear drawing</button>'+
-    '<label for="typed-signature">Or type your signature (accessible alternative)</label>'+
+    '<label for="typed-signature">Or type your signature</label>'+
     '<input id="typed-signature" type="text" maxlength="120" autocomplete="off" placeholder="Type your signature">'+
-    '<label class="ack"><input type="checkbox" id="signer-ack"> I have read and understand this draft form.</label>'+
+    '<p class="script-preview" id="signature-script-preview" aria-live="polite">Your cursive signature preview</p>'+
+    '<label class="ack"><input type="checkbox" id="signer-ack"> I have read this draft form and reviewed each policy section.</label>'+
     '<button type="button" id="preview-signature">Preview Signature — Do Not Submit</button>'+
     '<p id="signature-status" role="status" aria-live="polite">Signature area is empty.</p>'+
-    '<p><small>No signature record or agreement approval is created in this preview.</small></p></div></section>':
-    "";
+    '<p><small>No customer signature or approval is created on this page.</small></p></section>';
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<meta name="robots" content="noindex,nofollow">'+
     '<title>'+safe(cfg.title)+'</title>'+
-    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0;min-width:0;box-sizing:border-box}a{color:#ffb8df}p{overflow-wrap:anywhere}.signbox{background:#2a202c;padding:16px;border-radius:12px}.signbox label{display:block;margin:14px 0 5px}.signbox input[type=text]{box-sizing:border-box;width:100%;padding:12px;border-radius:7px;border:1px solid #d8ac61;font-size:17px}.signbox canvas{width:100%;max-width:100%;height:190px;background:#fff;border:2px solid #d8ac61;border-radius:8px;touch-action:none;display:block;box-sizing:border-box}.signbox button{padding:12px 18px;background:#ff8dca;color:#191019;border:0;border-radius:7px;font-size:16px;margin:12px 8px 6px 0}.ack{display:flex!important;align-items:flex-start;gap:8px}.ack input{margin-top:8px}@media print{.signbox{display:none}}</style>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0;min-width:0;box-sizing:border-box}a{color:#ffb8df}p{overflow-wrap:anywhere}.signbox{background:#2a202c;padding:16px;border-radius:12px}.signbox label{display:block;margin:14px 0 5px}.signbox input[type=text]{box-sizing:border-box;width:100%;padding:12px;border-radius:7px;border:1px solid #d8ac61;font-size:17px}.signbox canvas{width:100%;max-width:100%;height:190px;background:#fff;border:2px solid #d8ac61;border-radius:8px;touch-action:none;display:block;box-sizing:border-box}.signbox button{padding:12px 18px;background:#ff8dca;color:#191019;border:0;border-radius:7px;font-size:16px;margin:12px 8px 6px 0}.ack{display:flex!important;align-items:flex-start;gap:8px}.ack input{margin-top:8px}.initial-row{display:flex!important;align-items:center;justify-content:space-between;gap:12px;margin:12px 0!important;border-bottom:1px solid #70566c;padding:8px 0}.initial-row input{max-width:100px!important;min-width:75px}.service-row{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.script-preview{font-family:"Brush Script MT","Segoe Script","Apple Chancery",cursive;font-size:clamp(27px,5vw,45px);color:#ffd0e7;min-height:65px;overflow-wrap:anywhere}@media print{.signbox{display:none}}</style>'+
     '</head><body>'+
     '<p><a href="/__private/agreement-forms?po='+q+'">All Agreement Forms</a></p>'+
     '<h1>'+safe(cfg.title)+'</h1>'+
     '<p><b>Purchase order:</b> '+safe(po)+'</p>'+
     '<p><b>Customer:</b> '+safe(order.client_name)+'</p>'+
     waiverDraft+
+    quoteMarkup+
     '<section><h2>What this form covers</h2><p>'+safe(cfg.description)+'</p>'+
     '<p><b>When required:</b> '+safe(cfg.when)+'</p></section>'+
+    signatureMarkup+
     '<section><h2>Form Status</h2><p>'+safe(status)+'</p>'+detail+
     '<p>This is a private owner-only preview. Customer forms, electronic signing and notifications are not enabled.</p></section>'+
     (kind==="section_4"?'<p>Final invoice payment verification is not connected to this form yet. Do not send or sign it early.</p>':'')+
