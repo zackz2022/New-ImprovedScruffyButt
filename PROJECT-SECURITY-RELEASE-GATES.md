@@ -18,7 +18,7 @@ This checklist applies to the preview-only project request, purchase-order, agre
 2. Configure Turnstile and Cloudflare firewall rules, exact allowed origin and backend hostname, salted IP rate limiting and private API/Resend/Asana secrets. Do not enable outbound flags until approved.
 3. Run malformed-input, enumeration, forged webhook, replay, wrong signer, double invoice, partial payment, cross-order access and download tests.
 4. Keep current Tally form and live checkout unchanged until full replacement and rollback have been tested.
-5. Enable staged access first, sandbox intake second, and owner-only Resend/Trello-free? No: Asana notifications only when explicit owner approval is recorded.
+5. Enable staged access first, sandbox intake second, and Asana/Resend integrations only after explicit owner approval. The workflow continues to use Asana.
 6. Never assign fixed due dates to reusable task templates; record actual task start and finish timestamps only.
 
 Existing source checked: custom-orders/project-journey-worker.mjs has allowlisted origins, Turnstile verification, disabled-by-default flags, one-time token consumption and salted rate-limit support; existing custom-orders/payment-webhook.mjs validates PayPal event signatures and invoice references. Additional WAF rules, token configuration and runtime tests remain required.
