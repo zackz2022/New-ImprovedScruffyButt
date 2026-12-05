@@ -145,6 +145,29 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
       return respond(project.completion_record, 200, { "Content-Type": "text/plain; charset=utf-8",
         "Content-Disposition": `attachment; filename="${project.purchase_order}-completion-record.txt"` });
     }
+    if (file === "signed-agreement.pdf") {
+      // Access is protected by the owner-only workspace before routing here.
+      // The staged signature migration must be applied before this route works.
+      const record = await db.prepare(`
+        SELECT s.signed_pdf, s.pdf_sha256, s.agreement_sha256
+        FROM custom_order_signature_records AS s
+        JOIN custom_order_purchase_orders AS p
+          ON p.source=s.source AND p.source_id=s.source_id
+        WHERE s.source='tally-live' AND s.source_id=? AND s.revision=?
+          AND p.purchase_order=? AND s.signed_pdf IS NOT NULL
+      `).bind(id, project.revision, project.purchase_order).first();
+      if (!record?.signed_pdf) return respond("Signed agreement PDF not available.", 404);
+      const bytes = new Uint8Array(record.signed_pdf);
+      const actual = await crypto.subtle.digest("SHA-256", bytes);
+      const hex = Array.from(new Uint8Array(actual), value => value.toString(16).padStart(2, "0")).join("");
+      if (hex !== record.pdf_sha256) return respond("Signed agreement integrity check failed.", 409);
+      return respond(bytes, 200, {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${project.purchase_order}-signed-agreement-v${project.revision}.pdf"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store"
+      });
+    }
     if (file === "rights.pdf") {
       if (!project.has_rights_pdf) return respond("Copyright assignment not found.", 404);
       const row = await db.prepare(`
