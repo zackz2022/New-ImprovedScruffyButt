@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Agreement Signing Preview | Scruffy Butt Digital Designs</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+:root{color-scheme:dark}
+.agreement-shell{max-width:850px;margin:2rem auto;padding:0 1rem 3rem}
+.agreement-card{border:1px solid #b79452;background:#21131c;border-radius:16px;padding:clamp(1rem,3vw,2rem);margin:1rem 0}
+.agreement-card h2,.agreement-card h3{color:#f0cd73}
+.agreement-card label{display:block;margin:.8rem 0}
+.agreement-card input:not([type=checkbox],[type=radio]),.agreement-card select,.agreement-card textarea{display:block;width:100%;max-width:100%;min-height:43px;padding:.65rem;background:#130d13;color:#fff;border:1px solid #b79452;border-radius:8px}
+.agreement-card input[type=checkbox],.agreement-card input[type=radio]{width:20px;height:20px;vertical-align:middle}
+.agreement-card fieldset{border:1px solid #8b7181;border-radius:10px;margin:1rem 0;padding:1rem}
+.agreement-card legend{font-weight:bold;color:#f0cd73}
+.agreement-card button{min-height:44px;margin:.3rem}
+.small-notice{font-size:.93rem;color:#ead4df}
+.signature-text{font-family:"Brush Script MT","Segoe Script",cursive;font-size:2rem;min-height:3rem;color:#fff}
+.signature-canvas{display:block;width:100%;height:160px;background:#fff;border:2px solid #bd9b60;border-radius:9px;touch-action:none;cursor:crosshair}
+.agreement-row{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.agreement-row label{margin:.2rem 0}
+.sign-controls{display:flex;gap:.5rem;flex-wrap:wrap}
+#preview-result{white-space:pre-wrap;overflow-wrap:anywhere;background:#130d13;padding:1rem;border-radius:10px}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid #ff80c2;outline-offset:3px}
+@media(max-width:600px){.agreement-row{grid-template-columns:1fr}.agreement-shell{margin:1rem auto}}
+@media print{body{background:white!important;color:black!important}.agreement-card{background:white!important;color:black!important;border:1px solid #777}.agreement-card h2,.agreement-card h3,.agreement-card legend{color:black!important}.agreement-card input,.agreement-card select,.agreement-card textarea{color:black!important;background:white!important}button,.no-print,nav{display:none!important}.signature-text{color:black}.agreement-shell{max-width:none}}
+</style>
+<script type="module" src="agreement-signing-preview.js"></script>
+</head>
+<body class="client-experience">
+<main class="agreement-shell">
+<nav class="no-print"><a href="custom-order-preview.html">← Back to Custom Orders preview</a></nav>
+<h1>🐾 Customer Agreement Signing — Preview</h1>
+<p class="small-notice"><strong>Demonstration only:</strong> This page does not transmit or store signatures, send agreements, take payments, or create a legally completed contract. Use fictional details. Production signing needs authenticated customer access, approved agreement text, tamper-evident records, and secure storage.</p>
+<form id="sign-form">
+<section class="agreement-card">
+<h2>1. Customer and purchase order</h2>
+<div class="agreement-row">
+<label>Customer name <input id="customer-name" required maxlength="100" placeholder="Jamie Example"></label>
+<label>Customer email <input id="customer-email" type="email" required maxlength="180" placeholder="jamie@example.test"></label>
+<label>Purchase order <input id="po" required pattern="SBDD-[0-9]{4}-[A-Z0-9]{8}" placeholder="SBDD-2026-DEMO1234"></label>
+<label>Agreement revision <input id="revision" type="number" min="1" max="999" value="1" required></label>
+</div>
+<fieldset><legend>Services requested (select all that apply)</legend>
+<label><input type="checkbox" name="service" value="website"> Website design</label>
+<label><input type="checkbox" name="service" value="graphics"> Personalized graphics</label>
+<label><input type="checkbox" name="service" value="branding"> Branding kit</label>
+<label><input type="checkbox" name="service" value="corporate"> Corporate or multi-site project</label>
+<label><input type="checkbox" name="service" value="confidential"> Confidential project requiring NDA</label>
+<label><input type="checkbox" name="service" value="transfer"> Request copyright transfer</label>
+</fieldset>
+<div id="forms-needed" role="status" aria-live="polite"></div>
+</section>
+<section class="agreement-card">
+<h2>2. Approved project-specific terms</h2>
+<p>Before production signing, attach the <strong>actual approved Sections 1–3 and privately completed Section 4</strong> for this exact purchase order and revision. This preview is a signing-interface demonstration, not a replacement for those documents.</p>
+<div class="agreement-row">
+<label>Approved project amount (USD) <input id="approved-total" type="number" step=".01" min="0" value="1500.00" required></label>
+<label>Verified PayPal credit (USD, demo only) <input id="paid-credit" type="number" step=".01" min="0" value="0" required></label>
+<label>Included project hours <input id="included-hours" type="number" min="0" step="1" value="24" required></label>
+<label>Additional billable hours <input value="$65/hour, only after approval" readonly></label>
+</div>
+<p id="invoice-total" aria-live="polite"></p>
+</section>
+<section class="agreement-card">
+<h2>3. Policies and individual initials</h2>
+<p>Initial each section after reading the current policies and the complete approved agreement documents. The preview records each section separately.</p>
+<p><a href="policies.html" target="_blank" rel="noopener">Read The Fine Print and Customer Agreement Center</a></p>
+<div id="initial-sections"></div>
+<fieldset><legend>Gallery display permission</legend>
+<label><input type="radio" name="gallery" value="yes" required> Yes — approve credit and gallery display</label>
+<label><input type="radio" name="gallery" value="no"> No — private business use; do not display</label>
+</fieldset>
+<fieldset><legend>AI tools required for requested work</legend>
+<p class="small-notice">If you do not authorize the AI tools needed for the requested work, Scruffy Butt Digital Designs cannot perform that service as proposed.</p>
+<label><input type="radio" name="ai" value="yes" required> Yes — authorize use of AI tools for my project</label>
+<label><input type="radio" name="ai" value="no"> No — do not authorize AI tools</label>
+</fieldset>
+<fieldset><legend>Use of personal photos with AI tools</legend>
+<label><input type="radio" name="photos" value="yes" required> Yes — approve using my provided personal photos with AI tools</label>
+<label><input type="radio" name="photos" value="no"> No — do not use my personal photos with AI tools</label>
+</fieldset>
+<fieldset id="nda-section" hidden><legend>Confidentiality / NDA</legend>
+<p>The signed NDA must include the specific approved confidentiality terms. This preview does not create or replace the NDA.</p>
+<label><input type="checkbox" id="nda-ack"> I will review the separate NDA before signing the final packet</label>
+</fieldset>
+<fieldset id="rights-section"><legend>Copyright assignment</legend>
+<p>A separate copyright transfer form is presented for review unless the customer declines the transfer. A transfer is not completed merely by selecting an option here.</p>
+<label><input type="radio" name="rights" value="review" required> Present copyright transfer agreement for review</label>
+<label><input type="radio" name="rights" value="decline"> Decline copyright transfer</label>
+</fieldset>
+<fieldset><legend>Liability provisions</legend>
+<p>Review the liability provisions in the actual agreement. They cannot exclude rights or liability that law does not permit to be excluded.</p>
+<label><input type="checkbox" id="liability-read" required> I have reviewed the applicable liability provisions</label>
+</fieldset>
+</section>
+<section class="agreement-card">
+<h2>4. Printed name and one final signature</h2>
+<label>Printed legal name <input id="printed-name" required maxlength="100"></label>
+<fieldset><legend>Choose signature style</legend>
+<label><input type="radio" name="sig-style" value="typed" checked> Type cursive signature</label>
+<label><input type="radio" name="sig-style" value="drawn"> Draw signature with finger, stylus or mouse</label>
+</fieldset>
+<div id="typed-box"><label>Type full name to sign <input id="typed-signature" maxlength="100"></label><div id="typed-display" class="signature-text" aria-label="Signature preview"></div></div>
+<div id="drawn-box" hidden><label for="signature-canvas">Draw your signature</label><canvas id="signature-canvas" class="signature-canvas" aria-label="Draw signature"></canvas><button type="button" class="btn btn-secondary" id="clear-signature">Clear signature</button></div>
+<label><input type="checkbox" id="esign-consent" required> I agree to use an electronic signature and understand that signing a real agreement may be legally binding.</label>
+<div class="sign-controls no-print">
+<button type="submit" class="btn btn-primary">Review sample signing record</button>
+<button type="button" id="print-preview" class="btn btn-secondary" disabled>Print / Save PDF Preview</button>
+</div>
+<p id="status-message" role="status"></p>
+</section>
+</form>
+<section class="agreement-card" id="result-panel" hidden>
+<h2>Sample signing record — not filed</h2>
+<pre id="preview-result"></pre>
+<p class="small-notice">No data leaves this browser page. The print function only produces a local demonstration copy and does not confirm identity, acceptance, delivery, or PayPal payment.</p>
+</section>
+</main>
+</body></html>
