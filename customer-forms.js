@@ -23,13 +23,17 @@ function render(){
  for(const d of active){const section=document.createElement('section');section.append(textElement('h3',d.title),textElement('p',d.text));list.append(section);}
  const photos=document.querySelector('#photo-permission');photos.hidden=!s.service.includes('photos');
  for(const radio of form.querySelectorAll('input[name=photos]')){radio.required=!photos.hidden;if(photos.hidden)radio.checked=false;}
- form.elements.items.value=[...s.service.map(v=>'Service: '+v),...requestedAddons().map(v=>'Add-on: '+v)].join('\n')||'No requested services recorded';
+ form.elements.office_customer.value=form.elements.customer.value;
+ form.elements.office_email.value=form.elements.email.value;
+ form.elements.office_phone.value=form.elements.phone.value;
+ form.elements.office_services.value=s.service.join('\n')||'No services requested';
+ form.elements.office_addons.value=requestedAddons().join('\n')||'No add-ons requested';
  summary.hidden=true;
  const aiNo=s.ai==='no';const aiNote=document.querySelector('#ai-warning');
  if(aiNote)aiNote.remove();
  if(aiNo){const note=textElement('p','AI authorization was declined. This request cannot proceed under the current service requirements.');note.id='ai-warning';note.className='notice';list.prepend(note);}
 }
-form.addEventListener('change',render);form.addEventListener('input',e=>{if(e.target.matches('#requested-service-names,#requested-addons'))render();});form.addEventListener('reset',()=>setTimeout(render,0));
+form.addEventListener('change',render);form.addEventListener('input',e=>{if(e.target.matches('#requested-service-names,#requested-addons,input[name=customer],input[name=email],input[name=phone]'))render();});form.addEventListener('reset',()=>setTimeout(render,0));
 document.querySelector('#preview').addEventListener('click',()=>{
  if(!form.reportValidity())return;
  const s=state();summaryText.replaceChildren();
