@@ -22,7 +22,7 @@ function uid() {
 }
 function randomToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
 function response(body,status=200,request=null,env=null) {
   const origin = request?.headers.get("Origin");
@@ -39,7 +39,7 @@ function invalid(status,request,env) {
   return response({error:"Request could not be completed."},status,request,env);
 }
 function emailOK(value) {
-  return value.length<=254 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+  return value.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 function jsonOnly(request,max=8192) {
   const type=request.headers.get("Content-Type")||"";
@@ -125,7 +125,7 @@ async function createAsanaTask(env,order) {
   });
   if (!resp.ok) throw Error("Asana task creation failed");
   const body=await resp.json();
-  if (!/^\\d+$/.test(body.data?.gid||"")) throw Error("Asana returned invalid task");
+  if (!/^\d+$/.test(body.data?.gid||"")) throw Error("Asana returned invalid task");
   return body.data.gid;
 }
 async function intake(request,env) {
@@ -137,7 +137,7 @@ async function intake(request,env) {
   const key=clean(data.submissionKey);
   if (!name||name.length>limits.name||!emailOK(email)||!service||service.length>limits.service||
       !description||description.length>limits.description||
-      (date && !/^\\d{4}-\\d{2}-\\d{2}$/.test(date))||
+      (date && !/^\d{4}-\d{2}-\d{2}$/.test(date))||
       !/^[a-f0-9-]{36}$/i.test(key)) return invalid(400,request,env);
   if (!(await turnstile(data.turnstileToken,request,env))) return invalid(403,request,env);
   const timestamp=new Date().toISOString();
