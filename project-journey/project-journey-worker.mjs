@@ -1212,7 +1212,29 @@ async function ownerAgreementFormPage(request,env){
     "Not received";
   const detail=result?"<p><b>Latest version:</b> "+safe(result.revision)+"</p>":"";
   const q=encodeURIComponent(po);
-  // Owner-only draft. Signature lines are plain text: not a working signing form.
+  // Mobile-friendly, owner-only signature UX rehearsal. No write endpoint exists:
+  // never treat this preview as consent, a binding signature, or signed evidence.
+  const signingNonce=crypto.randomUUID().replace(/-/g,"");
+  const signingScript=kind==="liability_waiver"?'<script nonce="'+signingNonce+'">'+
+    '(function(){'+
+    'const canvas=document.getElementById("signature-pad");'+
+    'if(!canvas)return;'+
+    'const ctx=canvas.getContext("2d");let drawing=false,ink=false;'+
+    'function reset(){ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;document.getElementById("signature-status").textContent="Signature area is empty.";}'+
+    'function point(ev){const b=canvas.getBoundingClientRect();return {x:(ev.clientX-b.left)*canvas.width/b.width,y:(ev.clientY-b.top)*canvas.height/b.height};}'+
+    'canvas.addEventListener("pointerdown",function(e){drawing=true;canvas.setPointerCapture(e.pointerId);const p=point(e);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineWidth=3;ctx.lineCap="round";ctx.strokeStyle="#191919";ctx.lineTo(p.x+.3,p.y+.3);ctx.stroke();ink=true;e.preventDefault();});'+
+    'canvas.addEventListener("pointermove",function(e){if(!drawing)return;const p=point(e);ctx.lineTo(p.x,p.y);ctx.stroke();e.preventDefault();});'+
+    'function end(){drawing=false;} canvas.addEventListener("pointerup",end);canvas.addEventListener("pointercancel",end);'+
+    'document.getElementById("clear-signature").addEventListener("click",reset);'+
+    'document.getElementById("preview-signature").addEventListener("click",function(){'+
+    'const name=document.getElementById("signer-name").value.trim();const agreed=document.getElementById("signer-ack").checked;'+
+    'const typed=document.getElementById("typed-signature").value.trim();'+
+    'const status=document.getElementById("signature-status");'+
+    'if(name.length<2||!agreed||(!ink&&typed.length<2)){status.textContent="Enter your name, acknowledge the terms, and draw or type a signature.";return;}'+
+    'status.textContent="Preview complete. This signature has NOT been submitted, saved, or accepted. Signing will be enabled only after customer identity verification and legal approval.";'+
+    '});'+
+    '})();</script>':"";
+  // Owner-only liability draft with an interactive, UNSAVED sample signature pad.
   const waiverDraft=kind==="liability_waiver"?
     '<section aria-label="Liability Waiver draft"><h2>Customer Liability Waiver &amp; Acknowledgment</h2>'+
     '<p><strong>DRAFT — For legal review. Not approved for customer signing.</strong></p>'+
@@ -1232,15 +1254,24 @@ async function ownerAgreementFormPage(request,env){
     '<p>I acknowledge the responsibilities and ordinary project risks described above. Any release or limitation of liability must be consistent with the project agreement and applicable law. This form does not waive liability that cannot legally be waived, including fraud or intentional misconduct.</p>'+
     '<h3>6. Review and Signature</h3>'+
     '<p>I have read this form and had an opportunity to ask questions before signing its final approved version.</p>'+
-    '<p><b>Customer Signature:</b> __________________________________</p>'+
-    '<p><b>Date Signed:</b> ____________________</p>'+
-    '<p><small>No signature can be submitted on this preview page.</small></p></section>':
+    '<div class="signbox"><h3>Try Signing on the Website</h3>'+
+    '<p><strong>Interactive preview only.</strong> Nothing you enter is submitted or stored.</p>'+
+    '<label for="signer-name">Full name</label><input id="signer-name" type="text" maxlength="120" autocomplete="off" placeholder="Full name">'+
+    '<label for="signature-pad">Draw your signature with your finger, stylus, or mouse</label>'+
+    '<canvas id="signature-pad" width="650" height="190" role="img" aria-label="Signature drawing area"></canvas>'+
+    '<button type="button" id="clear-signature">Clear drawing</button>'+
+    '<label for="typed-signature">Or type your signature (accessible alternative)</label>'+
+    '<input id="typed-signature" type="text" maxlength="120" autocomplete="off" placeholder="Type your signature">'+
+    '<label class="ack"><input type="checkbox" id="signer-ack"> I have read and understand this draft form.</label>'+
+    '<button type="button" id="preview-signature">Preview Signature — Do Not Submit</button>'+
+    '<p id="signature-status" role="status" aria-live="polite">Signature area is empty.</p>'+
+    '<p><small>No signature record or agreement approval is created in this preview.</small></p></div></section>':
     "";
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<meta name="robots" content="noindex,nofollow">'+
     '<title>'+safe(cfg.title)+'</title>'+
-    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}a{color:#ffb8df}p{overflow-wrap:anywhere}</style>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:22px;background:#18121b;color:#fff}h1{color:#ff8dca;font-size:1.55rem}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}a{color:#ffb8df}p{overflow-wrap:anywhere}.signbox{background:#2a202c;padding:16px;border-radius:12px}.signbox label{display:block;margin:14px 0 5px}.signbox input[type=text]{box-sizing:border-box;width:100%;padding:12px;border-radius:7px;border:1px solid #d8ac61;font-size:17px}.signbox canvas{width:100%;max-width:100%;height:190px;background:#fff;border:2px solid #d8ac61;border-radius:8px;touch-action:none;display:block;box-sizing:border-box}.signbox button{padding:12px 18px;background:#ff8dca;color:#191019;border:0;border-radius:7px;font-size:16px;margin:12px 8px 6px 0}.ack{display:flex!important;align-items:flex-start;gap:8px}.ack input{margin-top:8px}@media print{.signbox{display:none}}</style>'+
     '</head><body>'+
     '<p><a href="/__private/agreement-forms?po='+q+'">All Agreement Forms</a></p>'+
     '<h1>'+safe(cfg.title)+'</h1>'+
@@ -1253,10 +1284,11 @@ async function ownerAgreementFormPage(request,env){
     '<p>This is a private owner-only preview. Customer forms, electronic signing and notifications are not enabled.</p></section>'+
     (kind==="section_4"?'<p>Final invoice payment verification is not connected to this form yet. Do not send or sign it early.</p>':'')+
     '<p><a href="/__private/invoice-review?po='+q+'">Return to purchase order review</a></p>'+
+    signingScript+
     '</body></html>';
   return new Response(html,{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8",
-    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none'",
+    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'",
     "Vary":"Cookie"}});
 }
 async function ownerAgreementFormsIndex(request,env){
