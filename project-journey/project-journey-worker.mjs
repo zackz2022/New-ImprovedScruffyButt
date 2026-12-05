@@ -864,7 +864,7 @@ async function ownerInvoiceReviewPage(request,env) {
     if(!/^SBDD-20\d{2}-\d{7}$/.test(po))result="<p>Invalid purchase order format.</p>";
     else {
       const order=await env.JOURNEY_DB.prepare(
-        "SELECT id,purchase_order,client_email,service,stage FROM journey_orders WHERE purchase_order=?"
+        "SELECT id,purchase_order,client_name,client_email,service,stage,requested_work FROM journey_orders WHERE purchase_order=?"
       ).bind(po).first();
       if(!order)result="<p>Purchase order not found.</p>";
       else {
@@ -895,8 +895,37 @@ async function ownerInvoiceReviewPage(request,env) {
           q.revision===i.revision && q.phase===i.phase)).map(i=>
           "<section><p>Registered "+safe(i.phase)+" invoice: "+safe(i.invoice_id)+"</p></section>"
         ).join("");
-        result="<h2>PO "+safe(po)+"</h2><p>"+safe(order.service)+" / "+safe(order.stage)+"</p>"+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical;
+        let requested="<p>No structured service selections recorded.</p>";
+        try {
+          const work=JSON.parse(order.requested_work||"[]");
+          if(Array.isArray(work)&&work.length)requested="<ul>"+work.map(x=>
+            "<li>"+safe(x.name)+" (quantity "+safe(x.quantity)+")"+
+            (Array.isArray(x.addOns)?"<ul>"+x.addOns.map(a=>"<li>"+safe(a.name)+
+              " (quantity "+safe(a.quantity)+")</li>").join("")+"</ul>":"")+"</li>"
+          ).join("")+"</ul>";
+        }catch{}
+        const enabled=env.JOURNEY_ENABLE_QUOTE_APPROVALS==="true";
+        const existing= (invoices.results||[]).some(i=>i.phase==="upfront"&&i.revision===1);
+        const disabled=!enabled||existing;
+        const approval='<section><h3>Owner quote approval</h3>'+
+          '<p>Review the original customer request and approved agreement before entering any price. '+
+          'Pricing, discounts and deposits are NOT automatically recalculated here.</p>'+
+          (existing?'<p>This PO already has an upfront invoice. Duplicate approval is blocked.</p>':'')+
+          '<form method="post" action="/__private/approve-sandbox-quote">'+
+          '<input type="hidden" name="po" value="'+safe(po)+'">'+
+          '<label>Invoice phase<select name="phase" required><option value="upfront">Upfront</option><option value="final">Final</option></select></label>'+
+          '<label>Revision<input type="number" name="revision" min="1" max="999" value="1" required></label>'+
+          '<label>Approved description<input name="description" maxlength="200" required placeholder="Approved project services"></label>'+
+          '<label>Approved amount USD<input name="amount" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{2})?" required placeholder="100.00"></label>'+
+          '<label>Signed quote/agreement reference<input name="agreementRef" maxlength="100" required placeholder="Approval reference"></label>'+
+          '<label><input name="confirmed" type="checkbox" value="yes" required> I verified the customer approval and existing pricing/deposit rules.</label>'+
+          '<button type="submit" '+(disabled?'disabled':'')+'>Approve Sandbox quote</button>'+
+          (!enabled?'<p>Approval saving is disabled until the pricing and owner-authorization checks pass.</p>':'')+
+          '</form></section>';
+        result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
+          " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
+          "</p><h3>Requested services</h3>"+requested+
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+approval;
       }
     }
   }
@@ -905,7 +934,7 @@ async function ownerInvoiceReviewPage(request,env) {
     '<meta name="robots" content="noindex,nofollow"><title>Private Invoice Review</title>'+
     '<style>body{font:17px/1.5 system-ui,sans-serif;max-width:720px;margin:auto;padding:20px;background:#18121b;color:#fff;overflow-wrap:anywhere}'+
     'h1{color:#ff8dca}section{border:1px solid #d8ac61;border-radius:12px;padding:15px;margin:14px 0}'+
-    'input{font:inherit;padding:11px;width:95%;margin:8px 0}button{font:inherit;padding:12px;background:#ff8dca;border:0;border-radius:8px}</style>'+
+    'input,select{font:inherit;padding:11px;max-width:95%;margin:8px 0}input:not([type=checkbox]),select{width:95%}label{display:block;margin-top:10px}button{font:inherit;padding:12px;background:#ff8dca;border:0;border-radius:8px}button:disabled{opacity:.55}</style>'+
     '</head><body><h1>Scruffy Butt | Private Invoice Review</h1>'+
     '<p>Sandbox only. No invoices are approved, created, paid, or sent on this page.</p>'+
     '<form method="get"><label for="po">Purchase order</label>'+
@@ -917,6 +946,55 @@ async function ownerInvoiceReviewPage(request,env) {
     "X-Frame-Options":"DENY","Vary":"Cookie"}});
 }
 
+async function ownerApproveSandboxQuote(request,env) {
+  const url=new URL(request.url);
+  if(request.method!=="POST"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
+    env.JOURNEY_ENABLE_QUOTE_APPROVALS!=="true"||
+    env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_DB)return invalid(404,request,env);
+  if(request.headers.get("Origin")!==url.origin ||
+    request.headers.get("Sec-Fetch-Site")!=="same-origin" ||
+    !(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get("Content-Type")||""))
+    return invalid(400,request,env);
+  const body=await request.text();
+  if(body.length>4096)return invalid(400,request,env);
+  const data=new URLSearchParams(body);
+  const keys=["po","phase","revision","description","amount","agreementRef","confirmed"];
+  if([...data.keys()].some(k=>!keys.includes(k))||keys.some(k=>data.getAll(k).length!==1))
+    return invalid(400,request,env);
+  const po=data.get("po"),phase=data.get("phase"),rev=Number(data.get("revision"));
+  const desc=(data.get("description")||"").trim(),ref=(data.get("agreementRef")||"").trim();
+  const money=data.get("amount")||"";
+  if(!/^SBDD-20\d{2}-\d{7}$/.test(po||"")||!["upfront","final"].includes(phase)||
+    !Number.isInteger(rev)||rev<1||rev>999||desc.length<3||desc.length>200||
+    !/^[A-Za-z0-9._:/ -]{3,100}$/.test(ref)||data.get("confirmed")!=="yes"||
+    !/^[1-9]\d{0,6}\.\d{2}$/.test(money))return invalid(400,request,env);
+  const [whole,fraction]=money.split(".");
+  const cents=Number(whole)*100+Number(fraction);
+  const db=env.JOURNEY_DB;
+  const order=await db.prepare("SELECT id,purchase_order,client_email FROM journey_orders WHERE purchase_order=?")
+    .bind(po).first();
+  if(!order)return invalid(404,request,env);
+  const prior=await db.prepare("SELECT invoice_id FROM journey_payment_invoices WHERE order_id=? AND revision=? AND phase=?")
+    .bind(order.id,rev,phase).first();
+  if(prior)return invalid(409,request,env);
+  const lines=[{name:desc,quantity:1,unitCents:cents}];
+  const quoteId="SBDD-APPROVED:"+po+":"+rev+":"+phase+":"+ref;
+  try {
+    paypalDraftFromApprovedQuote({order,approvedQuote:{quoteId,purchaseOrder:po,
+      approvalStatus:"approved",ownerApprovedAt:new Date().toISOString(),
+      revision:rev,phase,currency:"USD",expectedCents:cents,lines}});
+  }catch{return invalid(400,request,env);}
+  const ownerEmail=env.JOURNEY_ALLOWED_OWNER_EMAIL;
+  if(!ownerEmail)return invalid(503,request,env);
+  const result=await db.prepare(
+    "INSERT OR IGNORE INTO journey_approved_invoice_quotes(order_id,revision,phase,quote_id,purchase_order,currency,expected_cents,approved_lines_json,owner_approved_at,owner_approved_by,created_at) VALUES(?,?,?,?,?,'USD',?,?,?,?,?)"
+  ).bind(order.id,rev,phase,quoteId,po,cents,JSON.stringify(lines),
+    new Date().toISOString(),ownerEmail,new Date().toISOString()).run();
+  if(result.meta?.changes!==1)return invalid(409,request,env);
+  return Response.redirect(url.origin+"/__private/invoice-review?po="+encodeURIComponent(po),303);
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
@@ -925,6 +1003,7 @@ export default {
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
+    if(url.pathname==="/__private/approve-sandbox-quote")return ownerApproveSandboxQuote(request,env);
     if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
     if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
