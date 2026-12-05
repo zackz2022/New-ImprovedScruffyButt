@@ -4,7 +4,7 @@
 <meta name="description" content="Plan a custom project directly with Scruffy Butt Digital Designs.">
 <link rel="canonical" href="https://www.scruffybuttdigitaldesigns.com/request.html">
 <link rel="icon" href="logo.png" type="image/png"><link rel="stylesheet" href="styles.css">
-<style>main{max-width:850px;margin:3rem auto;padding:1.5rem} .notice{border:2px solid #d4af37;border-radius:14px;padding:1.5rem;background:#170c17;color:#fff8ef} .notice h1{color:#f0cd68} .notice a{color:#ff9bd0} .request-actions{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1rem}</style></head>
+<style>main{max-width:850px;margin:3rem auto;padding:1.5rem} .notice{border:2px solid #d4af37;border-radius:14px;padding:1.5rem;background:#170c17;color:#fff8ef} .notice h1{color:#f0cd68} .notice a{color:#ff9bd0} .request-actions{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1rem} #direct-request-form{display:grid;gap:.75rem} #direct-request-form label{font-weight:700;color:#f0cd68} #direct-request-form input,#direct-request-form select,#direct-request-form textarea{padding:.8rem;border-radius:8px;border:1px solid #d4af37;background:#fff;color:#151015;width:100%;max-width:100%;font:inherit} #direct-request-form button:disabled{opacity:.55;cursor:not-allowed}</style></head>
 <body><main><div class="notice"><h1>Start Your Custom Design Request</h1>
 <p>We're transitioning to Scruffy Butt's secure, first-party order and electronic-signature system. The online submission service is not accepting completed forms yet.</p>
 <p>You can plan your project on our website or contact us directly. We will confirm the approved scope, pricing and purchase order before work begins.</p>
@@ -13,4 +13,18 @@
 <a class="btn btn-secondary" href="mailto:celestehannah@mail.scruffybuttdigitaldesigns.com?subject=Scruffy%20Butt%20Custom%20Design%20Inquiry">Email Your Inquiry</a>
 <a class="btn btn-secondary" href="services.html">View Services</a></div>
 <p><small>For privacy, do not email payment-card details, identity documents or sensitive personal photos. No order number is created simply by opening this page.</small></p>
-</div></main><script type="module">import "./submission-feedback.js";</script></body></html>
+</div><section aria-labelledby="request-heading" class="notice" style="margin-top:1.2rem"><h2 id="request-heading">Custom Project Inquiry</h2>
+<p id="request-config-status" role="status">Secure online submissions are being prepared.</p>
+<form id="direct-request-form" autocomplete="on">
+<label for="client-name">Client name</label><input id="client-name" name="clientName" maxlength="150" minlength="2" autocomplete="name" required>
+<label for="client-email">Email address</label><input id="client-email" name="email" type="email" maxlength="254" autocomplete="email" required>
+<label for="service-select">Requested service</label><select id="service-select" name="serviceSelection" required>
+<option value="">Select a service</option><option>Website Design</option><option>Graphic Design</option><option>Brand Identity Kit</option><option>Logo Design</option><option>Corporate Design</option><option>Digital Book or Author Assets</option><option>Event and Merchandise Design</option><option>Other Custom Design</option>
+</select>
+<label for="project-description">Project description</label><textarea id="project-description" name="projectDescription" minlength="4" maxlength="4000" rows="5" required placeholder="What would you like created?"></textarea>
+<label for="customizations">Optional customizations</label><textarea id="customizations" name="customizations" maxlength="1500" rows="3"></textarea>
+<label for="delivery-date">Preferred completion date (optional; subject to approval)</label><input id="delivery-date" type="date" name="requestedDeliveryDate">
+<div id="turnstile-challenge" class="cf-turnstile" aria-label="Security verification"></div>
+<button type="submit" class="btn btn-primary" disabled>Submit Secure Request</button>
+<p><small>Submitting an inquiry does not establish a contract, guarantee an estimated price or collect payment. Approved terms are confirmed separately.</small></p>
+</form></section></main><script type="module" src="request-direct.js"></script></body></html>
