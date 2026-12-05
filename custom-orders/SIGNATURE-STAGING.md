@@ -216,3 +216,31 @@ invite-bound cookie/session initiation, verify document labels and required
 appendices against that source, thoroughly test D1 one-time consumption
 and concurrency, and perform mobile/desktop and privacy reviews. The
 email verification page's upstream secure context remains to be built.
+
+## Immutable owner-approved document storage (preview branch)
+
+`approved-documents-schema.sql` adds private D1 tables for one approved
+document set per purchase order and revision. The PDF files, their sequence,
+individual SHA-256 hashes, approved total and included hours are bound to
+the overall signing manifest. Section 4 remains unique to each approved
+job. Changes require a newly approved revision, not an overwrite.
+
+The internal `saveOwnerApprovedDocuments` function must be called
+**only from owner-authenticated, owner-authorized tooling** after
+approving Sections 1–3, private Section 4 and any required attachments.
+It does not provide a public upload endpoint. Each stored PDF is capped
+at 1.5 MB for this D1 staging implementation.
+
+`loadOwnerApprovedDocuments` checks that the invitation remains current,
+retrieves the private documents in their approved sequence and rejects
+altered PDFs and manifest mismatches. `approved-review-adapter.mjs`
+connects this loader to the protected review handler; it is intentionally
+not mounted on the public Worker.
+
+**Setup/testing:** Apply `schema.sql`, `signature-schema.sql` and
+`approved-documents-schema.sql` to a separate test D1 database
+with foreign-key enforcement enabled. Test storing and reading
+fictional PDFs and verify invite concurrency/revocation. These schema
+changes have not been applied to production or tested with D1.
+An authenticated invite/session bootstrap and delivery pipeline remain
+necessary before real customer activation.
