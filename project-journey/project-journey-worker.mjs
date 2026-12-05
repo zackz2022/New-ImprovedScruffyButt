@@ -993,15 +993,23 @@ async function ownerAgreementReview(request,env) {
   const now=new Date().toISOString();
   const reviewer=env.JOURNEY_ALLOWED_OWNER_EMAIL;
   if(!reviewer)return invalid(503,request,env);
-  const update=await env.JOURNEY_DB.prepare(
-    "UPDATE journey_agreement_evidence SET verification_state=?,verified_at=?,verified_by=? "+
-    "WHERE order_id=? AND revision=? AND agreement_kind=? AND document_sha256=? AND verification_state='received'"
-  ).bind(decision,decision==="verified"?now:null,decision==="verified"?reviewer:null,
-    row.order_id,params.revision,params.kind,row.document_sha256).run();
-  if(update.meta?.changes!==1)return invalid(409,request,env);
-  await env.JOURNEY_DB.prepare(
-    "INSERT INTO journey_agreement_reviews(order_id,revision,agreement_kind,document_sha256,decision,reviewer,reviewed_at,review_note) VALUES(?,?,?,?,?,?,?,?)"
-  ).bind(row.order_id,params.revision,params.kind,row.document_sha256,decision,reviewer,now,note).run();
+  // D1 batch uses a transactional commit: evidence state and audit record move together.
+  const updates=await env.JOURNEY_DB.batch([
+    env.JOURNEY_DB.prepare(
+      "UPDATE journey_agreement_evidence SET verification_state=?,verified_at=?,verified_by=? "+
+      "WHERE order_id=? AND revision=? AND agreement_kind=? AND document_sha256=? AND verification_state='received'"
+    ).bind(decision,decision==="verified"?now:null,decision==="verified"?reviewer:null,
+      row.order_id,params.revision,params.kind,row.document_sha256),
+    env.JOURNEY_DB.prepare(
+      "INSERT INTO journey_agreement_reviews(order_id,revision,agreement_kind,document_sha256,decision,reviewer,reviewed_at,review_note) "+
+      "SELECT order_id,revision,agreement_kind,document_sha256,?,?,?,? FROM journey_agreement_evidence "+
+      "WHERE order_id=? AND revision=? AND agreement_kind=? AND document_sha256=? AND verification_state=? "+
+      "AND ((?='verified' AND verified_at=?) OR (?='rejected' AND verified_at IS NULL))"
+    ).bind(decision,reviewer,now,note,row.order_id,params.revision,params.kind,
+      row.document_sha256,decision,decision,now,decision)
+  ]);
+  if(updates[0]?.meta?.changes!==1 || updates[1]?.meta?.changes!==1)
+    return response({status:"review-conflict-or-already-recorded"},409,request,env);
   return Response.redirect(url.origin+"/__private/invoice-review?po="+encodeURIComponent(params.po),303);
 }
 
