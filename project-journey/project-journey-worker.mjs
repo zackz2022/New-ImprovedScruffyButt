@@ -1192,12 +1192,12 @@ async function ownerAgreementFormPage(request,env){
     },
     nda:{
       title:"Confidentiality Agreement (NDA)",
-      when:"Only when the selected project requires a confidentiality agreement",
+      when:"Automatically added when the customer selects Yes for confidentiality on the main form",
       description:"Explains how confidential business, project, and customer information must be protected and who may share it."
     },
     section_4:{
       title:"Copyright Transfer & Final Project Release Form",
-      when:"After the final balance invoice is fully paid and payment independently verified",
+      when:"Included for every customer unless they select No on the main form. Sent only after final balance payment is independently verified",
       description:"This is NOT part of the initial agreement. After verified final payment, the form will be prepared with the purchase order, date, client name, requested services, customizations and add-ons. The client completes remaining fields and signs, then the owner reviews, approves, and signs."
     }
   }[kind];
@@ -1247,8 +1247,8 @@ async function ownerAgreementFormsIndex(request,env){
     '<h1>Agreement Forms</h1><p>Purchase order: '+safe(po)+'</p>'+
     '<p>Each agreement has its own page, instructions and status. This is a private preview only.</p>'+
     link('sections_1_3','Customer Policies & Project Agreement','Initial customer project policies and approvals')+
-    link('nda','Confidentiality Agreement (NDA)','Only when a project requires a confidentiality agreement')+
-    link('section_4','Copyright Transfer & Final Project Release Form','Available only after the remaining balance is paid and payment independently verified')+
+    link('nda','Confidentiality Agreement (NDA)','Automatically added only when the customer selects Yes on the main form')+
+    link('section_4','Copyright Transfer & Final Project Release Form','Included by default unless declined on the main form; sent only after verified remaining-balance payment')+
     '</body></html>';
   return new Response(html,{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8",
@@ -1412,10 +1412,12 @@ async function ownerInvoiceReviewPage(request,env) {
         const agreementPanel='<section><h3>Agreement Forms</h3>'+evidenceMarkup+
           '<p>Only signed forms that have been reviewed and approved meet the agreement requirements. '+
           'Uploading a form does not mean it has been approved.</p></section>';
-        // Owner-only read-only preview. Condition choices are deliberately NOT saved
-        // as customer authorizations or signature requirements.
-        const section4Preview=url.searchParams.get("section4")==="yes";
-        const ndaPreview=url.searchParams.get("nda")==="yes";
+        // Owner preview only: original main-form answers must be persisted and
+        // verified before any automatic customer dispatch is enabled.
+        // Copyright transfer is the DEFAULT unless the customer explicitly declines it.
+        // NDA is required only when the customer opted in on the main form.
+        const section4Preview=true;
+        const ndaPreview=false;
         const latestFormStatus=kind=>{
           const rows=evidence.filter(e=>e.agreement_kind===kind).sort((a,b)=>b.revision-a.revision);
           return rows.length?(rows[0].verification_state==="verified"?"Approved":
@@ -1426,28 +1428,13 @@ async function ownerInvoiceReviewPage(request,env) {
           '<p>'+safe(detail)+'</p></li>';
         const formPlan='<section><h3>Agreement Forms — Separate Pages</h3>'+
           '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">Open all Agreement Forms</a></p>'+
-          '<p>Preview which forms a customer would receive. These choices are not saved or sent.</p>'+
-          '<form method="get" action="/__private/invoice-review">'+
-          '<input type="hidden" name="po" value="'+safe(po)+'">'+
-          '<label>Does this project require a copyright transfer after final payment?<select name="section4">'+
-          '<option value="no"'+(!section4Preview?' selected':'')+'>No</option>'+
-          '<option value="yes"'+(section4Preview?' selected':'')+'>Yes</option>'+
-          '</select></label>'+
-          '<label>Does this job require a confidentiality agreement (NDA)?<select name="nda">'+
-          '<option value="no"'+(!ndaPreview?' selected':'')+'>No</option>'+
-          '<option value="yes"'+(ndaPreview?' selected':'')+'>Yes</option>'+
-          '</select></label>'+
-          '<button type="submit">Preview Required Forms</button></form>'+
+          '<p>Forms are selected by the answers on the main customer form. The customer is not asked again here.</p>'+
           '<ul>'+
           previewRow('Customer Policies & Project Agreement','sections_1_3',true,
-            'Explains project terms, payment and service policies, privacy choices, and permissions for AI tools and portfolio use. Reviewed during the initial agreement process.')+
-          previewRow('Confidentiality Agreement (NDA)','nda',ndaPreview,
-            'Sets rules for keeping confidential project information private. Included when the job requires it.')+
-          previewRow('Copyright Transfer & Final Project Release Form','section_4',section4Preview,
-            'Sent only after the remaining-balance invoice is paid and payment independently verified. Project details are prefilled; the customer completes and signs, then the owner reviews, approves, and signs.')+
-          '</ul><p>The copyright transfer form is not part of the initial agreement packet. '+
-          'Final-payment verification and signatures are separate required steps. '+
-          'These preview choices are not saved or sent to customers.</p></section>';
+            'Included for every customer as the initial project policies and permissions form.')+
+          '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=nda"><b>Confidentiality Agreement (NDA)</b></a> — Added automatically when the customer selects Yes on the main form.</li>'+
+          '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=section_4"><b>Copyright Transfer & Final Project Release Form</b></a> — Included by default unless the customer selects No on the main form. Sent only after the remaining-balance invoice is fully paid and payment independently verified.</li>'+
+          '</ul><p>This is an owner-only informational preview; original main-form answers are not yet connected to this Sandbox order. No forms are automatically sent or signed.</p></section>';
         const hasApprovedSnapshot=(quotes.results||[]).length>0;
         const readiness='<section><h3>Invoice readiness</h3><ul>'+
           '<li>Purchase order registered: Yes</li>'+
