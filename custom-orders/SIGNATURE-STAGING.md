@@ -193,3 +193,26 @@ set hash checks, strict request limits, consent validation and server-side PDF
 assembly/storage through `finalizeVerifiedCustomerSignature`. Drawing a
 signature with a stylus/finger is not yet implemented on this private page;
 the earlier public-facing demonstration must not be used for real signatures.
+
+## Private agreement review route (preview branch)
+
+`agreement-review-route.mjs` is an **unmounted internal handler** for
+`/signing/review`, `/signing/document/:index` and `/signing/complete`.
+It requires an already authenticated invite-bound context, an HttpOnly
+verified-email session cookie, D1 invite checks, and exact owner-approved
+manifest hashing before serving any PDF or taking a signature.
+
+The host must implement `loadOwnerApprovedDocuments(inviteId)` using
+private server-side storage, never browser fields or public downloads. It
+must also construct `context` with the authenticated customer email,
+name, invitation ID/token and CSRF secret solely from protected server
+state. The handler parses choices, validates CSRF, then calls the private
+signature finalizer. It returns only a filing acknowledgment—not signed
+agreement bytes, payment information, or authentication secrets.
+
+**The route is not mounted, tested end-to-end or deployed.** Before
+enabling it, add a real protected owner-approved document source and
+invite-bound cookie/session initiation, verify document labels and required
+appendices against that source, thoroughly test D1 one-time consumption
+and concurrency, and perform mobile/desktop and privacy reviews. The
+email verification page's upstream secure context remains to be built.
