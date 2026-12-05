@@ -609,12 +609,56 @@ async function paypalPrivateHealth(env,request){
     "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
   }});
 }
+async function paypalPrivateInvoiceLookup(env,request){
+  if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox")
+    return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const headers={...commonHeaders,"Content-Type":"application/json; charset=utf-8",
+    "Cache-Control":"no-store","Vary":"Cookie"};
+  try{
+    const token=await paypalAuth(env);
+    const matches=[];
+    for(let page=1;page<=3;page++){
+      const response=await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices?page="+page+
+        "&page_size=100&total_required=true",{
+        method:"GET",headers:{"Authorization":"Bearer "+token},
+        redirect:"manual",signal:AbortSignal.timeout(8000)
+      });
+      if(!response.ok)return new Response(JSON.stringify({status:"paypal-invoice-list-unavailable",
+        http_status:response.status}),{status:502,headers});
+      const listing=await response.json();
+      for(const item of listing.items||[]){
+        const number=String(item.detail?.invoice_number||item.invoice_number||"");
+        if(number==="0003"&&/^INV2-[A-Z0-9-]{8,60}$/.test(item.id||"")){
+          const details=await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices/"+item.id,{
+            method:"GET",headers:{"Authorization":"Bearer "+token},
+            redirect:"manual",signal:AbortSignal.timeout(8000)
+          });
+          if(details.ok){
+            const invoice=await details.json();
+            matches.push({invoice_id:invoice.id,invoice_number:invoice.detail?.invoice_number,
+              status:invoice.status,currency:invoice.amount?.currency_code,
+              amount:invoice.amount?.value,due:invoice.due_amount?.value,
+              purchase_order_reference:invoice.detail?.reference||null});
+          }
+        }
+      }
+      if(page>=Number(listing.total_pages||1))break;
+    }
+    return new Response(JSON.stringify({status:"lookup-complete",matches}),{status:200,headers});
+  }catch{
+    return new Response(JSON.stringify({status:"paypal-invoice-lookup-error"}),
+      {status:503,headers});
+  }
+}
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
     // Provider endpoints bypass browser Origin checks but require authenticated signatures.
     if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
+    if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
+        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
     if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateHealth(env,request);
     if ((url.pathname==="/__private/asana-check" || url.pathname==="/__private/asana-check-v2") && request.method==="GET" &&
