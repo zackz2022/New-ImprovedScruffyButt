@@ -133,3 +133,22 @@ restriction with a production-approved verified-delivery route, enforce
 recipient identity and abuse limits, and integrate the verification form
 without returning signing sessions to untrusted clients. A customer-typed
 email address does not establish identity.
+
+## Private verification form (staging only)
+
+`signing-code-page.mjs` renders the iPhone/Android/desktop code-entry
+screen, with one-time-code autofill, accessible status messages and
+locked/expired states. It has a restrictive CSP, no third-party assets,
+no analytics, no-cache headers and no signing secrets in HTML. The form
+POSTs to the relative private path `/signing/verify-code`. **That endpoint
+has not been implemented or registered**, so this is not yet an active
+customer flow.
+
+A trusted Worker router must validate an invite-specific, HttpOnly,
+Secure, SameSite session cookie before rendering. It must generate
+and verify CSRF tokens, enforce server-side attempts, validate the code
+with `verifyEmailChallenge`, then establish a protected signing session
+without putting it in a query string or untrusted browser storage.
+State changes (expired/locked/verified) must be read from D1, never
+trusted from request parameters. The verified session must remain bound
+to exactly one invite and its approved document manifest.
