@@ -33,11 +33,12 @@ export function submissionRateLimitResponse(error){
 // Replays are idempotent, not additional accepted requests.
 // This gate must be global (one Durable Object instance) to cover all IPs.
 export async function admitWebsiteSubmission(storage,{
- submissionId,projectHash=null,now=Date.now()
+ submissionId,projectHash=null,idempotencyHash=null,now=Date.now()
 }={}){
  if(!storage||typeof storage.transaction!=="function"||
     !KEY.test(submissionId||"")||!Number.isSafeInteger(now)||now<0||
-    (projectHash!==null&&!DIGEST.test(projectHash)))
+    (projectHash!==null&&!DIGEST.test(projectHash))||
+    (idempotencyHash!==null&&!DIGEST.test(idempotencyHash)))
   throw new TypeError("Verified first-party submission required");
  return storage.transaction(async tx=>{
   // Deduplication is evaluated BEFORE rate limiting. Five clicks with
@@ -47,10 +48,23 @@ export async function admitWebsiteSubmission(storage,{
   const live=recent.filter(e=>e&&DIGEST.test(e.hash||"")&&
     KEY.test(e.id||"")&&Number.isSafeInteger(e.at)&&
     e.at>now-DUPLICATE_WINDOW_MS&&e.at<=now);
+  const keys=(await tx.get("recent-idempotency-keys"))||[];
+  if(!Array.isArray(keys))throw new Error("Idempotency ledger invalid");
+  const activeKeys=keys.filter(e=>DIGEST.test(e.hash||"")&&
+    KEY.test(e.id||"")&&Number.isSafeInteger(e.at)&&
+    e.at>now-DUPLICATE_WINDOW_MS&&e.at<=now);
+  const keyMatch=idempotencyHash?activeKeys.find(e=>e.hash===idempotencyHash):null;
+  if(keyMatch)return Object.freeze({accepted:true,reused:true,duplicate:true,
+    submissionId:keyMatch.id,lane:keyMatch.lane,
+    acceptedAt:new Date(keyMatch.at).toISOString()});
   const matched=projectHash?live.find(e=>e.hash===projectHash):null;
-  if(matched)return Object.freeze({accepted:true,reused:true,
+  if(matched){
+   if(idempotencyHash)await tx.put("recent-idempotency-keys",
+    [...activeKeys,{hash:idempotencyHash,id:matched.id,at:matched.at,lane:matched.lane}]);
+   return Object.freeze({accepted:true,reused:true,
     duplicate:true,submissionId:matched.id,
     lane:matched.lane||"immediate",acceptedAt:new Date(matched.at).toISOString()});
+  }
   const entries=(await tx.get("accepted-submissions"))||[];
   if(!Array.isArray(entries))throw new Error("Admission ledger invalid");
   const active=entries.filter(e=>e&&Number.isSafeInteger(e.at)&&
@@ -65,6 +79,8 @@ export async function admitWebsiteSubmission(storage,{
   await tx.put("accepted-submissions",[...active,{id:submissionId,at:now,lane}]);
   if(projectHash)await tx.put("recent-project-fingerprints",
     [...live,{hash:projectHash,id:submissionId,at:now,lane}]);
+  if(idempotencyHash)await tx.put("recent-idempotency-keys",
+    [...activeKeys,{hash:idempotencyHash,id:submissionId,at:now,lane}]);
   return Object.freeze({accepted:true,reused:false,duplicate:false,
    submissionId,lane,acceptedAt:new Date(now).toISOString()});
  });
