@@ -517,7 +517,7 @@ async function paypalPrivateHealth(env,request){
     if(typeof client!=="string"||typeof secret!=="string"||
       !client.length||!secret.length) reason="paypal-credential-type-error";
     else if(client!==client.trim()||secret!==secret.trim()) reason="paypal-credentials-contain-edge-whitespace";
-    else if(!/^[\\x21-\\x7E]+$/.test(client)||!/^[\\x21-\\x7E]+$/.test(secret))
+    else if(!/^[\x21-\x7E]+$/.test(client)||!/^[\x21-\x7E]+$/.test(secret))
       reason="paypal-credential-encoding-error";
     else{
       let r;
