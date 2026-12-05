@@ -1189,7 +1189,9 @@ async function ownerInvoiceReviewPage(request,env) {
           '<option value="sections_1_3">Agreement Sections 1–3</option>'+
           '<option value="section_4">Section 4</option><option value="nda">NDA</option>'+
           '<option value="other">Other agreement</option>')+'</select></label>'+
-          '<label>Signed PDF (max 5 MB)<input type="file" name="document" accept="application/pdf,.pdf" required></label>'+
+          '<label for="agreement-pdf">Choose fictional PDF (max 5 MB)</label>'+
+          '<input id="agreement-pdf" type="file" name="document" accept=".pdf,application/pdf" required aria-label="Browse Files for fictional PDF">'+
+          '<p class="filehelp">On iPhone, tap <b>Choose File</b>, then <b>Browse</b> to open the Files app. The file must be saved in Files before selecting it.</p>'+
           (smokeUpload?'<p>Choose FICTIONAL_AGREEMENT_TEST.pdf and tap Upload. If an error appears, note its HTTP status.</p>':'')+
           (uploadReady?'<button type="submit">Upload Fictional Test PDF</button>':
           '<p><strong>Upload is disabled.</strong> No file will be submitted until owner-only testing is enabled.</p>')+
@@ -1238,7 +1240,7 @@ async function ownerInvoiceReviewPage(request,env) {
     '<meta name="robots" content="noindex,nofollow"><title>Private Invoice Review</title>'+
     '<style>body{font:17px/1.5 system-ui,sans-serif;max-width:720px;margin:auto;padding:20px;background:#18121b;color:#fff;overflow-wrap:anywhere}'+
     'h1{color:#ff8dca}section{border:1px solid #d8ac61;border-radius:12px;padding:15px;margin:14px 0}'+
-    'input,select{font:inherit;padding:11px;max-width:95%;margin:8px 0}input:not([type=checkbox]),select{width:95%}label{display:block;margin-top:10px}button{font:inherit;padding:12px;background:#ff8dca;border:0;border-radius:8px}button:disabled{opacity:.55}</style>'+
+    'input,select{font:inherit;padding:11px;max-width:95%;margin:8px 0}input:not([type=checkbox]):not([type=file]),select{width:95%}input[type=file]{display:block;box-sizing:border-box;width:100%;max-width:100%;min-height:56px;padding:12px;background:#fff;color:#17121b;border:2px solid #ff8dca;border-radius:9px;-webkit-appearance:auto;appearance:auto}input[type=file]::file-selector-button{background:#ff8dca;color:#17121b;border:1px solid #a3487b;padding:12px;border-radius:6px;font:inherit}.filehelp{font-size:14px;color:#eee}label{display:block;margin-top:10px}button{font:inherit;padding:12px;background:#ff8dca;border:0;border-radius:8px}button:disabled{opacity:.55}</style>'+
     '</head><body><h1>Scruffy Butt | Private Invoice Review</h1>'+
     '<p>Sandbox only. No invoices are approved, created, paid, or sent on this page.</p>'+
     '<form method="get"><label for="po">Purchase order</label>'+
