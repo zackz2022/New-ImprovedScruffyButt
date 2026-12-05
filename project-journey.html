@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Securely follow the journey of your custom project with Scruffy Butt Digital Designs.">
+  <title>Project Journey | Scruffy Butt Digital Designs</title>
+  <link rel="icon" href="logo.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    :root{color-scheme:dark;--journey-gold:#e9c57b;--journey-pink:#ff66b5;--journey-ink:#140b15;--journey-line:#64415c}
+    *,*::before,*::after{box-sizing:border-box}
+    body{min-height:100vh;margin:0;color:#fff6fb;background:radial-gradient(ellipse at 50% 0%,#482038 0,#1c0e1c 40%,#0e0910 100%);font-family:Jost,"Josefin Sans",system-ui,sans-serif;line-height:1.55}
+    a{color:#ffe29b} a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--journey-gold);outline-offset:3px}
+    .journey-shell{width:min(100% - 2rem,800px);margin:0 auto;padding:2rem 0 4rem}
+    .journey-top{display:flex;align-items:center;gap:.85rem;margin-bottom:2.5rem;flex-wrap:wrap}
+    .journey-top img{width:54px;height:54px;object-fit:contain}
+    .journey-top strong{font-size:1rem;letter-spacing:.025em}
+    .journey-top a:last-child{margin-left:auto;font-size:.9rem}
+    .eyebrow{color:var(--journey-gold);font-weight:700;text-transform:uppercase;letter-spacing:.15em;font-size:.8rem}
+    h1{font-size:clamp(2.1rem,7vw,3.7rem);line-height:1.12;margin:.5rem 0 1rem;color:#fff}
+    h2{color:#fff;margin:.2rem 0 1rem;font-size:1.35rem}
+    .intro{max-width:62ch;color:#e4cedc}
+    .panel{background:rgba(28,13,29,.93);border:1px solid var(--journey-line);border-radius:1rem;padding:clamp(1.15rem,4vw,2rem);margin-top:1.4rem;box-shadow:0 16px 50px #0003}
+    label{display:block;font-weight:650;margin:.9rem 0 .35rem}
+    input{width:100%;font:inherit;border-radius:.65rem;border:1px solid #b28d9f;padding:.8rem;background:#170f1b;color:#fff}
+    input::placeholder{color:#cbb9c4}
+    button{font:inherit;font-weight:700;border:0;padding:.8rem 1.3rem;border-radius:.7rem;cursor:pointer;background:linear-gradient(100deg,#ff80c9,#f0c87a);color:#22121d}
+    button:disabled{opacity:.6;cursor:wait}
+    .help,.note{color:#dfccda;font-size:.91rem}
+    .notice{border-radius:.6rem;border:1px solid var(--journey-gold);padding:.8rem;margin-top:1rem;background:#2a2026;color:#fff;min-height:2.8rem}
+    .notice:empty{display:none}
+    .stage-list{list-style:none;padding:0;margin:0}
+    .stage-list li{position:relative;padding:0 0 1.35rem 3rem;min-height:3.3rem}
+    .stage-list li:not(:last-child)::before{content:"";position:absolute;left:1rem;top:1.8rem;bottom:0;border-left:2px solid #85637b}
+    .stage-list li[data-state="completed"]::before{border-left-color:var(--journey-pink)}
+    .dot{position:absolute;top:.15rem;left:.15rem;display:grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:50%;border:2px solid #9b7d91;background:#312035;color:#fff;font-size:.82rem}
+    li[data-state="completed"] .dot{background:#8e2c68;border-color:#ff8bce}
+    li[data-state="current"] .dot{background:var(--journey-gold);color:#23121d;border-color:#ffe7ac}
+    li[data-state="current"] strong{color:var(--journey-gold)}
+    .stage-list p{margin:.25rem 0;color:#ead9e4;font-size:.93rem}
+    .status-meta{display:flex;flex-wrap:wrap;gap:.7rem;justify-content:space-between;margin-bottom:1.5rem}
+    .pill{border-radius:3rem;border:1px solid #bb91ac;padding:.2rem .8rem;color:#ffe8f4;font-size:.88rem}
+    .security-note{border-left:3px solid var(--journey-gold);padding-left:.8rem;margin:1.5rem 0;color:#e7d6e2}
+    [hidden]{display:none !important}
+    @media(max-width:420px){.journey-top a:last-child{margin-left:0}.journey-shell{width:min(100% - 1.25rem,800px)}}
+  </style>
+</head>
+<body>
+  <main class="journey-shell">
+    <header class="journey-top">
+      <img src="logo.png" alt="" width="54" height="54">
+      <strong>Scruffy Butt Digital Designs</strong>
+      <a href="creative-services.html">Back to Creative Services</a>
+    </header>
+    <span class="eyebrow">Your project, step by step</span>
+    <h1>Project Journey</h1>
+    <p class="intro">Follow your custom project from request through design, payment and final delivery. You'll see which milestones are complete, what's happening now and what comes next.</p>
+    <section class="panel" aria-labelledby="access-heading">
+      <h2 id="access-heading">Access your project</h2>
+      <p class="help">Your purchase order helps us find the right project. To protect your design and account details, we'll send a private access link to the email associated with that request.</p>
+      <form id="journey-access-form">
+        <label for="purchase-order">Purchase order number</label>
+        <input id="purchase-order" name="purchaseOrder" required minlength="4" maxlength="80" pattern="[A-Za-z0-9_-]{4,80}" placeholder="e.g. SBDD-2026-0001" autocomplete="off">
+        <label for="customer-email">Email used for your request</label>
+        <input id="customer-email" name="email" required type="email" autocomplete="email" maxlength="254" placeholder="you@example.com">
+        <p><button id="journey-access-button" type="submit">Send secure access link</button></p>
+      </form>
+      <p id="access-result" class="notice" role="status" aria-live="polite"></p>
+    </section>
+    <section class="panel" id="journey-result" hidden aria-labelledby="journey-result-heading">
+      <h2 id="journey-result-heading">Your project milestones</h2>
+      <div class="status-meta"><span id="journey-po" class="pill"></span><span id="journey-current" class="pill"></span></div>
+      <ol id="journey-stages" class="stage-list"></ol>
+      <p class="note">Milestone updates appear after your project manager records a verified stage change. Private agreements, internal checklists and payment information aren't displayed here.</p>
+    </section>
+    <p class="security-note">For your privacy, a purchase order alone does not provide access to a project. If you need help, <a href="contact.html">contact Scruffy Butt Digital Designs</a>.</p>
+  </main>
+  <script>
+  (() => {
+    "use strict";
+    const form = document.getElementById("journey-access-form");
+    const notice = document.getElementById("access-result");
+    const button = document.getElementById("journey-access-button");
+    const result = document.getElementById("journey-result");
+    const stageList = document.getElementById("journey-stages");
+    const allowedStages = [
+      ["request","Request received","Your project request has been recorded."],
+      ["agreement","Agreement review","Your project terms and required signatures are being confirmed."],
+      ["design","In design","Your custom design is being developed and reviewed."],
+      ["invoice","Invoice and payment","Your final paperwork and payment are being processed."],
+      ["delivery","Final delivery","Your approved finished files are being prepared for secure delivery."],
+      ["completed","Completed","Your project has been finished and filed."]
+    ];
+    function updateStatus(message) { notice.textContent = message; }
+    const api = "/api/project-journey";
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      button.disabled = true;
+      updateStatus("Checking your request…");
+      try {
+        const response = await fetch(api + "/access", {
+          method:"POST",credentials:"omit",headers:{"Content-Type":"application/json"},
+          body: JSON.stringify({purchaseOrder:form.elements.purchaseOrder.value.trim(),email:form.elements.email.value.trim()})
+        });
+        if (!response.ok) throw new Error("unavailable");
+        updateStatus("If the purchase order and email match, a secure link will arrive in your inbox.");
+      } catch {
+        updateStatus("Secure project access is not available in this preview yet. Please contact us for an update.");
+      } finally { button.disabled = false; }
+    });
+    // Access token is accepted only as a URL fragment so it is not included in HTTP requests or server logs.
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const token = params.get("access_token");
+    if (!token) return;
+    history.replaceState(null,"",location.pathname + location.search);
+    if (!/^[A-Za-z0-9._~-]{24,2048}$/.test(token)) { updateStatus("This access link is invalid."); return; }
+    (async () => {
+      try {
+        const response = await fetch(api + "/status", {method:"GET",credentials:"omit",cache:"no-store",headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
+        if (!response.ok) throw new Error("unauthorized");
+        const data = await response.json();
+        // Never trust a purchase order or stage state supplied through a URL parameter.
+        if (!data || typeof data.purchaseOrder !== "string" || !/^[A-Za-z0-9_-]{4,80}$/.test(data.purchaseOrder) ||
+            !allowedStages.some(s => s[0] === data.stage)) throw new Error("bad data");
+        document.getElementById("journey-po").textContent = "PO " + data.purchaseOrder;
+        const selected = allowedStages.findIndex(s => s[0] === data.stage);
+        document.getElementById("journey-current").textContent = allowedStages[selected][1];
+        stageList.replaceChildren();
+        allowedStages.forEach(([key,title,description],index) => {
+          const li = document.createElement("li");
+          li.dataset.state = index < selected ? "completed" : index === selected ? "current" : "upcoming";
+          const marker = document.createElement("span");marker.className="dot";marker.setAttribute("aria-hidden","true");marker.textContent=index<selected?"✓":index===selected?"●":"·";
+          const heading=document.createElement("strong");heading.textContent=title;
+          const detail=document.createElement("p");detail.textContent=description;
+          li.append(marker,heading,detail);stageList.append(li);
+        });
+        result.hidden = false;
+        updateStatus("");
+        result.scrollIntoView({behavior:"smooth",block:"start"});
+      } catch {
+        updateStatus("This secure link could not be verified. Please request a fresh access link or contact us.");
+      }
+    })();
+  })();
+  </script>
+</body>
+</html>
