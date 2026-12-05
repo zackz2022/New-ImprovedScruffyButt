@@ -3,7 +3,7 @@
 // The authenticated first-party ingress must persist a validated private payload
 // before scheduling its opaque identifier. Queue messages contain no customer data.
 const ID=/^[a-f0-9-]{36}$/i;
-const STATES=new Set(["pending","queued","processing","completed","failed"]);
+const STATES=new Set(["waiting","pending","queued","processing","completed","failed"]);
 export class BackpressureError extends Error {
  constructor(message="Order intake is temporarily at capacity"){
   super(message);this.name="BackpressureError";this.code="ORDER_BACKPRESSURE";this.status=503;
@@ -19,7 +19,7 @@ export async function enqueueOrderTask({db,queue,taskId,now=new Date().toISOStri
  const row=await db.prepare(`SELECT state FROM website_order_jobs
   WHERE task_id=?`).bind(taskId).first();
  if(!row||!STATES.has(row.state))throw new Error("Task not durably registered");
- if(row.state==="completed"||row.state==="processing"||row.state==="queued")
+ if(row.state==="completed"||row.state==="processing"||row.state==="queued"||row.state==="waiting")
   return {taskId,status:row.state,reused:true};
  if(row.state==="failed")throw new Error("Failed job requires owner review");
  // Message send precedes setting queued. A process crash after send can
@@ -53,6 +53,7 @@ export async function consumeOrderBatch(batch,env,processPrivateTask){
    if(row.state==="completed"||row.state==="failed"){
     message.ack();continue;
    }
+   if(row.state==="waiting"){message.retry({delaySeconds:30});continue;}
    const token=crypto.randomUUID();
    // Lease expires to allow retry after a terminated consumer. Completing
    // work still needs provider idempotency keys at every side-effect boundary.
