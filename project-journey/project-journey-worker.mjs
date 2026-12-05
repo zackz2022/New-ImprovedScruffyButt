@@ -907,6 +907,23 @@ async function ownerCreateFictionalAgreementTest(request,env){
   }catch{return response({status:"sandbox-test-document-review-required"},503,request,env);}
 }
 
+function uploadError(stage,status,request,env){
+  const title="Sandbox PDF upload: "+stage;
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'+
+    '<meta name="robots" content="noindex,nofollow">'+
+    '<style>body{font:18px/1.5 system-ui,sans-serif;padding:24px;max-width:600px;margin:auto;background:#18121b;color:white}h1{color:#ff8dca}a{color:#ffb8df}</style></head><body>'+
+    '<h1>Scruffy Butt Sandbox Upload</h1><p>Upload did not complete.</p>'+
+    '<p><strong>Diagnostic:</strong> '+title+'</p>'+
+    '<p>No invoice or customer payment was created.</p>'+
+    '<p><a href="/__private/invoice-review?po=SBDD-2026-0000008">Return to private test</a></p>'+
+    '</body></html>';
+  return new Response(html,{status,headers:{
+    "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store, private",
+    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none'",
+    "X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY"
+  }});
+}
 async function ownerUploadAgreementEvidence(request,env) {
   const url=new URL(request.url);
   if(request.method!=="POST" ||
@@ -925,12 +942,12 @@ async function ownerUploadAgreementEvidence(request,env) {
   // Enforce declared size when supplied AND actual file size after parsing.
   if(!type.toLowerCase().startsWith("multipart/form-data;") ||
      (size!==null && (!Number.isFinite(size)||size<1||size>5500000)))
-    return invalid(413,request,env);
+    return uploadError("UPLOAD_TYPE_OR_SIZE",413,request,env);
   let form;
-  try{form=await request.formData();}catch{return invalid(400,request,env);}
+  try{form=await request.formData();}catch{return uploadError("MULTIPART_PARSE",400,request,env);}
   const keys=["po","revision","kind","document"];
   if([...form.keys()].some(k=>!keys.includes(k)) ||
-     keys.some(k=>form.getAll(k).length!==1))return invalid(400,request,env);
+     keys.some(k=>form.getAll(k).length!==1))return uploadError("FORM_FIELDS",400,request,env);
   const po=form.get("po"),revision=Number(form.get("revision")),kind=form.get("kind");
   const file=form.get("document");
   if(typeof po!=="string"||!/^SBDD-20\d{2}-\d{7}$/.test(po) ||
@@ -939,24 +956,24 @@ async function ownerUploadAgreementEvidence(request,env) {
      !(file instanceof File)||file.size<8||file.size>5000000 ||
      !/\.pdf$/i.test(file.name)||file.name.length>180 ||
      !["application/pdf","application/octet-stream"].includes(file.type))
-    return invalid(400,request,env);
+    return uploadError("PDF_FILE_METADATA",400,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" &&
-    (po!=="SBDD-2026-0000008"||revision!==100||kind!=="other"))return invalid(403,request,env);
+    (po!=="SBDD-2026-0000008"||revision!==100||kind!=="other"))return uploadError("TEST_PURCHASE_ORDER",403,request,env);
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70||bytes[4]!==45)
-    return invalid(400,request,env);
+    return uploadError("PDF_HEADER",400,request,env);
   const order=await env.JOURNEY_DB.prepare(
     "SELECT id FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
-  if(!order)return invalid(404,request,env);
+  if(!order)return uploadError("PO_NOT_FOUND",404,request,env);
   const existing=await env.JOURNEY_DB.prepare(
     "SELECT verification_state FROM journey_agreement_evidence WHERE order_id=? AND revision=? AND agreement_kind=?"
   ).bind(order.id,revision,kind).first();
-  if(existing)return invalid(409,request,env);
+  if(existing)return uploadError("DOCUMENT_ALREADY_RECEIVED",409,request,env);
   const digest=await crypto.subtle.digest("SHA-256",bytes);
   const sha256=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" && sha256!=="bdc3718bb1103384c0988ae0b81b2c55a44182b6d993fa8f3436b53fa61e6ef5")
-    return invalid(403,request,env);
+    return uploadError("TEST_FILE_FINGERPRINT_MISMATCH",403,request,env);
   const objectKey="sandbox/"+po+"/revision-"+revision+"/"+kind+"/"+crypto.randomUUID()+".pdf";
   const now=new Date().toISOString();
   try{
@@ -967,11 +984,11 @@ async function ownerUploadAgreementEvidence(request,env) {
     const inserted=await env.JOURNEY_DB.prepare(
       "INSERT OR IGNORE INTO journey_agreement_evidence(order_id,revision,agreement_kind,document_sha256,private_document_ref,received_at,recorded_by,verification_state) VALUES(?,?,?,?,?,?,?,'received')"
     ).bind(order.id,revision,kind,sha256,objectKey,now,env.JOURNEY_ALLOWED_OWNER_EMAIL).run();
-    if(inserted.meta?.changes!==1)return invalid(409,request,env);
+    if(inserted.meta?.changes!==1)return uploadError("DB_RECORD_CONFLICT",409,request,env);
     return Response.redirect(url.origin+"/__private/invoice-review?po="+encodeURIComponent(po),303);
   }catch{
     // Fail closed; an object without a D1 row may need private owner cleanup.
-    return response({status:"document-storage-review-required"},503,request,env);
+    return uploadError("R2_OR_DB_STORAGE",503,request,env);
   }
 }
 
