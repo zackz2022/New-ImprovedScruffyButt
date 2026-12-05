@@ -4,6 +4,8 @@ import {admitWebsiteSubmission,releaseUnpersistedSubmission,
  from "./submission-admission.mjs";
 import {claimTimestampPriorityJob} from "./timestamp-priority-scheduler.mjs";
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+// Concurrent requests can reach the serialized object with slightly out-of-order
+// timestamps. The admission clock must never go backwards and bypass quotas.
 // Serial-transaction storage mock approximates a single Durable Object.
 // Do not use a non-atomic KV store for this quota.
 const data=new Map();let chain=Promise.resolve();
