@@ -18,11 +18,11 @@ JOURNEY_ENABLE_OUTBOUND = "false"
 # ASANA_INTAKE_PROJECT_GID = "..."
 
 # Add D1 binding after creating an isolated sandbox database:
-# [[d1_databases]]
-# binding = "JOURNEY_DB"
-# database_name = "scruffy-journey-sandbox"
-# database_id = "REPLACE_WITH_SANDBOX_D1_ID"
+[[d1_databases]]
+binding = "JOURNEY_DB"
+database_name = "scruffy-journey-sandbox"
+database_id = "0d04bb9d-74a4-44ae-9460-0a8efc53d47a"
 
 # Secrets via wrangler secret put, NEVER commit their values:
-# TURNSTILE_SECRET, RESEND_API_KEY, RESEND_FROM, ASANA_PAT
+# TURNSTILE_SECRET, RESEND_API_KEY, RESEND_FROM, ASANA_PAT, JOURNEY_RATE_LIMIT_SALT
 # Resend send-from may be configured as a nonsecret [vars] value where appropriate.
