@@ -110,3 +110,26 @@ signed PDFs or customer agreement content. Add rate limits on issuance and
 verification, IP/replay abuse controls, retry/recovery, delivery failures,
 and end-to-end tests on an isolated D1 database. Never enable production
 routes or send real customer messages without completing these safeguards.
+
+## Restricted Resend code delivery (preview only)
+
+`signing-code-delivery.mjs` reuses the existing Resend helper to send an
+8-digit code **only** when `SIGNING_EMAIL_SANDBOX_ENABLED=true`, the invite
+belongs to the currently approved fictional order, and the stored customer
+email exactly matches `RESEND_TEST_RECIPIENT` on a Resend testing domain
+(`*.resend.app`). The HMAC key must be stored as Worker secret
+`SIGNING_CODE_HMAC_SECRET`. The Resend API key is also a private Worker
+secret. The return value contains delivery metadata only, never the code.
+
+This helper has no HTTP route and has **not sent an email** or been deployed.
+Actual Resend sandbox delivery needs integration verification with the
+existing configured test sender. A failed Resend send after code issuance
+leaves the one-time challenge locked; the owner must investigate and revoke
+or reset the fictional invitation in the private test database. Never
+silently reissue codes or email live customers from the testing helper.
+
+Before live customer verification, replace this test-only address
+restriction with a production-approved verified-delivery route, enforce
+recipient identity and abuse limits, and integrate the verification form
+without returning signing sessions to untrusted clients. A customer-typed
+email address does not establish identity.
