@@ -22,13 +22,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <label>Phone <input name="phone" type="tel" maxlength="35"></label>
 </fieldset>
 <fieldset><legend>Project and services</legend>
-<p>Select every type of work included in this project.</p>
-<div class="row-options">
-<label><input type="checkbox" name="service" value="custom-design">Custom graphic design</label>
-<label><input type="checkbox" name="service" value="website">Website design</label>
-<label><input type="checkbox" name="service" value="branding">Branding or logo</label>
-<label><input type="checkbox" name="service" value="photos">Personal photos</label>
-<label><input type="checkbox" name="service" value="corporate">Corporate or business project</label>
+<p>Only the services and customizations requested for this order belong here. The live order system will supply them automatically; this preview uses sample entries for layout review.</p>
+<div id="requested-services">
+<label>Requested service(s) — preview entry only
+<textarea id="requested-service-names" name="requested_services" rows="3" placeholder="Example: Website design; Logo design"></textarea></label>
+<label>Customizations or add-on services under the requested service(s) — preview entry only
+<textarea id="requested-addons" name="requested_addons" rows="4" placeholder="Example: Website design — two additional pages; Logo design — alternate color version"></textarea></label>
 </div>
 <p>Additional agreements requested for this job:</p>
 <div class="row-options">
