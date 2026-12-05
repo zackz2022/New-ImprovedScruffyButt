@@ -18,116 +18,103 @@ const isInt = (n) => Number.isSafeInteger(n);
 
 export function calculateServiceCart(items, options = {}) {
   if (!Array.isArray(items) || !items.length || items.length > 100) throw new Error("Invalid cart");
-
   const lines = [];
-  let packageCount = 0, brandingQty = 0, brandingBase = 0, hasCorporate = false;
-  let graphicCount = 0, addonCount = 0, simpleCount = 0;
+  let serviceCount = 0, customCount = 0, brandingQty = 0;
+  let corporate = options.projectType === "corporate", websitePages = 0;
+  let hasPackage = false, hasWebsite = false, multipleCustomization = false;
+  if (options.pageCount !== undefined &&
+      (!isInt(options.pageCount) || options.pageCount < 1 || options.pageCount > 100)) {
+    throw new Error("Invalid website pages");
+  }
 
   for (const item of items) {
-    const { id, name, type, quantity, baseCents, addonCents = 0, hours = 0, isPackage = false, isCorporate = false, addons = [] } = item;
+    const { id, name, type, quantity, baseCents, addonCents = 0,
+      hours = 0, isPackage = false, isCorporate = false, addons = [] } = item;
+    if (typeof id !== "string" || !id || typeof name !== "string" || !name ||
+        !isInt(quantity) || quantity < 1 || quantity > 100 ||
+        !isInt(baseCents) || baseCents < 0 || baseCents > 100000000 ||
+        !isInt(addonCents) || addonCents < 0 || addonCents > 100000000 ||
+        !Number.isFinite(hours) || hours < 0 || hours > 1000 ||
+        !Array.isArray(addons)) throw new Error("Invalid service line");
 
-    if (typeof id !== "string" || !id) throw new Error("Invalid catalog item: id");
-    if (typeof name !== "string" || !name) throw new Error("Invalid catalog item: name");
-    if (!isInt(quantity) || quantity < 1 || quantity > 100) throw new Error("Invalid quantity");
-    if (!isInt(baseCents) || baseCents < 0 || baseCents > 100000000) throw new Error("Invalid baseCents");
-    if (!isInt(addonCents) || addonCents < 0 || addonCents > 100000000) throw new Error("Invalid addonCents");
-    if (typeof hours !== "number" || !Number.isFinite(hours) || hours < 0 || hours > 1000) throw new Error("Invalid hours");
-    if (!Array.isArray(addons)) throw new Error("Invalid addons");
-
-    let unitAddonCents = 0, unitAddonHours = 0;
-    for (const a of addons) {
-      const ah = Number(a.hours) || 0;
-      const ap = Number(a.priceCents) || 0;
-      if (a.percentOfBase) unitAddonCents += percent(baseCents, Number(a.percentOfBase) || 0);
-      else unitAddonCents += Math.max(ap, Math.round(ah * ADDON_RATIO_CENTS));
+    let unitAddonCents = addonCents, unitAddonHours = 0, extraPages = 0;
+    for (const addon of addons) {
+      const ah = Number(addon.hours) || 0, ap = Number(addon.priceCents) || 0;
+      if (!Number.isFinite(ah) || ah < 0 || !isInt(ap) || ap < 0 ||
+          !Number.isFinite(Number(addon.percentOfBase || 0))) throw new Error("Invalid add-on");
+      unitAddonCents += addon.percentOfBase
+        ? percent(baseCents, Number(addon.percentOfBase))
+        : Math.max(ap, Math.round(ah * ADDON_RATIO_CENTS));
       unitAddonHours += ah;
-      if (a.isGraphic) graphicCount += quantity;
+      if (addon.id === "addon-extra-page") extraPages += 1;
     }
-    addonCount += addons.length * quantity;
-
+    const isBranding = type === "branding";
+    const serviceCorporate = isCorporate || type === "corporate";
+    const website = ["single", "standard", "complex", "corporate", "website"].includes(type);
+    corporate ||= serviceCorporate;
+    hasPackage ||= isPackage;
+    hasWebsite ||= website;
+    if (website) {
+      const basePages = type === "single" ? 1 : type === "standard" ? 5 :
+        type === "complex" ? 5 : type === "corporate" ? 5 : 1;
+      websitePages += (basePages + extraPages) * quantity;
+    }
+    if (isBranding) brandingQty += quantity;
+    if (!isBranding && !isPackage && type !== "maintenance") customCount += quantity;
+    if (!isPackage && type !== "maintenance") serviceCount += quantity;
+    multipleCustomization ||= addons.length > 1;
     const base = baseCents * quantity;
     const addonsTotal = unitAddonCents * quantity;
-    const unitHours = hours + unitAddonHours;
-    const rawLabor = isPackage ? 0 : Math.round(unitHours * HOURLY_CENTS) * quantity;
-    const corporate = isCorporate || type === "corporate";
-    const cap = corporate ? Infinity : base * LABOR_CAP_MULTIPLIER;
-    const labor = Math.min(rawLabor, cap);
-
-    lines.push({ id, name, type, quantity, base, addons: addonsTotal, labor, unitHours, laborCapped: rawLabor > labor, rawLabor, isPackage: !!isPackage, isCorporate: corporate });
-
-    if (isPackage) packageCount += 1;
-    if (type === "branding") { brandingQty += quantity; brandingBase += base; }
-    if (corporate) hasCorporate = true;
-    if (!isPackage && type !== "maintenance") simpleCount += 1;
+    lines.push({
+      id, name, type, quantity, base, addons: addonsTotal,
+      labor: 0, unitHours: hours + unitAddonHours, laborCapped: false, rawLabor: 0,
+      isPackage: !!isPackage, isCorporate: serviceCorporate
+    });
   }
 
-  const sumLineLabor = lines.reduce((s, l) => s + l.labor, 0);
-  const baseAndAddons = lines.reduce((s, l) => s + l.base + l.addons, 0);
-
+  websitePages = hasWebsite ? Math.max(options.pageCount ?? 0, websitePages) : 0;
+  multipleCustomization ||= customCount > 1;
+  const detailedCorporate = corporate && (multipleCustomization || brandingQty > 0);
   let floorHours = 0;
-  if (simpleCount >= 9) floorHours = FLOOR_LARGE_HOURS;
-  else if (simpleCount >= 3) floorHours = FLOOR_SMALL_HOURS;
-  else if (simpleCount >= 1 && addonCount >= 3) floorHours = FLOOR_SMALL_HOURS;
+  if (corporate) floorHours = detailedCorporate ? 96 : 72;
+  else if (websitePages > 3) floorHours = 48;
+  else if (websitePages) floorHours = 24;
+  else if (customCount >= 7 || (customCount && (hasPackage || brandingQty))) floorHours = 14;
+  else if (customCount >= 3) floorHours = 6;
+  else if (customCount) floorHours = Math.min(customCount, 2);
 
-  const brandingBundle = brandingQty >= 2 || (brandingQty >= 1 && graphicCount >= 2);
-  if (brandingBundle) floorHours = Math.max(floorHours, FLOOR_SMALL_HOURS);
-
-  const totalLabor = Math.max(sumLineLabor, floorHours * HOURLY_CENTS);
-  const grossTotal = baseAndAddons + totalLabor;
-
-  const onlyPackages = lines.every((l) => l.isPackage);
-  let upfrontPercent;
-  if (packageCount >= 2) upfrontPercent = UPFRONT_PERCENT;
-  else if (packageCount === 1 && onlyPackages) upfrontPercent = 100;
-  else if (grossTotal < FULL_PAYMENT_THRESHOLD) upfrontPercent = 100;
-  else upfrontPercent = UPFRONT_PERCENT;
-
-  const discountEligible = grossTotal > FULL_PAYMENT_THRESHOLD || packageCount >= 2;
-  const upfrontLabor = percent(totalLabor, upfrontPercent);
-  const discount = discountEligible ? percent(upfrontLabor, DISCOUNT_PERCENT) : 0;
+  // Attribute project-level labor to one eligible line; packages and branding
+  // kits never carry hourly labor. Corporate work can exceed the base-price cap.
+  const baseAndAddons = lines.reduce((sum, line) => sum + line.base + line.addons, 0);
+  const rawLabor = floorHours * HOURLY_CENTS;
+  const totalLabor = corporate ? rawLabor :
+    Math.min(rawLabor, baseAndAddons * LABOR_CAP_MULTIPLIER);
+  const eligible = lines.find(line => !line.isPackage && line.type !== "branding" && line.type !== "maintenance");
+  if (eligible) {
+    eligible.labor = totalLabor;
+    eligible.rawLabor = rawLabor;
+    eligible.laborCapped = totalLabor < rawLabor;
+  }
+  const brandingFee = brandingQty * BRANDING_DEPOSIT_CENTS;
+  const grossTotal = baseAndAddons + totalLabor + brandingFee;
+  const payInFull = grossTotal <= FULL_PAYMENT_THRESHOLD;
+  const baseDeposit = payInFull ? 0 : percent(baseAndAddons, 35);
+  const laborUpfront = payInFull ? 0 : percent(totalLabor, corporate ? 100 : UPFRONT_PERCENT);
+  const discountEligible = !payInFull && grossTotal >= 200000 &&
+    (multipleCustomization || websitePages > 3);
+  const discount = discountEligible ? percent(laborUpfront, DISCOUNT_PERCENT) : 0;
   const total = grossTotal - discount;
-
-  const candidates = [];
-  candidates.push({ label: upfrontPercent === 100 ? "Full payment" : "Standard deposit", cents: percent(total, upfrontPercent) });
-  if (brandingQty > 0 && !brandingBundle) {
-    candidates.push({ label: "Branding deposit", cents: BRANDING_DEPOSIT_CENTS * brandingQty + percent(brandingBase, BRANDING_PERCENT) });
-  }
-  if (hasCorporate) {
-    candidates.push({ label: "Corporate labor upfront", cents: Math.max(totalLabor, percent(total, UPFRONT_PERCENT)) });
-  }
-
-  const winner = candidates.reduce((a, b) => (b.cents > a.cents ? b : a));
-  let dueNow = Math.min(winner.cents, total);
-  if (total < FULL_PAYMENT_THRESHOLD) dueNow = total;
-
-  const payments = [];
-  if (dueNow >= total) {
-    payments.push({ label: "Full payment", cents: total });
-  } else {
-    const fee = percent(total, FEE_PERCENT);
-    if (dueNow <= fee) {
-      payments.push({ label: "15% non-refundable fee", cents: dueNow });
-    } else {
-      payments.push({ label: "15% non-refundable fee", cents: fee });
-      payments.push({ label: "50% project payment", cents: dueNow - fee });
-    }
-  }
-
+  const dueNow = payInFull ? total :
+    Math.min(total, baseDeposit + laborUpfront - discount + brandingFee);
+  const balance = total - dueNow;
   return {
-    currency: "USD",
-    lines,
-    payments,
-    grossTotal,
-    discount,
-    discountEligible,
-    totalLabor,
-    floorHours,
-    brandingBundle,
-    total,
-    dueNow,
-    balance: total - dueNow,
-    upfrontPercent,
-    depositRule: winner.label
+    currency: "USD", lines,
+    payments: [{ label: payInFull ? "Full payment" : "Upfront payment", cents: dueNow }],
+    grossTotal, discount, discountEligible, totalLabor, floorHours,
+    brandingFee, brandingBundle: brandingQty > 1, total, dueNow, balance,
+    upfrontPercent: payInFull ? 100 : 35,
+    depositRule: payInFull ? "Full payment" : corporate ? "Corporate upfront labor + base deposit" : "Base deposit + upfront labor",
+    includedHours: floorHours, hourlyRate: HOURLY_CENTS, payInFull
   };
 }
 
