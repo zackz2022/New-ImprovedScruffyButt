@@ -3,7 +3,7 @@
 // the invoice independently from PayPal using server-side sandbox credentials.
 // Never accept a client-provided purchase order, status, or amount as payment proof.
 const cents=value=>{
-  if(typeof value!=="string"||!/^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,2})?$/.test(value))return null;
+  if(typeof value!=="string"||!/^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$/.test(value))return null;
   const [d,f=""]=value.split(".");
   const n=Number(d)*100+Number(f.padEnd(2,"0"));
   return Number.isSafeInteger(n)?n:null;
