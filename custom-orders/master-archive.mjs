@@ -31,6 +31,18 @@ export async function archiveFinalMasterRecord({
      typeof settlement.finalizedAt!=="string" ||
      !Number.isFinite(Date.parse(settlement.finalizedAt)))
     throw new Error("Final payment is not independently verified");
+  // Bind every receipt in the PDF to transaction IDs independently verified
+  // by the private PayPal settlement verifier, not browser-supplied flags.
+  const receiptIds=settlement.paymentMode==="split"
+    ? [verifiedDocuments?.initialPaymentReceipt?.transactionId,
+       verifiedDocuments?.finalPaymentReceipt?.transactionId]
+    : [verifiedDocuments?.finalPaymentReceipt?.transactionId];
+  if(!Array.isArray(settlement.verifiedTransactionIds) ||
+     settlement.verifiedTransactionIds.length!==receiptIds.length ||
+     receiptIds.some(x=>typeof x!=="string"||
+       !settlement.verifiedTransactionIds.includes(x)) ||
+     new Set(receiptIds).size!==receiptIds.length)
+    throw new Error("Verified payment transactions do not match receipt documents");
   const packet=await buildConsolidatedProjectRecord({
     ...verifiedDocuments,purchaseOrder:row.purchase_order,
     revision:row.revision,paymentMode:settlement.paymentMode,
