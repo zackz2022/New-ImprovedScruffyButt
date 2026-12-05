@@ -15,7 +15,7 @@ JOURNEY_ENABLE_OUTBOUND = "false"
 # JOURNEY_PUBLIC_URL = "https://preview.example.com/project-journey.html"
 # TURNSTILE_EXPECTED_HOSTNAME = "preview.example.com"
 # JOURNEY_OWNER_EMAIL = "owner@example.com"
-# ASANA_INTAKE_PROJECT_GID = "..."
+ASANA_INTAKE_PROJECT_GID = "1221188616871208"
 
 # Add D1 binding after creating an isolated sandbox database:
 [[d1_databases]]
