@@ -48,9 +48,9 @@ export async function prepareFreshCopyrightRequest({
    orderSha256,pdfSha256:generated.sha256})
  });
 }
-// The client receives a new *blank* interactive form state only after the
-// server confirms receipt and gives a fresh, unassociated request context.
-// Clearing the browser UI does NOT delete immutable legal records in D1/R2.
+// A brand-new UI draft may be instantiated at any time, but the current
+// request UI is reset ONLY after independently verified delivery AND filing.
+// Reset never deletes any order, document, signed copy, or archive record.
 export function blankNextCopyrightForm(){
  return {
   purchaseOrder:"",revision:null,customerName:"",email:"",
@@ -80,11 +80,54 @@ export function preparePrivateCopyrightDelivery(request,invite){
    throw new Error("Delivery must match approved recipient, order, revision and PDF");
  // Handoff only. The actual mailer must independently authenticate,
  // rate-limit, send a single-use link (NOT an attached public PDF or raw token),
- // record delivery and clear UI on CONFIRMED send only.
+ // record delivery. Never clear the existing entry UI on send alone.
  return Object.freeze({purchaseOrder:request.purchaseOrder,
   revision:request.revision,recipientEmail:request.recipientEmail,
   inviteId:invite.inviteId,pdfSha256:request.pdfSha256,
   deliveryMode:"private-expiring-authenticated-link",
-  clearCustomerInputsAfterConfirmedSend:true,
+  clearCustomerInputsAfterConfirmedSend:false,
+  resetOnlyAfterVerifiedDeliveryAndFiling:true,
   preserveImmutableSignedCopy:true});
+}
+
+const ID=/^[A-Za-z0-9_-]{6,160}$/;
+function receiptMatches(request, proof){
+ return proof && proof.purchaseOrder===request.purchaseOrder &&
+   proof.revision===request.revision && proof.pdfSha256===request.pdfSha256 &&
+   proof.recipientEmail===request.recipientEmail;
+}
+/**
+ * Authoritative handoff barrier: only the server may supply delivery and
+ * filing receipts verified from the actual transport/storage providers.
+ * Filing must exist under the correct PO/revision in the restricted project
+ * records with a matching SHA-256. A backup is not a substitute for a
+ * verified primary copy. No destructive storage operation is performed.
+ */
+export function authorizeCopyrightFormReset({request,deliveryReceipt,filingReceipt}){
+ if(!request || request.metadata?.status!=="awaiting-owner-review" ||
+    !HEX.test(request.pdfSha256||"") ||
+    deliveryReceipt?.verified!==true ||
+    filingReceipt?.verified!==true ||
+    !receiptMatches(request,deliveryReceipt) ||
+    !receiptMatches(request,filingReceipt) ||
+    !ID.test(deliveryReceipt.providerMessageId||"") ||
+    !ID.test(filingReceipt.recordId||"") ||
+    filingReceipt.storageClass!=="restricted-project-records" ||
+    filingReceipt.preservedOriginal!==true ||
+    filingReceipt.copyVerified!==true ||
+    typeof deliveryReceipt.deliveredAt!=="string" ||
+    !Number.isFinite(Date.parse(deliveryReceipt.deliveredAt)) ||
+    typeof filingReceipt.filedAt!=="string" ||
+    !Number.isFinite(Date.parse(filingReceipt.filedAt)))
+   throw new Error("Do not clear current form: secure delivery and stored copy are not both verified");
+ // Return a NEW object containing a blank form from the same template; never
+ // mutate or delete the completed request and never reuse customer entries.
+ return Object.freeze({
+  safeToReplaceEntryView:true,
+  previousRequestKey:request.requestKey,
+  filedRecordId:filingReceipt.recordId,
+  nextForm:blankNextCopyrightForm(),
+  retainedProjectRecord:true,
+  deleteOperation:false
+ });
 }
