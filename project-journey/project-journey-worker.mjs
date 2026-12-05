@@ -852,6 +852,66 @@ async function ownerCreateSandboxInvoiceDraft(request,env) {
 }
 
 
+
+async function ownerUploadAgreementEvidence(request,env) {
+  const url=new URL(request.url);
+  if(request.method!=="POST" ||
+     url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com" ||
+     env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" ||
+     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" ||
+     !env.JOURNEY_PRIVATE_AGREEMENTS || !env.JOURNEY_DB)return invalid(404,request,env);
+  if(request.headers.get("Origin")!==url.origin ||
+     request.headers.get("Sec-Fetch-Site")!=="same-origin" ||
+     !(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const type=request.headers.get("Content-Type")||"";
+  const size=Number(request.headers.get("Content-Length")||0);
+  if(!type.startsWith("multipart/form-data;") || !Number.isFinite(size) ||
+     size<1 || size>5500000)return invalid(413,request,env);
+  let form;
+  try{form=await request.formData();}catch{return invalid(400,request,env);}
+  const keys=["po","revision","kind","document"];
+  if([...form.keys()].some(k=>!keys.includes(k)) ||
+     keys.some(k=>form.getAll(k).length!==1))return invalid(400,request,env);
+  const po=form.get("po"),revision=Number(form.get("revision")),kind=form.get("kind");
+  const file=form.get("document");
+  if(typeof po!=="string"||!/^SBDD-20\d{2}-\d{7}$/.test(po) ||
+     !Number.isInteger(revision)||revision<1||revision>999 ||
+     !["sections_1_3","section_4","nda","other"].includes(kind) ||
+     !(file instanceof File)||file.size<8||file.size>5000000 ||
+     !/\.pdf$/i.test(file.name)||file.name.length>180 ||
+     !["application/pdf","application/octet-stream"].includes(file.type))
+    return invalid(400,request,env);
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  if(bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70||bytes[4]!==45)
+    return invalid(400,request,env);
+  const order=await env.JOURNEY_DB.prepare(
+    "SELECT id FROM journey_orders WHERE purchase_order=?"
+  ).bind(po).first();
+  if(!order)return invalid(404,request,env);
+  const existing=await env.JOURNEY_DB.prepare(
+    "SELECT verification_state FROM journey_agreement_evidence WHERE order_id=? AND revision=? AND agreement_kind=?"
+  ).bind(order.id,revision,kind).first();
+  if(existing)return invalid(409,request,env);
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  const sha256=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+  const objectKey="sandbox/"+po+"/revision-"+revision+"/"+kind+"/"+crypto.randomUUID()+".pdf";
+  const now=new Date().toISOString();
+  try{
+    await env.JOURNEY_PRIVATE_AGREEMENTS.put(objectKey,bytes,{
+      httpMetadata:{contentType:"application/pdf",contentDisposition:"attachment"},
+      customMetadata:{sha256,purchaseOrder:po,revision:String(revision),agreementKind:kind}
+    });
+    const inserted=await env.JOURNEY_DB.prepare(
+      "INSERT OR IGNORE INTO journey_agreement_evidence(order_id,revision,agreement_kind,document_sha256,private_document_ref,received_at,recorded_by,verification_state) VALUES(?,?,?,?,?,?,?,'received')"
+    ).bind(order.id,revision,kind,sha256,objectKey,now,env.JOURNEY_ALLOWED_OWNER_EMAIL).run();
+    if(inserted.meta?.changes!==1)return invalid(409,request,env);
+    return Response.redirect(url.origin+"/__private/invoice-review?po="+encodeURIComponent(po),303);
+  }catch{
+    // Fail closed; an object without a D1 row may need private owner cleanup.
+    return response({status:"document-storage-review-required"},503,request,env);
+  }
+}
+
 async function ownerInvoiceReviewPage(request,env) {
   const url=new URL(request.url);
   if(request.method!=="GET" || url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com" ||
@@ -923,6 +983,21 @@ async function ownerInvoiceReviewPage(request,env) {
           '<p>No agreement documents have been recorded for this purchase order.</p>';
         const hasVerifiedAgreement=evidence.some(e=>e.verification_state==="verified"&&
           e.agreement_kind==="sections_1_3");
+        const uploadReady=env.JOURNEY_ENABLE_AGREEMENT_UPLOADS==="true" &&
+          !!env.JOURNEY_PRIVATE_AGREEMENTS;
+        const uploadPanel='<section><h3>Receive signed agreement PDF</h3>'+
+          '<p>Private PDF upload requires owner access and secure R2 storage. Uploaded documents '+
+          'are recorded as Received, never automatically Verified.</p>'+
+          '<form method="post" action="/__private/upload-agreement-evidence" enctype="multipart/form-data">'+
+          '<input type="hidden" name="po" value="'+safe(po)+'">'+
+          '<label>Revision<input type="number" name="revision" min="1" max="999" value="1" required></label>'+
+          '<label>Document type<select name="kind"><option value="sections_1_3">Agreement Sections 1–3</option>'+
+          '<option value="section_4">Section 4</option><option value="nda">NDA</option>'+
+          '<option value="other">Other agreement</option></select></label>'+
+          '<label>Signed PDF (max 5 MB)<input type="file" name="document" accept="application/pdf,.pdf" required></label>'+
+          '<button type="submit" '+(uploadReady?'':'disabled')+'>Save PDF to private record</button>'+
+          (!uploadReady?'<p>Private document storage is not connected; uploads are disabled.</p>':'')+
+          '</form></section>';
         const agreementPanel='<section><h3>Agreement evidence</h3>'+evidenceMarkup+
           '<p>Only separately verified signed documents satisfy agreement checks. '+
           'A received document alone is not approval.</p></section>';
@@ -956,7 +1031,7 @@ async function ownerInvoiceReviewPage(request,env) {
         result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
           " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
           "</p><h3>Requested services</h3>"+requested+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+agreementPanel+readiness+approval;
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+agreementPanel+uploadPanel+readiness+approval;
       }
     }
   }
@@ -1035,6 +1110,7 @@ export default {
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
+    if(url.pathname==="/__private/upload-agreement-evidence")return ownerUploadAgreementEvidence(request,env);
     if(url.pathname==="/__private/approve-sandbox-quote")return ownerApproveSandboxQuote(request,env);
     if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
