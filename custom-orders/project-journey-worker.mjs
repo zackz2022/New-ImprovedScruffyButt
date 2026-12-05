@@ -287,25 +287,42 @@ async function validOwnerAccessJwt(request,env) {
     return crypto.subtle.verify("RSASSA-PKCS1-v1_5",cryptoKey,jwtBytes(parts[2]),encoder.encode(parts[0]+"."+parts[1]));
   }catch{return false;}
 }
+function ownerCheckPage(details,status=200){
+  const authenticated=details.authenticated===true;
+  const accessible=details.projectAccessible===true;
+  const allowed=new Set(["connected","asana-token-rejected","asana-token-forbidden","asana-auth-provider-error","asana-network-error","asana-project-permission","asana-project-provider-error","missing-configuration"]);
+  const reason=allowed.has(details.check)?details.check:"unknown";
+  const explanation={
+    "connected":"Asana authentication and project access passed.",
+    "asana-token-rejected":"The saved Asana credential was rejected. Replace ASANA_PAT in this preview Worker.",
+    "asana-token-forbidden":"Asana denied access with the saved credential.",
+    "asana-auth-provider-error":"Asana authentication returned a provider error.",
+    "asana-network-error":"The Worker could not reach Asana.",
+    "asana-project-permission":"Asana authenticated but could not access the configured project.",
+    "asana-project-provider-error":"Asana returned an error while checking the project.",
+    "missing-configuration":"The Worker's Asana connection is missing a required setting."
+  }[reason]||"Unable to determine the issue.";
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Private Asana Test</title><style>body{font:18px/1.5 system-ui,sans-serif;max-width:600px;margin:30px auto;padding:16px;color:#242029;background:#fff}h1{font-size:1.5rem}dt{font-weight:700;margin-top:14px}dd{margin:0;overflow-wrap:anywhere}.tag{font-weight:700;color:#8a2358}p{overflow-wrap:anywhere}</style></head><body><h1>Scruffy Butt | Private Asana Test</h1><p class="tag">Diagnostic v2</p><dl><dt>Asana authenticated</dt><dd>'+(authenticated?'YES':'NO')+'</dd><dt>Asana project accessible</dt><dd>'+(accessible?'YES':'NO')+'</dd><dt>Diagnostic</dt><dd>'+reason+'</dd></dl><p>'+explanation+'</p><p>No customer requests, emails, or payments were triggered.</p></body></html>';
+  return new Response(html,{status,headers:{...commonHeaders,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'","Vary":"Cookie"}});
+}
 async function asanaPrivateHealth(env,request){
   if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true")return invalid(404,request,env);
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   if(!env.ASANA_PAT||!/^[0-9]{10,30}$/.test(env.ASANA_INTAKE_PROJECT_GID||""))
-    return response({authenticated:false,projectAccessible:false},503,request,env);
+    return ownerCheckPage({authenticated:false,projectAccessible:false,check:"missing-configuration"},503);
   const headers={"Authorization":"Bearer "+env.ASANA_PAT,"Accept":"application/json"};
   try{
     const auth=await fetch("https://app.asana.com/api/1.0/users/me",{headers,redirect:"error",signal:AbortSignal.timeout(6000)});
-    if(!auth.ok)return response({authenticated:false,projectAccessible:false,check:auth.status===401?"asana-token-rejected":auth.status===403?"asana-token-forbidden":"asana-auth-provider-error"},200,request,env);
+    if(!auth.ok)return ownerCheckPage({authenticated:false,projectAccessible:false,check:auth.status===401?"asana-token-rejected":auth.status===403?"asana-token-forbidden":"asana-auth-provider-error"});
     const project=await fetch("https://app.asana.com/api/1.0/projects/"+env.ASANA_INTAKE_PROJECT_GID,
       {headers,redirect:"error",signal:AbortSignal.timeout(6000)});
-    return response({authenticated:true,projectAccessible:project.ok,check:project.ok?"connected":project.status===403||project.status===404?"asana-project-permission":"asana-project-provider-error"},200,request,env);
-  }catch{return response({authenticated:false,projectAccessible:false,check:"asana-network-error"},503,request,env);}
+    return ownerCheckPage({authenticated:true,projectAccessible:project.ok,check:project.ok?"connected":project.status===403||project.status===404?"asana-project-permission":"asana-project-provider-error"});
+  }catch{return ownerCheckPage({authenticated:false,projectAccessible:false,check:"asana-network-error"},503);}
 }
-
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
-    if (url.pathname==="/__private/asana-check" && request.method==="GET" &&
+    if ((url.pathname==="/__private/asana-check" || url.pathname==="/__private/asana-check-v2") && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return asanaPrivateHealth(env,request);
     if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
     if (request.method==="POST" && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
