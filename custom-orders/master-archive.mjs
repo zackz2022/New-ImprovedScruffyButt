@@ -3,6 +3,7 @@
 // No public route, scheduler, or provider call is implemented here.
 import {buildConsolidatedProjectRecord} from "./master-project-pdf.mjs";
 import {sha256Hex} from "./signature-records.mjs";
+import {applyAgreementRecordStamp} from "./business-record-stamp.mjs";
 
 const UUID=/^[a-f0-9-]{36}$/i;
 export async function archiveFinalMasterRecord({
@@ -49,15 +50,23 @@ export async function archiveFinalMasterRecord({
     finalPaymentVerified:true,ownerReviewCompletedAt:row.owner_reviewed_at,
     generatedAt:settlement.finalizedAt
   });
+  // Final stamp requires authoritative owner review and verified closeout.
+  // Keep the source packet unchanged; the stamped master is a separate copy.
+  const finalPdf=await applyAgreementRecordStamp({
+    pdfBytes:packet.pdf,record:verifiedDocuments?.businessRecord,
+    stage:"completed",signedAt:verifiedDocuments?.signedAt,
+    completedAt:settlement.finalizedAt,reviewedSignature:true,
+    verifiedCompletion:true
+  });
   const hashedSource=await sha256Hex("sbdd-master-v1:"+row.source_id);
-  const objectKey=`orders/${hashedSource}/v${row.revision}/master-project-record/${packet.sha256}.pdf`;
+  const objectKey=`orders/${hashedSource}/v${row.revision}/master-project-record/${finalPdf.sha256}.pdf`;
   const existing=await r2.head(objectKey);
   if(existing){
-    if(existing.size!==packet.pdf.length ||
+    if(existing.size!==finalPdf.pdf.length ||
        existing.customMetadata?.sha256!==packet.sha256)
       throw new Error("Master archive object mismatch");
   } else {
-    await r2.put(objectKey,packet.pdf,{
+    await r2.put(objectKey,finalPdf.pdf,{
       httpMetadata:{contentType:"application/pdf"},
       customMetadata:{sha256:packet.sha256,kind:"master-project-record",
         revision:String(row.revision)}
