@@ -70,8 +70,37 @@ function nativePaidProof(invoice,pending){
 }
 async function nativePayPalWebhook(request,env){
   if(request.method!=="POST")return providerResponse(405);
-  if(env.JOURNEY_ENABLE_WEBHOOKS!=="true"||!env.JOURNEY_DB||
-    env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox")return providerResponse(503);
+  if(!env.JOURNEY_DB||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox")return providerResponse(503);
+  // Opt-in verification-only mode for one registered sandbox invoice.
+  // This mode cannot mark invoices paid, issue fulfillment, or notify customers.
+  if(env.JOURNEY_ENABLE_WEBHOOK_VERIFY_ONLY==="true"&&env.JOURNEY_ENABLE_WEBHOOKS!=="true"){
+    const data=await providerJson(request);
+    if(!data)return providerResponse(400);
+    try{
+      const token=await paypalAuth(env);
+      if(!await paypalSignature(request,data.obj,env,token))return providerResponse(401);
+      const event=data.obj;
+      if(event.event_type!=="INVOICING.INVOICE.PAID")return providerResponse(200);
+      const ids=[event.resource?.id,event.resource?.invoice?.id]
+        .filter(x=>typeof x==="string"&&paymentInvoiceId.test(x));
+      if(!ids.length||new Set(ids).size!==1||ids[0]!=="INV2-WM6W-EDVD-LFAG-V2LM"||
+        !/^WH-[A-Za-z0-9-]{8,100}$/.test(event.id||""))return providerResponse(200);
+      const pending=await env.JOURNEY_DB.prepare(
+        "SELECT i.invoice_id,i.order_id,i.purchase_order,i.expected_cents,o.purchase_order AS official_po "+
+        "FROM journey_payment_invoices i JOIN journey_orders o ON o.id=i.order_id WHERE i.invoice_id=?"
+      ).bind(ids[0]).first();
+      if(!pending||pending.purchase_order!=="SBDD-2026-0000008"||
+        pending.purchase_order!==pending.official_po||pending.expected_cents!==106)return providerResponse(200);
+      // Record only an authenticated and matched event for owner's verification.
+      // Do not update journey_payment_invoices.settled_at in this test mode.
+      await env.JOURNEY_DB.prepare(
+        "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
+        "VALUES('paypal',?,?,?,?, 'review')"
+      ).bind(event.id,new Date().toISOString(),event.event_type,pending.order_id).run();
+      return providerResponse(200);
+    }catch{return providerResponse(503);}
+  }
+  if(env.JOURNEY_ENABLE_WEBHOOKS!=="true")return providerResponse(503);
   const data=await providerJson(request);
   if(!data)return providerResponse(400);
   try{
