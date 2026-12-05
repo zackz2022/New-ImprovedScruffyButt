@@ -233,9 +233,14 @@ async function status(request,env) {
   const match=/^Bearer ([A-Za-z0-9._~-]{24,2048})$/.exec(auth);
   if (!match) return invalid(401,request,env);
   const hash=await sha(match[1]);
+  // Atomically consume an access link once. Replays and concurrent requests cannot both succeed.
+  const consumed=await env.JOURNEY_DB.prepare(
+    "UPDATE journey_access_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>?"
+  ).bind(new Date().toISOString(),hash,new Date().toISOString()).run();
+  if (consumed.meta?.changes!==1) return invalid(401,request,env);
   const order=await env.JOURNEY_DB.prepare(
-    "SELECT o.purchase_order,o.stage FROM journey_access_tokens AS t JOIN journey_orders AS o ON o.id=t.order_id WHERE t.token_hash=? AND t.expires_at>?"
-  ).bind(hash,new Date().toISOString()).first();
+    "SELECT o.purchase_order,o.stage FROM journey_access_tokens AS t JOIN journey_orders AS o ON o.id=t.order_id WHERE t.token_hash=? AND t.used_at IS NOT NULL"
+  ).bind(hash).first();
   if (!order||!stages.has(order.stage)) return invalid(401,request,env);
   return response({purchaseOrder:order.purchase_order,stage:order.stage},200,request,env);
 }
