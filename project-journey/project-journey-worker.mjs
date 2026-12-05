@@ -1284,7 +1284,7 @@ async function ownerAgreementFormPage(request,env){
     'if(name.length<2||!agreed||(!ink&&typed.length<2)){status.textContent="Enter your name, acknowledge the terms, and draw or type a signature.";return;}'+
     'status.textContent="Preview complete. This signature has NOT been submitted, saved, or accepted. Signing will be enabled only after customer identity verification and legal approval.";'+
     '});'+
-    '})();</script>':"";
+    '})();</script>';
   // Owner-only liability draft with an interactive, UNSAVED sample signature pad.
   const waiverDraft=kind==="liability_waiver"?
     '<section aria-label="Liability Waiver draft"><h2>Customer Liability Waiver &amp; Acknowledgment</h2>'+
