@@ -505,12 +505,28 @@ async function asanaPrivateHealth(env,request){
       check:(timeout?"asana-timeout-":"asana-network-error-")+stage},503);
   }
 }
+// Private, read-only PayPal Sandbox credential test. Never exposes a token or secret.
+async function paypalPrivateHealth(env,request){
+  if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true")return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  let connected=false;
+  if(env.JOURNEY_PAYPAL_ENVIRONMENT==="sandbox"&&env.JOURNEY_PAYPAL_WEBHOOK_ID){
+    try{await paypalAuth(env);connected=true;}catch{/* Keep diagnostic secret-free. */}
+  }
+  const text=connected?"PayPal Sandbox credentials authenticated. Webhook delivery and invoice settlement NOT yet verified.":
+    "PayPal Sandbox authentication failed or configuration is incomplete. Webhooks remain disabled.";
+  return new Response(text,{status:connected?200:503,headers:{
+    ...commonHeaders,"Content-Type":"text/plain; charset=utf-8","Vary":"Cookie"
+  }});
+}
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
     // Provider endpoints bypass browser Origin checks but require authenticated signatures.
     if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
+    if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
+        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateHealth(env,request);
     if ((url.pathname==="/__private/asana-check" || url.pathname==="/__private/asana-check-v2") && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return asanaPrivateHealth(env,request);
     if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
