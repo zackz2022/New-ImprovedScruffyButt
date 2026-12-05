@@ -1,4 +1,4 @@
-import { readWebhookBody } from "./tally-intake.mjs";
+import { readWebhookBody } from "./request-body.mjs";
 import { fileAgreementReply } from "./agreement-email.mjs";
 import { fileRightsReply } from "./project-email.mjs";
 
