@@ -1,0 +1,12 @@
+{
+  "name": "scruffy-custom-orders-private",
+  "private": true,
+  "type": "module",
+  "description": "Private Custom Orders PDF assembly dependency. Not for public Pages build.",
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "scripts": {
+    "test:packet": "node signed-packet.test.mjs"
+  }
+}
