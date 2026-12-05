@@ -1,4 +1,5 @@
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
+import { notifyOwnerPurchaseOrderFailureSafely } from "./purchase-order-alerts.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -67,6 +68,7 @@ export async function receiveTally(request, env) {
   if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) return reply(415);
   if (Number(request.headers.get("Content-Length")) > maxPayloadBytes) return reply(413);
 
+  let poAssignmentUnderway=null;
   try {
     const payload = await readWebhookBody(request, maxPayloadBytes);
     if (!payload) return reply(413);
@@ -91,6 +93,7 @@ export async function receiveTally(request, env) {
     const submittedAtIso = new Date(submittedAt).toISOString();
     const db = env.ORDERS;
     if (isLive) {
+      poAssignmentUnderway=submissionId;
       const answers = inquiryAnswers(data.fields);
       const customer = answers.find(([label]) => label.toLowerCase() === "your name")?.[1];
       const title = customer ? `Design inquiry · ${customer.slice(0, 140)}` : "Design Project Inquiry";
@@ -101,6 +104,7 @@ export async function receiveTally(request, env) {
         ).bind("tally-live", submissionId, JSON.stringify(answers)),
         reservePurchaseOrder(db, submissionId, submittedAtIso)
       ]);
+      poAssignmentUnderway=null;
     } else {
       const title = data.fields.find(field => field?.type === "INPUT_TEXT" && field.label === "Sample project name")?.value;
       if (typeof title !== "string" || !title.trim() || title.length > 140) return reply(400);
@@ -108,6 +112,14 @@ export async function receiveTally(request, env) {
     }
     return reply(204);
   } catch {
+    if(poAssignmentUnderway){
+      // The intake batch is atomic: no partial customer order is filed.
+      // If an insert collision or database failure occurs, tell the owner
+      // that the PO assignment is unconfirmed instead of retrying silently.
+      await notifyOwnerPurchaseOrderFailureSafely(env,{
+        sourceId:poAssignmentUnderway,code:"PO_ASSIGNMENT_UNCONFIRMED"
+      });
+    }
     return reply(503);
   }
 }
