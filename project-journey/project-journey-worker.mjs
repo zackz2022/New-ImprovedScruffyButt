@@ -1221,11 +1221,19 @@ async function ownerAgreementFormPage(request,env){
     x.owner_approved_at&&x.currency==="USD"&&Number.isSafeInteger(x.expected_cents)&&x.expected_cents>=0);
   const usd=cents=>"$"+(Number(cents)/100).toFixed(2);
   const initialQuote=approvedQuotes.find(x=>x.phase==="upfront");
-  const finalQuote=approvedQuotes.find(x=>x.phase==="remainder");
+  const finalQuote=approvedQuotes.find(x=>x.phase==="final");
   const invoiceRows=await env.JOURNEY_DB.prepare(
     "SELECT invoice_id,phase,revision,expected_cents,settled_at,transaction_refs FROM journey_payment_invoices "+
     "WHERE order_id=? ORDER BY revision DESC,phase"
   ).bind(order.id).all();
+  const paymentQuery=await env.JOURNEY_DB.prepare(
+    "SELECT invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at "+
+    "FROM journey_verified_payment_ledger WHERE order_id=? ORDER BY received_at,transaction_id"
+  ).bind(order.id).all();
+  const verifiedEntries=(paymentQuery.results||[]).filter(x=>
+    x.provider==="paypal"&&x.currency==="USD"&&Number.isSafeInteger(x.amount_cents)&&
+    x.amount_cents>0&&typeof x.transaction_id==="string"&&
+    /^[A-Za-z0-9_-]{1,100}$/.test(x.transaction_id));
   const invoiceSummaries=(invoiceRows.results||[]).map(inv=>{
     let refs=[];
     try{
@@ -1235,26 +1243,33 @@ async function ownerAgreementFormPage(request,env){
          new Set(parsed).size===parsed.length)refs=parsed;
     }catch{}
     const expected=Number(inv.expected_cents);
-    const settled=!!inv.settled_at&&refs.length>0&&
-      Number.isSafeInteger(expected)&&expected>0;
-    // Records written only after independent PayPal verification are eligible.
-    // A payment receipt's true transaction date and method must still come
-    // from the verified provider transaction details, not settled_at alone.
-    const status=settled?"Paid":inv.phase==="remainder"?
-      "Final Payment Pending":"Unpaid";
-    return {...inv,refs,settled,status};
+    const entries=verifiedEntries.filter(x=>x.invoice_id===inv.invoice_id);
+    const credited=entries.reduce((n,x)=>n+x.amount_cents,0);
+    const valid=Number.isSafeInteger(expected)&&expected>0&&
+      Number.isSafeInteger(credited)&&credited<=expected;
+    // Entries can credit an invoice only; a Paid status requires separate
+    // verified invoice settlement. Do not infer payment dates from settlement timestamps.
+    const settled=!!inv.settled_at&&refs.length>0&&valid;
+    const status=settled?"Paid":valid&&credited>0&&credited<expected?
+      "Balance Due":inv.phase==="final"?"Final Payment Pending":"Unpaid";
+    return {...inv,refs,entries,credited,valid,settled,status,
+      remaining:valid?expected-credited:null};
   });
   const invoiceStatusRows=invoiceSummaries.map(inv=>
-    '<tr><td>'+safe(inv.phase==="remainder"?"Final balance":"Initial invoice")+
+    '<tr><td>'+safe(inv.phase==="final"?"Final balance":"Initial invoice")+
     ' — Version '+safe(inv.revision)+'</td><td>'+safe(inv.status)+'</td>'+
-    '<td>'+(Number.isSafeInteger(Number(inv.expected_cents))?
-      safe(usd(inv.expected_cents)):"Not verified")+'</td>'+
-    '<td>'+(inv.settled?safe(inv.settled_at)+" (verification time)":"Not verified")+'</td></tr>'
+    '<td>'+(Number.isSafeInteger(Number(inv.expected_cents))?safe(usd(inv.expected_cents)):"Not verified")+'</td>'+
+    '<td>'+(inv.valid&&inv.entries.length?safe(usd(inv.credited)):
+      inv.settled?"Pending transaction breakdown":"No recorded credits")+'</td>'+
+    '<td>'+(inv.remaining===null?"Review required":inv.settled?"$0.00":safe(usd(inv.remaining)))+
+    '</td></tr>'
   ).join("");
-  const recordedPaymentRows=invoiceSummaries.filter(inv=>inv.settled).flatMap(inv=>
-    inv.refs.map(ref=>'<tr><td>'+safe(inv.settled_at)+' (verified, not necessarily payment date)</td>'+
-      '<td>PayPal — verified invoice</td><td>'+safe(ref)+'</td><td>Paid</td></tr>')
+  const recordedPaymentRows=verifiedEntries.map(item=>
+    '<tr><td>'+safe(item.received_at)+'</td><td>'+safe(usd(item.amount_cents))+
+    '</td><td>'+safe(item.method_label)+'</td><td>'+safe(item.transaction_id)+
+    '</td><td>Verified</td></tr>'
   ).join("");
+  const unresolvedSettled=invoiceSummaries.some(inv=>inv.settled&&!inv.entries.length);
   let services=[];
   try{
     const requested=JSON.parse(order.requested_work||"null");
@@ -1286,15 +1301,16 @@ async function ownerAgreementFormPage(request,env){
     '<li><b>Final Payment Pending</b> — The final remaining-balance invoice is awaiting confirmed settlement. Do not mark it Paid or release the copyright transfer form.</li></ul>'+
     '<p><b>Your invoice copy and receipt:</b> After payment is independently verified, a copy of the invoice and an accurate payment receipt will be made available. They will show the purchase order, invoice total, verified payments, credits applied, remaining balance, and the applicable payment status. No unverified payment may be shown as Paid.</p>'+
     '<h3>Recorded Invoice Status</h3>'+
-    '<p>Read-only status from the private invoicing database. A final balance invoice without independently verified settlement remains Final Payment Pending. Partial-payment allocation is not yet tracked, so Balance Due cannot be calculated automatically.</p>'+
-    '<div style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Invoice</th><th>Status</th><th>Invoice amount</th><th>Verified on</th></tr></thead><tbody>'+
-    (invoiceStatusRows||'<tr><td colspan="4">No registered invoices for this purchase order.</td></tr>')+
+    '<p>Read-only status from the private invoicing database. A final-balance invoice without verified settlement remains Final Payment Pending unless independently verified partial credits establish Balance Due. Credits are tied to their specific invoices and cannot be counted twice.</p>'+
+    '<div style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Invoice</th><th>Status</th><th>Invoice amount</th><th>Verified credits</th><th>Remaining</th></tr></thead><tbody>'+
+    (invoiceStatusRows||'<tr><td colspan="5">No registered invoices for this purchase order.</td></tr>')+
     '</tbody></table></div>'+
+    (unresolvedSettled?'<p>Some fully settled invoices need provider transaction reconciliation before detailed receipts can be issued.</p>':'')+
     '<h3>Payment History & Transaction Confirmations</h3>'+
     '<p>Every verified payment will be listed separately with the payment amount, date received, payment method, and provider transaction confirmation code. This includes deposit payments and payments toward the final balance.</p>'+
-    '<div role="region" aria-label="Payment history preview" style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Verified on</th><th>Verified provider</th><th>Transaction confirmation code</th><th>Status</th></tr></thead>'+
-    '<tbody>'+(recordedPaymentRows||'<tr><td colspan="4">No independently verified payment transactions recorded for this purchase order.</td></tr>')+'</tbody></table></div>'+
-    '<p>Individual transaction payment dates, method details, and partial-payment amounts will be displayed only when independently confirmed by the payment provider. Settlement verification time is not presented as the actual transaction date, and an invoice-level paid total is never allocated equally across transaction references.</p>'+
+    '<div role="region" aria-label="Payment history preview" style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Payment date</th><th>Amount</th><th>Payment method</th><th>Transaction confirmation code</th><th>Verification</th></tr></thead>'+
+    '<tbody>'+(recordedPaymentRows||'<tr><td colspan="5">No independently verified payment transactions recorded for this purchase order.</td></tr>')+'</tbody></table></div>'+
+    '<p>Transaction date, method, amount, and ID come only from authenticated provider-verified ledger entries. If none are available, no individual payment detail is invented. Refund and dispute reconciliation must be completed before customer-facing final receipts are enabled.</p>'+
     '<p>Payment method and transaction confirmation must match the verified payment-provider record. Show only an appropriate transaction reference, never a full bank account number or payment-card number.</p>'+
     '<p>Service details, customizations, add-ons, included hours, extra work, discounts and payment terms are subject to individual agreement. This preview does not generate an invoice or authorize charges.</p></section>';
   const policySections=kind==="sections_1_3"?
