@@ -30,7 +30,12 @@ async function verifyTurnstile(env,request,token){
  });
  if(!res.ok)return false;
  const body=await res.json();
- return body.success===true;
+ const allowedHosts=new Set(String(env.TURNSTILE_HOSTNAMES||"")
+  .split(",").map(host=>host.trim().toLowerCase()).filter(Boolean));
+ return body.success===true&&body.action==="custom_order"&&
+  allowedHosts.size>0&&typeof body.hostname==="string"&&
+  allowedHosts.has(body.hostname.toLowerCase())&&
+  body.hostname.toLowerCase()===new URL(request.url).hostname.toLowerCase();
 }
 function validate(input){
  if(!input||typeof input!=="object"||Array.isArray(input)||
