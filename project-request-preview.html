@@ -25,6 +25,7 @@ button{font:inherit;font-weight:800;background:linear-gradient(100deg,#ff75bb,#e
 button:disabled{opacity:.6;cursor:not-allowed}
 .help{color:#e6cfdb;font-size:.92rem}
 .status{padding:.75rem 0;min-height:2rem;color:#ffe8f6}
+.receipt{border:1px solid #ecc375;background:#251724}.receipt-title{color:#ffda91;font-size:1.4rem;font-weight:800}.receipt dl{display:grid;grid-template-columns:minmax(130px,1fr) 2fr;gap:.6rem 1rem}.receipt dt{font-weight:700;color:#e9c4d8}.receipt dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.receipt .disclaimer{padding:1rem;background:#44283c;border-radius:.7rem;border-left:4px solid #f0cd83}.receipt .unpaid{font-weight:800;color:#ffd891}@media(max-width:550px){.receipt dl{grid-template-columns:1fr}.receipt dd{margin-bottom:.4rem}}
 [hidden]{display:none!important}
 </style></head>
 <body>
@@ -57,16 +58,35 @@ button:disabled{opacity:.6;cursor:not-allowed}
 <p id="request-status" role="status" aria-live="polite" class="status"></p>
 <p><a href="request.html">Use our current request form</a> while the new intake is being tested.</p>
 </section>
+<section class="card receipt" id="preliminary-invoice" aria-labelledby="preliminary-invoice-heading" hidden>
+<h2 class="receipt-title" id="preliminary-invoice-heading">Preliminary Project Invoice · Not Payable</h2>
+<p class="help">Your request has been received and assigned a purchase order. This is a request summary, not a final invoice or payment request.</p>
+<dl>
+<dt>Purchase order</dt><dd id="preview-po"></dd>
+<dt>Customer name</dt><dd id="preview-name"></dd>
+<dt>Customer email</dt><dd id="preview-email"></dd>
+<dt>Requested service</dt><dd id="preview-service"></dd>
+<dt>Project details</dt><dd id="preview-description"></dd>
+<dt>Preferred finish date</dt><dd id="preview-date"></dd>
+<dt>Pricing status</dt><dd id="preview-cost"></dd>
+<dt>Amount due now</dt><dd id="preview-due" class="unpaid"></dd>
+</dl>
+<p class="disclaimer"><strong>Important:</strong> Agreed final services, charges, billable hours, deposits, and any additional work will be reviewed, itemized, invoiced and agreed upon after your purchase order has been assigned and your request has been approved. No payment is due merely for submitting this request.</p>
+<p class="help">Keep your purchase order for future correspondence. We will contact you regarding next steps.</p>
+</section>
 </main>
 <script src="project-journey-config.js"></script>
 <script type="module">
 import { readRequestForm, legacyRequestPayload } from "./custom-orders/project-fields.mjs";
+import { showPreliminaryInvoice } from "./custom-orders/preliminary-invoice-preview.mjs";
 (() => {
 "use strict";
 const config=window.SBDD_JOURNEY_CONFIG||{};
 const form=document.getElementById("project-request-form");
 const button=document.getElementById("submit-project");
 const status=document.getElementById("request-status");
+const invoicePreview=document.getElementById("preliminary-invoice");
+form.addEventListener("input",()=>{invoicePreview.hidden=true;});
 const api=typeof config.apiBase==="string" && /^https:\/\/[A-Za-z0-9.-]+(?::443)?$/.test(config.apiBase)?config.apiBase:"";
 const enabled=config.enabled===true && !!api && !!config.turnstileSiteKey;
 let verification="";
@@ -103,6 +123,7 @@ form.addEventListener("submit",async event=>{
    if(!response.ok)throw Error("failed");
    const result=await response.json();
    if(result.received!==true||!/^[A-Za-z0-9_-]{4,80}$/.test(result.purchaseOrder||""))throw Error("invalid");
+   showPreliminaryInvoice(invoicePreview,result.purchaseOrder,values);
    message("Your request was received. Purchase order: "+result.purchaseOrder+". Keep this number for future reference.");
    form.reset();
    submissionKey=crypto.randomUUID();
