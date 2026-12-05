@@ -1230,6 +1230,12 @@ async function ownerInvoiceReviewPage(request,env) {
           "SELECT revision,agreement_kind,verification_state,received_at,verified_at,document_sha256 FROM journey_agreement_evidence WHERE order_id=? ORDER BY revision,agreement_kind"
         ).bind(order.id).all();
         const evidence=(evidenceQuery.results||[]);
+        const formName=kind=>({
+          sections_1_3:"Customer Policies & Project Agreement",
+          section_4:"Copyright Transfer & Final Project Release Form",
+          nda:"Confidentiality Agreement (NDA)",
+          other:"Additional Project Form"
+        })[kind]||"Project Form";
         const reviewCsrf=await reviewSecurityToken(po,env);
         const nextEvidenceRevision=evidence.reduce((max,e)=>Math.max(max,Number(e.revision)||0),0)+1;
         const replacementCsrf=await ownerUploadCsrfToken(po,env);
@@ -1244,7 +1250,7 @@ async function ownerInvoiceReviewPage(request,env) {
               e.document_sha256==="bdc3718bb1103384c0988ae0b81b2c55a44182b6d993fa8f3436b53fa61e6ef5";
             const canReview=(env.JOURNEY_ENABLE_AGREEMENT_REVIEWS==="true"||smokeReview)&&
               e.verification_state==="received";
-            return '<section><b>Revision '+safe(e.revision)+' / '+safe(e.agreement_kind)+'</b>'+
+            return '<section><b>'+safe(formName(e.agreement_kind))+' — Version '+safe(e.revision)+'</b>'+
               '<p>Status: '+safe(e.verification_state)+'</p>'+
               '<p><a href="/__private/agreement-download'+safe(query)+'">Download Agreement PDF</a></p>'+
               (e.verification_state==="rejected"?
@@ -1301,10 +1307,11 @@ async function ownerInvoiceReviewPage(request,env) {
           '<label>Revision<input type="number" name="revision" min="1" max="999" value="'+(smokeUpload?'100':'1')+'" required '+(smokeUpload?'readonly':'')+'></label>'+
           '<label>Document type<select name="kind">'+(smokeUpload?
           '<option value="other">Fictional unsigned test only</option>':
-          '<option value="sections_1_3">Agreement Sections 1–3</option>'+
-          '<option value="section_4">Section 4</option><option value="nda">NDA</option>'+
-          '<option value="other">Other agreement</option>')+'</select></label>'+
-          '<label for="agreement-pdf">Choose fictional PDF (max 5 MB)</label>'+
+          '<option value="sections_1_3">Customer Policies &amp; Project Agreement</option>'+
+          '<option value="section_4">Copyright Transfer &amp; Final Project Release Form</option>'+
+          '<option value="nda">Confidentiality Agreement (NDA)</option>'+
+          '<option value="other">Additional Project Form</option>')+'</select></label>'+
+          '<label for="agreement-pdf">Choose Agreement PDF (max 5 MB)</label>'+
           '<input id="agreement-pdf" type="file" name="document" accept=".pdf,application/pdf" required aria-label="Browse Files for fictional PDF">'+
           '<p class="filehelp">On iPhone, tap <b>Choose File</b>, then <b>Browse</b> to open the Files app. The file must be saved in Files before selecting it.</p>'+
           (smokeUpload?'<p>Choose FICTIONAL_AGREEMENT_TEST.pdf and tap Upload. If an error appears, note its HTTP status.</p>':'')+
@@ -1325,13 +1332,14 @@ async function ownerInvoiceReviewPage(request,env) {
           return rows.length?(rows[0].verification_state==="verified"?"Approved":
             rows[0].verification_state==="rejected"?"Needs corrected form":"Waiting for review"):"Not received";
         };
-        const previewRow=(name,kind,required)=>'<li><b>'+safe(name)+'</b> — '+
-          (required?safe(latestFormStatus(kind)):'Not required for this preview')+'</li>';
+        const previewRow=(name,kind,required,detail)=>'<li><b>'+safe(name)+'</b> — '+
+          (required?safe(latestFormStatus(kind)):'Not required for this preview')+
+          '<p>'+safe(detail)+'</p></li>';
         const formPlan='<section><h3>Forms Required for This Job</h3>'+
           '<p>Preview which forms a customer would receive. These choices are not saved or sent.</p>'+
           '<form method="get" action="/__private/invoice-review">'+
           '<input type="hidden" name="po" value="'+safe(po)+'">'+
-          '<label>Does this job require Section 4?<select name="section4">'+
+          '<label>Does this project require a copyright transfer after final payment?<select name="section4">'+
           '<option value="no"'+(!section4Preview?' selected':'')+'>No</option>'+
           '<option value="yes"'+(section4Preview?' selected':'')+'>Yes</option>'+
           '</select></label>'+
@@ -1341,11 +1349,15 @@ async function ownerInvoiceReviewPage(request,env) {
           '</select></label>'+
           '<button type="submit">Preview Required Forms</button></form>'+
           '<ul>'+
-          previewRow('Customer Agreement — Sections 1–3','sections_1_3',true)+
-          previewRow('Customer Agreement — Section 4','section_4',section4Preview)+
-          previewRow('Confidentiality Agreement (NDA)','nda',ndaPreview)+
-          '</ul><p>Each required form must be signed and reviewed before a job can be approved. '+
-          'Customer access and automatic form selection are not enabled yet.</p></section>';
+          previewRow('Customer Policies & Project Agreement','sections_1_3',true,
+            'Explains project terms, payment and service policies, privacy choices, and permissions for AI tools and portfolio use. Reviewed during the initial agreement process.')+
+          previewRow('Confidentiality Agreement (NDA)','nda',ndaPreview,
+            'Sets rules for keeping confidential project information private. Included when the job requires it.')+
+          previewRow('Copyright Transfer & Final Project Release Form','section_4',section4Preview,
+            'Sent only after the remaining-balance invoice is paid and payment independently verified. Project details are prefilled; the customer completes and signs, then the owner reviews, approves, and signs.')+
+          '</ul><p>The copyright transfer form is not part of the initial agreement packet. '+
+          'Final-payment verification and signatures are separate required steps. '+
+          'These preview choices are not saved or sent to customers.</p></section>';
         const hasApprovedSnapshot=(quotes.results||[]).length>0;
         const readiness='<section><h3>Invoice readiness</h3><ul>'+
           '<li>Purchase order registered: Yes</li>'+
