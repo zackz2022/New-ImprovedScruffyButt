@@ -295,11 +295,11 @@ async function asanaPrivateHealth(env,request){
   const headers={"Authorization":"Bearer "+env.ASANA_PAT,"Accept":"application/json"};
   try{
     const auth=await fetch("https://app.asana.com/api/1.0/users/me",{headers,redirect:"error",signal:AbortSignal.timeout(6000)});
-    if(!auth.ok)return response({authenticated:false,projectAccessible:false},200,request,env);
+    if(!auth.ok)return response({authenticated:false,projectAccessible:false,check:auth.status===401?"asana-token-rejected":auth.status===403?"asana-token-forbidden":"asana-auth-provider-error"},200,request,env);
     const project=await fetch("https://app.asana.com/api/1.0/projects/"+env.ASANA_INTAKE_PROJECT_GID,
       {headers,redirect:"error",signal:AbortSignal.timeout(6000)});
-    return response({authenticated:true,projectAccessible:project.ok},200,request,env);
-  }catch{return response({authenticated:false,projectAccessible:false},503,request,env);}
+    return response({authenticated:true,projectAccessible:project.ok,check:project.ok?"connected":project.status===403||project.status===404?"asana-project-permission":"asana-project-provider-error"},200,request,env);
+  }catch{return response({authenticated:false,projectAccessible:false,check:"asana-network-error"},503,request,env);}
 }
 
 export default {
