@@ -437,3 +437,51 @@ the executed document's integrity hash, correct conditional payment check,
 and review by a qualified U.S. copyright attorney. The preview form is
 not sent automatically; no live signing endpoint is added. Original
 approved Sections 1-3 and the privately delivered Section 4 are untouched.
+
+## Business identity header and dated signed/completion stamps
+
+`business-record-stamp.mjs` creates a business-record cover plus faint
+red diagonal page watermark and a red status/date line, with separate stages:
+`PREPARED - NOT SIGNED`, `SIGNED - COMPLETION PENDING`, and
+`FINAL - COMPLETED`. The **finished date is only added after independently
+verified closeout**; signing date and final completion date are separate.
+
+Required trusted record data: legal/trade business name (Scruffy Butt Digital
+Designs), business form (sole proprietorship, not LLC), authorized contact
+name, business contact email, official website, operating city/state, masked
+EIN, initial request date, approved terms date, assigned purchase order and
+revision. Stamps explicitly state that a watermark does not transfer rights
+or establish payment. The complete name/owner identity must match filed
+business records; do not silently assume a DBA has been registered.
+
+`federal-copyright-form.mjs` now requires the owner-approved business record
+and inserts its cover into the **pre-signing** copyright draft. The final
+master project archive uses the independent final stamp and verified
+completion timestamp. Never tamper with or replace the signed original:
+store the original and derived stamped copies with their own SHA-256 values.
+
+**EIN security:** do NOT embed the full employer identification number in
+customer-facing agreement PDFs, browser HTML, public source files or task
+descriptions. Show only masked last four on customer versions. Supply a full
+EIN to a verified requester only via a controlled and appropriately protected
+tax document (such as IRS Form W-9), when required. The preview contains
+no real EIN or secret identifiers.
+
+Additional record/evidence checklist for eventual production: exact parties,
+business-authorized representative and capacity; recipient contact; PO and
+revision; initial request/subsequent revision dates; scope, agreed delivery
+per item; add-ons and customization snapshot; pricing and taxes, approved
+included/billable labor, cancellation/refund terms; work-identification
+hashes and copyrighted elements; actual owner/agent signature and effective
+transfer terms; e-sign intent and audit timestamp; payment confirmations;
+customer approval, delivery and owner review; reproducible final PDF and
+legal hold controls.
+
+**Still required:** client-specific data binding, review of correct business
+contact details, the actual verification/stamp invocation in the signed
+execution handler, test runs on isolated environment, and legal review.
+The dated final stamp is integrated into the preview master archive only;
+no production routes have been activated. Date of *completion* comes from
+verified settlement/closeout data, not client input. If payment and actual
+project completion dates differ, use a separately approved actual-completion
+record instead of calling a payment date a finished date.
