@@ -67,3 +67,43 @@
 been executed against Cloudflare Durable Objects/D1 or a browser.
 The active request.html remains an honest planner/contact page until
 the secure first-party submit route is available.
+
+## Duplicate click and repeat-project prevention
+
+New preview modules:
+- `project-duplicate-fingerprint.mjs` constructs a **private keyed HMAC**
+  from normalized client legal name, email, project description, service
+  selection, customizations and requested delivery date.
+- `submission-admission.mjs` checks that fingerprint atomically in the
+  same global Durable Object transaction as the 50-per-30s limit, **before**
+  consuming an admission slot.
+- `../single-submit-guard.js` locks the eventual website form submit
+  control while the HTTP request is pending.
+
+Five clicks with the same customer/project inputs within **15 minutes**
+return the original server submission ID and acceptance timestamp. They
+consume **one** quota slot, create **one** job and must reuse **one** PO.
+Different project details or a changed customer email/name are evaluated
+as a new request, subject to the normal capacity limit. This rule uses
+the verified server-side fingerprint, never IP address as order identity.
+No client identity details are written to the rate-limit ledger.
+
+**Critical integration:** The first-party Worker must compute the HMAC
+using a secret stored only in Worker configuration, call global admission,
+then persist by the canonical returned `submissionId` (not a newly
+generated one for a duplicate). The durable D1 job ID/idempotency key and
+unique PO assignment must be checked before showing success. On a
+network timeout, preserve the same client-generated stable retry key,
+but never let a browser supply or override server identity or the HMAC.
+When admission says `duplicate=true`, read the original job state and
+return that state; don't enqueue or charge it again. If the original is
+still pending/unconfirmed, show `Request is already being processed`
+rather than implying the order is complete. A client-side button lock is
+not security; the transactional server ledger is authoritative.
+
+The 15-minute window is for rapid accidental resubmissions; design a
+separate persistent active-project deduplication review before production
+if requests might remain pending longer. Verify secure, idempotent
+payment and email side effects separately. This duplicate check is
+not yet wired to a live endpoint, and these tests have not yet run in
+a Cloudflare Durable Object environment.
