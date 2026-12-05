@@ -41,10 +41,10 @@ export function fillMatchingFields(root, record) {
   const values = record?.fields;
   if (!values || typeof values !== "object") throw Error("Field record required");
   let count=0;
-  for (const field of REQUEST_FIELDS) {
-    const value=values[field.id];
+  for (const fieldId of [...REQUEST_FIELDS.map(field=>field.id),PO_FIELD_ID]) {
+    const value=values[fieldId];
     if (typeof value!=="string") continue;
-    for (const el of root.querySelectorAll('[data-field-id="'+field.id+'"]')) {
+    for (const el of root.querySelectorAll('[data-field-id="'+fieldId+'"]')) {
       if ("value" in el) {el.value=value;count++;}
     }
   }
