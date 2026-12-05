@@ -1,6 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
 
-  const customerEmail = "misshannah@scruffybuttdigitaldesigns.com";
+  const customerEmail = "celestehannah@mail.scruffybuttdigitaldesigns.com";
 
   const openEmailRequest = (subject, fields) => {
     const body = fields
@@ -138,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ["What products and services do you offer?", "We offer digital books, educational guides, personalized artwork, photo collages, promotional graphics, business branding concepts, and additional developing digital and website services."],
         ["Do you provide services for individuals and businesses?", "Yes. We accept personal and commercial design requests. Project requirements, pricing, and ownership rights are established before work begins."],
         ["Where is your business located?", "Scruffy Butt Digital Designs operates primarily online, allowing customers to explore products and submit requests remotely."],
-        ["How can I contact Scruffy Butt Digital Designs?", "Visit the Contact Us page or email misshannah@scruffybuttdigitaldesigns.com. Customer service is available Monday through Sunday from 10:00 AM to 10:00 PM."]
+        ["How can I contact Scruffy Butt Digital Designs?", "Visit the Contact Us page or email celestehannah@mail.scruffybuttdigitaldesigns.com. Customer service is available Monday through Sunday from 10:00 AM to 10:00 PM."]
       ]],
       ["Digital Bookstore", [
         ["What types of digital books do you sell?", "The bookstore includes personal growth, financial literacy, budgeting, entrepreneurship, relationships, technology, digital literacy, and other self-improvement resources."],
