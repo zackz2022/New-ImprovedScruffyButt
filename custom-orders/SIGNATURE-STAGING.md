@@ -91,3 +91,22 @@ private R2 storage flow. Do not deploy until integration tests confirm
 one-time consumption, race handling, reject-on-revision-change, protected
 download, and receipt delivery. Payment reconciliation stays in the
 PayPal server-side verifier, not the signing finalizer.
+
+## Email-address verification gate (staging)
+
+The `email-verification.mjs` helper issues an eight-digit, 10-minute
+single-use code for the invitation and uses an HMAC-SHA-256 digest rather
+than storing plaintext codes. The correct code issues a 15-minute signing
+session; verification is limited to five attempts. Both the invite token
+and email session are now required by the private signature finalizer and
+are consumed in the same D1 batch as the signed record.
+
+**Before any live use**, an owner-authorized sender must deliver the code
+to the **stored invited email**, and a trusted route must verify the code.
+Keep the `hmacSecret` in a Worker secret, never in GitHub or browser code.
+The verified email address must be determined by the server-side challenge,
+not supplied as a free-form client claim. Do not log code, token, session,
+signed PDFs or customer agreement content. Add rate limits on issuance and
+verification, IP/replay abuse controls, retry/recovery, delivery failures,
+and end-to-end tests on an isolated D1 database. Never enable production
+routes or send real customer messages without completing these safeguards.
