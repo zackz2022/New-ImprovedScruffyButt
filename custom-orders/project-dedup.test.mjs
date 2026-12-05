@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {projectFingerprint} from "./project-duplicate-fingerprint.mjs";
 import {admitWebsiteSubmission,MAX_IN_WINDOW,
- releaseUnpersistedSubmission,SubmissionRateLimitError}
+ releaseUnpersistedSubmission,SubmissionRateLimitError,MAX_IN_TWO_MINUTES}
  from "./submission-admission.mjs";
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const secret="fictional-test-only-hmac-secret-at-least-32-chars";
@@ -46,15 +46,23 @@ const remaining=await Promise.all(Array.from({length:MAX_IN_WINDOW-2},(_,i)=>
  admitWebsiteSubmission(storage,{submissionId:id(100+i),
  projectHash:null,now:base+50+i})));
 assert.equal(remaining.length,48);
-await assert.rejects(admitWebsiteSubmission(storage,{
+const overflow=await admitWebsiteSubmission(storage,{
  submissionId:id(500),projectHash:otherEmail,now:base+200
+});
+assert.equal(overflow.lane,"waiting");
+const additional=await Promise.all(Array.from({length:MAX_IN_TWO_MINUTES-51},(_,i)=>
+ admitWebsiteSubmission(storage,{submissionId:id(600+i),now:base+201+i})));
+assert.equal(additional.length,49);
+assert(additional.every(x=>x.lane==="waiting"));
+await assert.rejects(admitWebsiteSubmission(storage,{
+ submissionId:id(900),now:base+280
 }),e=>e instanceof SubmissionRateLimitError);
 const replayUnderLimit=await admitWebsiteSubmission(storage,{
  submissionId:id(501),projectHash:hash,now:base+201
 });
 assert.equal(replayUnderLimit.duplicate,true);
 assert.equal(replayUnderLimit.submissionId,id(1));
-assert.equal(data.get("accepted-submissions").length,50);
+assert.equal(data.get("accepted-submissions").length,100);
 // Rollback only after verified persistence failure releases both ledgers.
 const released=await releaseUnpersistedSubmission(storage,{
  submissionId:id(6),acceptedAt:distinct.acceptedAt,
