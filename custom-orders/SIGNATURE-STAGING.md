@@ -546,3 +546,31 @@ new customer entry. The standard design is recreated from a pristine
 template. Verification of actual storage and mail provider results remains
 a production integration prerequisite; receipt flags may not originate
 from customer/browser-provided input.
+
+## Immediate owner escalation if PO assignment fails
+
+PO registration must **fail closed**. A duplicate PO returns HTTP 409 and
+`PO_NUMBER_IN_USE` ("PO number in use already") without creating any
+replacement. Other failures stop processing with a server error.
+The checked agreement-preparation path now attempts an owner alert before
+returning; failed atomic Tally intake attempts an alert tagged
+`PO_ASSIGNMENT_UNCONFIRMED` before returning HTTP 503.
+
+Required **private environment** configuration (never commit values):
+- `PO_ALERT_TO`: verified, owner-controlled notification mailbox
+- `RESEND_PROJECT_FROM`: verified Resend sending identity
+- `RESEND_API_KEY`: Resend API secret
+
+`purchase-order-alerts.mjs` emails the owner's configured mailbox with
+an error code, opaque request ID, affected PO if known and required action,
+without attaching customer details, signatures, invoices, or uploaded files.
+Each logical failure has a stable Resend idempotency key to reduce duplicate
+alerts. A provider acceptance response is **not proof of inbox delivery**.
+If the alert cannot be accepted, the request remains stopped and the
+agreement handler reports notification failure; errors are not silently
+replaced by another PO. Intake returns 503 if its atomic batch fails.
+
+**Not yet live:** Configure a real owner mailbox, run the preview tests in
+an isolated worker with a mock or restricted Resend account, verify provider
+delivery and operational monitoring, then separately authorize deployment.
+The code is on the preview branch only. No actual notification has been sent.
