@@ -896,7 +896,7 @@ async function ownerUploadAgreementEvidence(request,env) {
   if(existing)return invalid(409,request,env);
   const digest=await crypto.subtle.digest("SHA-256",bytes);
   const sha256=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
-  if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" && sha256!=="8230c027d27aabda0ca37cf88007c07c6a309f5154db2099a7edb81f4593b8c5")
+  if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" && sha256!=="bdc3718bb1103384c0988ae0b81b2c55a44182b6d993fa8f3436b53fa61e6ef5")
     return invalid(403,request,env);
   const objectKey="sandbox/"+po+"/revision-"+revision+"/"+kind+"/"+crypto.randomUUID()+".pdf";
   const now=new Date().toISOString();
@@ -1089,7 +1089,7 @@ async function ownerInvoiceReviewPage(request,env) {
               '&kind='+encodeURIComponent(e.agreement_kind);
             const smokeReview=env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true"&&
               po==="SBDD-2026-0000008"&&e.revision===99&&e.agreement_kind==="other"&&
-              e.document_sha256==="8230c027d27aabda0ca37cf88007c07c6a309f5154db2099a7edb81f4593b8c5";
+              e.document_sha256==="bdc3718bb1103384c0988ae0b81b2c55a44182b6d993fa8f3436b53fa61e6ef5";
             const canReview=(env.JOURNEY_ENABLE_AGREEMENT_REVIEWS==="true"||smokeReview)&&
               e.verification_state==="received";
             return '<section><b>Revision '+safe(e.revision)+' / '+safe(e.agreement_kind)+'</b>'+
