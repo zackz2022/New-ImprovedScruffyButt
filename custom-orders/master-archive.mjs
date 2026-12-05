@@ -15,15 +15,20 @@ export async function archiveFinalMasterRecord({
     throw new TypeError("Private final archive dependencies required");
   // Owner-reviewed signed source is mandatory.
   const row=await db.prepare(`
-    SELECT s.source_id,s.revision,s.owner_reviewed_at,p.purchase_order,\n      c.completed_at
+    SELECT s.source_id,s.revision,s.owner_reviewed_at,p.purchase_order,
+      c.completed_at
     FROM custom_order_signature_records s
     JOIN custom_order_signature_invites i ON i.source=s.source
       AND i.source_id=s.source_id AND i.revision=s.revision
-    JOIN custom_order_project_closeout c ON c.source=s.source\n      AND c.source_id=s.source_id AND c.revision=s.revision\n    JOIN custom_order_purchase_orders p ON p.source=s.source
+    JOIN custom_order_project_closeout c ON c.source=s.source
+      AND c.source_id=s.source_id AND c.revision=s.revision
+    JOIN custom_order_purchase_orders p ON p.source=s.source
       AND p.source_id=s.source_id
-    WHERE i.invite_id=? AND s.owner_reviewed_at IS NOT NULL\n      AND c.completed_at IS NOT NULL
+    WHERE i.invite_id=? AND s.owner_reviewed_at IS NOT NULL
+      AND c.completed_at IS NOT NULL
   `).bind(inviteId).first();
-  if(!row||!row.owner_reviewed_at||!Number.isFinite(Date.parse(row.completed_at)))\n    throw new Error("Verified project completion and owner review required");
+  if(!row||!row.owner_reviewed_at||!Number.isFinite(Date.parse(row.completed_at)))
+    throw new Error("Verified project completion and owner review required");
   const settlement=await verifyFinalSettlement({
     sourceId:row.source_id,revision:row.revision,purchaseOrder:row.purchase_order
   });
@@ -63,17 +68,17 @@ export async function archiveFinalMasterRecord({
   const existing=await r2.head(objectKey);
   if(existing){
     if(existing.size!==finalPdf.pdf.length ||
-       existing.customMetadata?.sha256!==packet.sha256)
+       existing.customMetadata?.sha256!==finalPdf.sha256)
       throw new Error("Master archive object mismatch");
   } else {
     await r2.put(objectKey,finalPdf.pdf,{
       httpMetadata:{contentType:"application/pdf"},
-      customMetadata:{sha256:packet.sha256,kind:"master-project-record",
+      customMetadata:{sha256:finalPdf.sha256,kind:"master-project-record",
         revision:String(row.revision)}
     });
     const verify=await r2.head(objectKey);
-    if(!verify||verify.size!==packet.pdf.length||
-       verify.customMetadata?.sha256!==packet.sha256)
+    if(!verify||verify.size!==finalPdf.pdf.length||
+       verify.customMetadata?.sha256!==finalPdf.sha256)
       throw new Error("Master archive upload not confirmed");
   }
   const manifestJson=JSON.stringify(packet.componentHashes);
@@ -87,7 +92,7 @@ export async function archiveFinalMasterRecord({
       VALUES ('tally-live',?,?,?,?,?,?,?,?)
       ON CONFLICT(source,source_id,revision) DO NOTHING
     `).bind(row.source_id,row.revision,row.purchase_order,objectKey,
-      packet.sha256,packet.pdf.length,manifestJson,row.completed_at),
+      finalPdf.sha256,finalPdf.pdf.length,manifestJson,row.completed_at),
     db.prepare(`
       INSERT INTO custom_order_archive_items
       (source,source_id,revision,document_kind,object_key,sha256,
@@ -97,7 +102,7 @@ export async function archiveFinalMasterRecord({
       FROM custom_order_master_archive WHERE source='tally-live'
         AND source_id=? AND revision=? AND sha256=?
       ON CONFLICT DO NOTHING
-    `).bind(row.source_id,row.revision,packet.sha256),
+    `).bind(row.source_id,row.revision,finalPdf.sha256),
     db.prepare(`
       INSERT INTO custom_order_sync_jobs
       (source,source_id,revision,document_kind,destination,status)
@@ -105,7 +110,7 @@ export async function archiveFinalMasterRecord({
       FROM custom_order_archive_items WHERE source='tally-live'
         AND source_id=? AND revision=? AND document_kind='master-project-record'
         AND sha256=? ON CONFLICT DO NOTHING
-    `).bind(row.source_id,row.revision,packet.sha256),
+    `).bind(row.source_id,row.revision,finalPdf.sha256),
     db.prepare(`
       INSERT INTO custom_order_sync_jobs
       (source,source_id,revision,document_kind,destination,status)
@@ -113,16 +118,16 @@ export async function archiveFinalMasterRecord({
       FROM custom_order_archive_items WHERE source='tally-live'
         AND source_id=? AND revision=? AND document_kind='master-project-record'
         AND sha256=? ON CONFLICT DO NOTHING
-    `).bind(row.source_id,row.revision,packet.sha256)
+    `).bind(row.source_id,row.revision,finalPdf.sha256)
   ]);
   const saved=await db.prepare(`
     SELECT sha256,object_key,byte_length FROM custom_order_master_archive
     WHERE source='tally-live' AND source_id=? AND revision=?
   `).bind(row.source_id,row.revision).first();
-  if(!saved||saved.sha256!==packet.sha256||saved.object_key!==objectKey||
-     saved.byte_length!==packet.pdf.length)
+  if(!saved||saved.sha256!==finalPdf.sha256||saved.object_key!==objectKey||
+     saved.byte_length!==finalPdf.pdf.length)
     throw new Error("Master archive conflict; owner review required");
   return {purchaseOrder:row.purchase_order,revision:row.revision,
-    sha256:packet.sha256,pageCount:packet.pageCount,
+    sha256:finalPdf.sha256,pageCount:packet.pageCount+1,
     queuedForRestrictedDrive:true,status:"final-archive-queued"};
 }
