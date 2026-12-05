@@ -1178,7 +1178,7 @@ async function ownerAgreementFormPage(request,env){
      !["sections_1_3","nda","section_4","liability_waiver"].includes(kind))return invalid(400,request,env);
   const safe=value=>escapeHtml(String(value??""));
   const order=await env.JOURNEY_DB.prepare(
-    "SELECT id,purchase_order,client_name FROM journey_orders WHERE purchase_order=?"
+    "SELECT id,purchase_order,client_name,service FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
   if(!order)return invalid(404,request,env);
   const result=await env.JOURNEY_DB.prepare(
@@ -1212,6 +1212,30 @@ async function ownerAgreementFormPage(request,env){
     "Not received";
   const detail=result?"<p><b>Latest version:</b> "+safe(result.revision)+"</p>":"";
   const q=encodeURIComponent(po);
+  // Owner-only draft. Signature lines are plain text: not a working signing form.
+  const waiverDraft=kind==="liability_waiver"?
+    '<section aria-label="Liability Waiver draft"><h2>Customer Liability Waiver &amp; Acknowledgment</h2>'+
+    '<p><strong>DRAFT — For legal review. Not approved for customer signing.</strong></p>'+
+    '<p><b>Purchase Order:</b> '+safe(po)+'</p>'+
+    '<p><b>Customer Name:</b> '+safe(order.client_name)+'</p>'+
+    '<p><b>Requested Service:</b> '+safe(order.service||"See project order")+'</p>'+
+    '<p><b>Date:</b> ____________________</p>'+
+    '<h3>1. Purpose of This Form</h3>'+
+    '<p>This form explains the responsibilities and possible limitations involved in digital design and creative services provided by Scruffy Butt Digital Designs. The specific services and approved changes are described in the customer project agreement.</p>'+
+    '<h3>2. Customer Responsibilities</h3>'+
+    '<p>I agree to provide accurate instructions, timely feedback, and materials that I own or have permission to use. I will review designs, spelling, names, images, and project information before final approval.</p>'+
+    '<h3>3. Digital Designs and Third-Party Services</h3>'+
+    '<p>I understand that designs and websites may appear differently across devices, browsers, printers, and other platforms. Third-party services can have their own terms or interruptions. Any specific guarantees or agreed delivery dates remain governed by the approved project agreement.</p>'+
+    '<h3>4. Materials and Permissions</h3>'+
+    '<p>I confirm that I have the right to provide any text, logos, photographs, artwork, or other materials for my order, and I will identify any restrictions before they are used.</p>'+
+    '<h3>5. Liability Acknowledgment</h3>'+
+    '<p>I acknowledge the responsibilities and ordinary project risks described above. Any release or limitation of liability must be consistent with the project agreement and applicable law. This form does not waive liability that cannot legally be waived, including fraud or intentional misconduct.</p>'+
+    '<h3>6. Review and Signature</h3>'+
+    '<p>I have read this form and had an opportunity to ask questions before signing its final approved version.</p>'+
+    '<p><b>Customer Signature:</b> __________________________________</p>'+
+    '<p><b>Date Signed:</b> ____________________</p>'+
+    '<p><small>No signature can be submitted on this preview page.</small></p></section>':
+    "";
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<meta name="robots" content="noindex,nofollow">'+
@@ -1222,6 +1246,7 @@ async function ownerAgreementFormPage(request,env){
     '<h1>'+safe(cfg.title)+'</h1>'+
     '<p><b>Purchase order:</b> '+safe(po)+'</p>'+
     '<p><b>Customer:</b> '+safe(order.client_name)+'</p>'+
+    waiverDraft+
     '<section><h2>What this form covers</h2><p>'+safe(cfg.description)+'</p>'+
     '<p><b>When required:</b> '+safe(cfg.when)+'</p></section>'+
     '<section><h2>Form Status</h2><p>'+safe(status)+'</p>'+detail+
