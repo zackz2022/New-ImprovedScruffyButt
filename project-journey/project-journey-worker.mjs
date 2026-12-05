@@ -131,13 +131,47 @@ async function createAsanaTask(env,order) {
   if (!/^\d+$/.test(body.data?.gid||"")) throw Error("Asana returned invalid task");
   return body.data.gid;
 }
+function normalizeRequestedWork(services) {
+  if(!Array.isArray(services)||!services.length||services.length>30)throw Error("Invalid services");
+  const ids=new Set();
+  return services.map(item=>{
+    if(!item||typeof item!=="object")throw Error("Invalid service");
+    const id=clean(item.id),name=clean(item.name),quantity=Number(item.quantity);
+    if(!/^[a-zA-Z0-9:_-]{1,80}$/.test(id)||ids.has(id)||!name||name.length>140||
+       !Number.isInteger(quantity)||quantity<1||quantity>20)throw Error("Invalid service");
+    ids.add(id);
+    if(!Array.isArray(item.addOns)||item.addOns.length>50)throw Error("Invalid add-ons");
+    const addOns=item.addOns.map(a=>{
+      if(!a||typeof a!=="object")throw Error("Invalid add-on");
+      const title=clean(a.name),details=clean(a.details),count=Number(a.quantity);
+      if(!title||title.length>150||details.length>300||!Number.isInteger(count)||count<1||count>100)
+        throw Error("Invalid add-on");
+      return {name:title,quantity:count,details};
+    });
+    return {id,name,quantity,addOns};
+  });
+}
+function verifyWorkSummary(work,service,description){
+  const summary=work.map(s=>s.name).join(", ").slice(0,140);
+  const lines=[];
+  for(const s of work){
+    lines.push("Service: "+s.name+" | quantity: "+s.quantity);
+    for(const a of s.addOns)lines.push("  Add-on for "+s.name+": "+a.name+" | quantity: "+a.quantity+
+      (a.details?" | details: "+a.details:""));
+  }
+  if(service!==summary||!description.startsWith(lines.join("\n")))
+    throw Error("Unmatched service summary");
+}
 async function intake(request,env) {
   if (env.JOURNEY_ENABLE_INTAKE!=="true" || !env.JOURNEY_DB) return invalid(503,request,env);
-  const data=await readJson(request);
+  const data=await readJson(request,16384);
   if (!data) return invalid(400,request,env);
   const name=clean(data.name), email=clean(data.email).toLowerCase();
   const service=clean(data.service), description=clean(data.description), date=clean(data.requestedDate);
   const key=clean(data.submissionKey);
+  let work;
+  try{work=normalizeRequestedWork(data.services);verifyWorkSummary(work,service,description);}
+  catch{return invalid(400,request,env);}
   if (!name||name.length>limits.name||!emailOK(email)||!service||service.length>limits.service||
       !description||description.length>limits.description||
       (date && !/^\d{4}-\d{2}-\d{2}$/.test(date))||
@@ -146,15 +180,16 @@ async function intake(request,env) {
   if (!(await turnstile(data.turnstileToken,request,env))) return invalid(403,request,env);
   const timestamp=new Date().toISOString();
   const fingerprint=await sha(key+"|"+email);
+  const workJson=JSON.stringify(work);
   const db=env.JOURNEY_DB;
-  let order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service FROM journey_orders WHERE submission_key=?").bind(fingerprint).first();
+  let order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?").bind(fingerprint).first();
   if (!order) {
     // SQLite id allocator, never delete records or recycle IDs.
     await db.prepare(
-      "INSERT OR IGNORE INTO journey_orders (submission_key,client_name,client_email,client_email_normalized,service,description,requested_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)"
-    ).bind(fingerprint,name,email,email,service,description,date||null,timestamp,timestamp).run();
+      "INSERT OR IGNORE INTO journey_orders (submission_key,client_name,client_email,client_email_normalized,service,description,requested_date,created_at,updated_at,requested_work) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    ).bind(fingerprint,name,email,email,service,description,date||null,timestamp,timestamp,workJson).run();
     const row=await db.prepare(
-      "SELECT id,purchase_order,client_name,client_email,service FROM journey_orders WHERE submission_key=?"
+      "SELECT id,purchase_order,client_name,client_email,service,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?"
     ).bind(fingerprint).first();
     if (!row) return invalid(503,request,env);
     if (!row.purchase_order) {
@@ -163,12 +198,13 @@ async function intake(request,env) {
         "UPDATE journey_orders SET purchase_order=? WHERE id=? AND purchase_order IS NULL"
       ).bind(po,row.id).run();
     }
-    order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,asana_task_gid,owner_email_id FROM journey_orders WHERE id=?").bind(row.id).first();
+    order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE id=?").bind(row.id).first();
   }
   if (!order.purchase_order) return invalid(503,request,env);
+  if (order.requested_work!==workJson) return invalid(409,request,env);
   // IMPORTANT: Provisioning is opt-in sandbox only. No live sending until tests pass.
   // The Asana/email sync is never assumed complete based on this response.
-  if (env.JOURNEY_ENABLE_OUTBOUND==="true" && env.ASANA_PAT && !order.asana_task_gid) {
+  if (env.JOURNEY_ENABLE_ASANA==="true" && env.ASANA_PAT && !order.asana_task_gid) {
     // Avoid accidental replay after uncertain network result: one external attempt per PO.
     const eventId="asana-init-"+order.purchase_order;
     const lock=await db.prepare("INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)")
