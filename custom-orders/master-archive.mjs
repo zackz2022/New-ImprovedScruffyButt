@@ -27,13 +27,15 @@ export async function archiveFinalMasterRecord({
     sourceId:row.source_id,revision:row.revision,purchaseOrder:row.purchase_order
   });
   if(!settlement || settlement.verified!==true ||
-     !["single","split"].includes(settlement.paymentMode))
+     !["single","split"].includes(settlement.paymentMode) ||
+     typeof settlement.finalizedAt!=="string" ||
+     !Number.isFinite(Date.parse(settlement.finalizedAt)))
     throw new Error("Final payment is not independently verified");
   const packet=await buildConsolidatedProjectRecord({
     ...verifiedDocuments,purchaseOrder:row.purchase_order,
     revision:row.revision,paymentMode:settlement.paymentMode,
     finalPaymentVerified:true,ownerReviewCompletedAt:row.owner_reviewed_at,
-    generatedAt:now.toISOString()
+    generatedAt:settlement.finalizedAt
   });
   const hashedSource=await sha256Hex("sbdd-master-v1:"+row.source_id);
   const objectKey=`orders/${hashedSource}/v${row.revision}/master-project-record/${packet.sha256}.pdf`;
@@ -64,7 +66,7 @@ export async function archiveFinalMasterRecord({
       VALUES ('tally-live',?,?,?,?,?,?,?,?)
       ON CONFLICT(source,source_id,revision) DO NOTHING
     `).bind(row.source_id,row.revision,row.purchase_order,objectKey,
-      packet.sha256,packet.pdf.length,manifestJson,now.toISOString()),
+      packet.sha256,packet.pdf.length,manifestJson,settlement.finalizedAt),
     db.prepare(`
       INSERT INTO custom_order_archive_items
       (source,source_id,revision,document_kind,object_key,sha256,
