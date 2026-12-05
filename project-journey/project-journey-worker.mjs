@@ -118,7 +118,7 @@ async function sendOwnerNotification(env,order) {
 async function createAsanaTask(env,order) {
   if (!env.ASANA_PAT || !env.ASANA_INTAKE_PROJECT_GID) throw Error("Asana disabled");
   const task={
-    name:"New Project | "+order.purchase_order+" | "+order.client_name,
+    name:"New Project | "+order.purchase_order,
     notes:"PO "+order.purchase_order+"; status New Project. Use private order workspace for request details; Start Project only after review. Resend owner notice is tracked separately.",
     projects:[env.ASANA_INTAKE_PROJECT_GID]
   };
@@ -182,14 +182,14 @@ async function intake(request,env) {
   const fingerprint=await sha(key+"|"+email);
   const workJson=JSON.stringify(work);
   const db=env.JOURNEY_DB;
-  let order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?").bind(fingerprint).first();
+  let order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?").bind(fingerprint).first();
   if (!order) {
     // SQLite id allocator, never delete records or recycle IDs.
     await db.prepare(
       "INSERT OR IGNORE INTO journey_orders (submission_key,client_name,client_email,client_email_normalized,service,description,requested_date,created_at,updated_at,requested_work) VALUES (?,?,?,?,?,?,?,?,?,?)"
     ).bind(fingerprint,name,email,email,service,description,date||null,timestamp,timestamp,workJson).run();
     const row=await db.prepare(
-      "SELECT id,purchase_order,client_name,client_email,service,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?"
+      "SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?"
     ).bind(fingerprint).first();
     if (!row) return invalid(503,request,env);
     if (!row.purchase_order) {
@@ -198,10 +198,10 @@ async function intake(request,env) {
         "UPDATE journey_orders SET purchase_order=? WHERE id=? AND purchase_order IS NULL"
       ).bind(po,row.id).run();
     }
-    order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE id=?").bind(row.id).first();
+    order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE id=?").bind(row.id).first();
   }
   if (!order.purchase_order) return invalid(503,request,env);
-  if (order.requested_work!==workJson) return invalid(409,request,env);
+  if (order.requested_work!==workJson || order.client_name!==name || order.client_email!==email || order.service!==service || order.description!==description || (order.requested_date||"")!==date) return invalid(409,request,env);
   // IMPORTANT: Provisioning is opt-in sandbox only. No live sending until tests pass.
   // The Asana/email sync is never assumed complete based on this response.
   if (env.JOURNEY_ENABLE_ASANA==="true" && env.ASANA_PAT && !order.asana_task_gid) {
