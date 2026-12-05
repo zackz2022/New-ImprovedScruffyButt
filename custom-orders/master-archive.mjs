@@ -15,15 +15,15 @@ export async function archiveFinalMasterRecord({
     throw new TypeError("Private final archive dependencies required");
   // Owner-reviewed signed source is mandatory.
   const row=await db.prepare(`
-    SELECT s.source_id,s.revision,s.owner_reviewed_at,p.purchase_order
+    SELECT s.source_id,s.revision,s.owner_reviewed_at,p.purchase_order,\n      c.completed_at
     FROM custom_order_signature_records s
     JOIN custom_order_signature_invites i ON i.source=s.source
       AND i.source_id=s.source_id AND i.revision=s.revision
-    JOIN custom_order_purchase_orders p ON p.source=s.source
+    JOIN custom_order_project_closeout c ON c.source=s.source\n      AND c.source_id=s.source_id AND c.revision=s.revision\n    JOIN custom_order_purchase_orders p ON p.source=s.source
       AND p.source_id=s.source_id
-    WHERE i.invite_id=? AND s.owner_reviewed_at IS NOT NULL
+    WHERE i.invite_id=? AND s.owner_reviewed_at IS NOT NULL\n      AND c.completed_at IS NOT NULL
   `).bind(inviteId).first();
-  if(!row||!row.owner_reviewed_at)throw new Error("Owner review required");
+  if(!row||!row.owner_reviewed_at||!Number.isFinite(Date.parse(row.completed_at)))\n    throw new Error("Verified project completion and owner review required");
   const settlement=await verifyFinalSettlement({
     sourceId:row.source_id,revision:row.revision,purchaseOrder:row.purchase_order
   });
@@ -48,14 +48,14 @@ export async function archiveFinalMasterRecord({
     ...verifiedDocuments,purchaseOrder:row.purchase_order,
     revision:row.revision,paymentMode:settlement.paymentMode,
     finalPaymentVerified:true,ownerReviewCompletedAt:row.owner_reviewed_at,
-    generatedAt:settlement.finalizedAt
+    generatedAt:row.completed_at
   });
   // Final stamp requires authoritative owner review and verified closeout.
   // Keep the source packet unchanged; the stamped master is a separate copy.
   const finalPdf=await applyAgreementRecordStamp({
     pdfBytes:packet.pdf,record:verifiedDocuments?.businessRecord,
     stage:"completed",signedAt:verifiedDocuments?.signedAt,
-    completedAt:settlement.finalizedAt,reviewedSignature:true,
+    completedAt:row.completed_at,reviewedSignature:true,
     verifiedCompletion:true
   });
   const hashedSource=await sha256Hex("sbdd-master-v1:"+row.source_id);
@@ -87,7 +87,7 @@ export async function archiveFinalMasterRecord({
       VALUES ('tally-live',?,?,?,?,?,?,?,?)
       ON CONFLICT(source,source_id,revision) DO NOTHING
     `).bind(row.source_id,row.revision,row.purchase_order,objectKey,
-      packet.sha256,packet.pdf.length,manifestJson,settlement.finalizedAt),
+      packet.sha256,packet.pdf.length,manifestJson,row.completed_at),
     db.prepare(`
       INSERT INTO custom_order_archive_items
       (source,source_id,revision,document_kind,object_key,sha256,
