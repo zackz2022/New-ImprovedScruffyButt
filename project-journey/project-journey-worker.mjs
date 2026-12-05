@@ -1245,6 +1245,7 @@ async function ownerAgreementFormPage(request,env){
     '<p><b>Included hours:</b> The number of hours included depends on the agreed services and package, and will be shown on the approved quote.</p>'+
     '<p><b>Additional billable hours:</b> Work beyond the included hours requires agreement. Where hourly billing applies, the approved labor rate is $65/hour; packages and branding kits are not billed hourly.</p>'+
     '<p><b>Final balance and credits:</b> Any independently verified payments already received will be credited to the final invoice. If a balance remains, it will be stated separately before payment is requested.</p>'+
+    '<p><b>Your invoice copy and receipt:</b> After an invoice payment is independently verified, a copy of the invoice and a payment receipt will be made available to the customer. The receipt will show the purchase order, invoiced amount, verified payment, credit applied, and either Paid in Full or Balance Due, based on the verified remaining amount. An unpaid or partly paid invoice will never be labeled Paid in Full.</p>'+
     '<p>Service details, customizations, add-ons, included hours, extra work, discounts and payment terms are subject to individual agreement. This preview does not generate an invoice or authorize charges.</p></section>';
   const policySections=kind==="sections_1_3"?
     ["Project Services & Deliverables","Pricing, Included Hours & Extra Work","Deposits, Payments & Final Balance","Privacy, AI & Portfolio Permissions","Changes, Delivery & Customer Approval"]:
