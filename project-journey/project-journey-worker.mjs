@@ -1259,6 +1259,13 @@ async function ownerAgreementFormPage(request,env){
     "SELECT invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at "+
     "FROM journey_verified_payment_ledger WHERE order_id=? ORDER BY received_at,transaction_id"
   ).bind(order.id).all();
+  const adjustmentQuery=await env.JOURNEY_DB.prepare(
+    "SELECT invoice_id,transaction_id,adjustment_type,adjustment_id,amount_cents,effective_at "+
+    "FROM journey_verified_payment_adjustments WHERE order_id=? ORDER BY effective_at"
+  ).bind(order.id).all();
+  const verifiedAdjustments=(adjustmentQuery.results||[]).filter(x=>
+    ["refund","reversal","dispute_open","dispute_closed"].includes(x.adjustment_type)&&
+    Number.isSafeInteger(x.amount_cents)&&x.amount_cents>=0);
   const verifiedEntries=(paymentQuery.results||[]).filter(x=>
     x.provider==="paypal"&&x.currency==="USD"&&Number.isSafeInteger(x.amount_cents)&&
     x.amount_cents>0&&typeof x.transaction_id==="string"&&
@@ -1273,24 +1280,34 @@ async function ownerAgreementFormPage(request,env){
     }catch{}
     const expected=Number(inv.expected_cents);
     const entries=verifiedEntries.filter(x=>x.invoice_id===inv.invoice_id);
-    const credited=entries.reduce((n,x)=>n+x.amount_cents,0);
+    const adjustments=verifiedAdjustments.filter(x=>x.invoice_id===inv.invoice_id&&
+      entries.some(t=>t.transaction_id===x.transaction_id));
+    const gross=entries.reduce((n,x)=>n+x.amount_cents,0);
+    const refunds=adjustments.filter(x=>["refund","reversal"].includes(x.adjustment_type))
+      .reduce((n,x)=>n+x.amount_cents,0);
+    const credited=gross-refunds;
+    const disputed=adjustments.some(a=>a.adjustment_type==="dispute_open"&&
+      !adjustments.some(b=>b.adjustment_type==="dispute_closed"&&
+        b.transaction_id===a.transaction_id&&b.effective_at>=a.effective_at));
     const valid=Number.isSafeInteger(expected)&&expected>0&&
-      Number.isSafeInteger(credited)&&credited<=expected;
-    // Entries can credit an invoice only; a Paid status requires separate
-    // verified invoice settlement. Do not infer payment dates from settlement timestamps.
-    const settled=!!inv.settled_at&&refs.length>0&&valid;
+      Number.isSafeInteger(gross)&&gross<=expected&&refunds<=gross&&
+      Number.isSafeInteger(credited)&&credited>=0;
+    // A dispute holds final acceptance; a refund reverses the verified credit.
+    const settled=!!inv.settled_at&&refs.length>0&&valid&&!disputed&&credited===expected;
     const status=settled?"Paid":valid&&credited>0&&credited<expected?
       "Balance Due":inv.phase==="final"?"Final Payment Pending":"Unpaid";
-    return {...inv,refs,entries,credited,valid,settled,status,
+    return {...inv,refs,entries,adjustments,credited,valid,disputed,settled,status,
       remaining:valid?expected-credited:null};
   });
   const invoiceStatusRows=invoiceSummaries.map(inv=>
     '<tr><td>'+safe(inv.phase==="final"?"Final balance":"Initial invoice")+
-    ' — Version '+safe(inv.revision)+'</td><td>'+safe(inv.status)+'</td>'+
+    ' — Version '+safe(inv.revision)+'</td><td>'+safe(inv.status)+
+    (inv.disputed?' (Dispute under review — not cleared)':'')+'</td>'+
     '<td>'+(Number.isSafeInteger(Number(inv.expected_cents))?safe(usd(inv.expected_cents)):"Not verified")+'</td>'+
     '<td>'+(inv.valid&&inv.entries.length?safe(usd(inv.credited)):
       inv.settled?"Pending transaction breakdown":"No recorded credits")+'</td>'+
-    '<td>'+(inv.remaining===null?"Review required":inv.settled?"$0.00":safe(usd(inv.remaining)))+
+    '<td>'+(inv.remaining===null?"Review required":inv.disputed?
+      "On hold — dispute review":safe(usd(inv.remaining)))+
     '</td></tr>'
   ).join("");
   const recordedPaymentRows=verifiedEntries.map(item=>
@@ -1299,6 +1316,10 @@ async function ownerAgreementFormPage(request,env){
     '</td><td>Verified</td></tr>'
   ).join("");
   const unresolvedSettled=invoiceSummaries.some(inv=>inv.settled&&!inv.entries.length);
+  const adjustmentRows=verifiedAdjustments.map(a=>
+    '<tr><td>'+safe(a.effective_at)+'</td><td>'+safe(a.adjustment_type)+'</td>'+
+    '<td>'+safe(usd(a.amount_cents))+'</td><td>'+safe(a.adjustment_id)+'</td></tr>'
+  ).join("");
   let services=[];
   try{
     const requested=JSON.parse(order.requested_work||"null");
@@ -1335,6 +1356,11 @@ async function ownerAgreementFormPage(request,env){
     (invoiceStatusRows||'<tr><td colspan="5">No registered invoices for this purchase order.</td></tr>')+
     '</tbody></table></div>'+
     (unresolvedSettled?'<p>Some fully settled invoices need provider transaction reconciliation before detailed receipts can be issued.</p>':'')+
+    '<h3>Verified Refunds, Reversals & Disputes</h3>'+
+    '<p>Verified refunds and reversals reduce payment credits. An open dispute places the invoice on review hold; paid receipts or copyright release must not be authorized from this preview.</p>'+
+    '<div style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Effective date</th><th>Type</th><th>Amount</th><th>Provider reference</th></tr></thead><tbody>'+
+    (adjustmentRows||'<tr><td colspan="4">No verified payment adjustments recorded.</td></tr>')+
+    '</tbody></table></div>'+
     '<h3>Payment History & Transaction Confirmations</h3>'+
     '<p>Every verified payment will be listed separately with the payment amount, date received, payment method, and provider transaction confirmation code. This includes deposit payments and payments toward the final balance.</p>'+
     '<div role="region" aria-label="Payment history preview" style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Payment date</th><th>Amount</th><th>Payment method</th><th>Transaction confirmation code</th><th>Verification</th></tr></thead>'+
