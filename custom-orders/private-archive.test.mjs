@@ -20,7 +20,10 @@ let verifiedRecord={
 const db={
  prepare(sql){return {bind(...args){return {
   async first(){
-   if(sql.includes("FROM custom_order_signature_records"))return verifiedRecord;
+   if(sql.includes("FROM custom_order_signature_records")){
+    assert.match(sql,/s\.owner_reviewed_at IS NOT NULL/);
+    return verifiedRecord.owner_reviewed_at ? verifiedRecord : null;
+   }
    if(sql.includes("FROM custom_order_archive_items"))return saved;
    throw Error("Unexpected read");},
    sql,args
