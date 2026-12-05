@@ -36,20 +36,20 @@ button:disabled{opacity:.6;cursor:not-allowed}
 <h2 id="request-heading">New project request</h2>
 <form id="project-request-form">
 <label for="client-name">Client name</label>
-<input id="client-name" name="name" maxlength="100" autocomplete="name" required>
+<input id="client-name" name="name" data-field-id="client.name" maxlength="100" autocomplete="name" required>
 <label for="client-email">Client email</label>
-<input id="client-email" name="email" type="email" maxlength="254" autocomplete="email" required>
+<input id="client-email" name="email" data-field-id="client.email" type="email" maxlength="254" autocomplete="email" required>
 <label for="project-service">Project service</label>
-<select id="project-service" name="service" required>
+<select id="project-service" name="service" data-field-id="project.service" required>
 <option value="">Choose a service</option>
 <option>Website design</option><option>Logo and branding</option><option>Customized graphic design</option>
 <option>Corporate and creator assets</option><option>Events and personalized designs</option><option>Digital books and author design</option>
 <option>Other creative project</option>
 </select>
 <label for="project-details">Describe your request</label>
-<textarea id="project-details" name="description" maxlength="5000" required placeholder="What would you like designed? Include services, quantities, options and other details."></textarea>
+<textarea id="project-details" name="description" data-field-id="project.description" maxlength="5000" required placeholder="What would you like designed? Include services, quantities, options and other details."></textarea>
 <label for="requested-date">Preferred project finish date (optional)</label>
-<input id="requested-date" name="requestedDate" type="date">
+<input id="requested-date" name="requestedDate" data-field-id="project.requestedDate" type="date">
 <p class="help">Your preferred date is a project request preference. Individual workflow tasks will not have preset due dates.</p>
 <div id="request-turnstile" aria-label="Security verification"></div>
 <button id="submit-project" type="submit" disabled>Submit project request</button>
@@ -59,7 +59,8 @@ button:disabled{opacity:.6;cursor:not-allowed}
 </section>
 </main>
 <script src="project-journey-config.js"></script>
-<script>
+<script type="module">
+import { readRequestForm, legacyRequestPayload } from "./custom-orders/project-fields.mjs";
 (() => {
 "use strict";
 const config=window.SBDD_JOURNEY_CONFIG||{};
@@ -89,15 +90,13 @@ document.head.append(script);
 form.addEventListener("submit",async event=>{
  event.preventDefault();
  if(!form.reportValidity() || !verification) return;
- const data=new FormData(form);
  button.disabled=true;message("Submitting securely…");
  try{
+   const values=legacyRequestPayload(readRequestForm(form));
    const response=await fetch(api+"/api/project-journey/intake",{
      method:"POST",credentials:"omit",headers:{"Content-Type":"application/json"},
      body:JSON.stringify({
-       name:String(data.get("name")||"").trim(),email:String(data.get("email")||"").trim(),
-       service:String(data.get("service")||"").trim(),description:String(data.get("description")||"").trim(),
-       requestedDate:String(data.get("requestedDate")||"").trim(),
+       ...values,
        submissionKey,turnstileToken:verification
      })
    });
