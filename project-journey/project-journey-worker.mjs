@@ -509,12 +509,30 @@ async function asanaPrivateHealth(env,request){
 async function paypalPrivateHealth(env,request){
   if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true")return invalid(404,request,env);
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
-  let connected=false;
-  if(env.JOURNEY_PAYPAL_ENVIRONMENT==="sandbox"&&env.JOURNEY_PAYPAL_WEBHOOK_ID){
-    try{await paypalAuth(env);connected=true;}catch{/* Keep diagnostic secret-free. */}
+  let connected=false,reason="configuration-incomplete";
+  if(env.JOURNEY_PAYPAL_ENVIRONMENT==="sandbox"&&env.JOURNEY_PAYPAL_WEBHOOK_ID&&
+     env.JOURNEY_PAYPAL_CLIENT_ID&&env.JOURNEY_PAYPAL_CLIENT_SECRET){
+    try{
+      const r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
+        method:"POST",headers:{
+          "Authorization":"Basic "+btoa(env.JOURNEY_PAYPAL_CLIENT_ID+":"+env.JOURNEY_PAYPAL_CLIENT_SECRET),
+          "Content-Type":"application/x-www-form-urlencoded"
+        },body:"grant_type=client_credentials",redirect:"error",signal:AbortSignal.timeout(8000)
+      });
+      if(r.status===401||r.status===403)reason="paypal-credentials-rejected";
+      else if(!r.ok)reason="paypal-api-unavailable";
+      else{
+        const body=await r.json();
+        connected=typeof body.access_token==="string"&&body.access_token.length>0;
+        reason=connected?"authenticated":"invalid-paypal-response";
+      }
+    }catch(error){
+      reason=(error?.name==="TimeoutError"||error?.name==="AbortError")?
+        "paypal-network-timeout":"paypal-connection-error";
+    }
   }
-  const text=connected?"PayPal Sandbox credentials authenticated. Webhook delivery and invoice settlement NOT yet verified.":
-    "PayPal Sandbox authentication failed or configuration is incomplete. Webhooks remain disabled.";
+  const text=connected?"PayPal Sandbox authenticated. Webhook delivery and invoice settlement NOT yet verified.":
+    "PayPal Sandbox authentication unsuccessful ("+reason+"). Webhooks remain disabled.";
   return new Response(text,{status:connected?200:503,headers:{
     ...commonHeaders,"Content-Type":"text/plain; charset=utf-8","Vary":"Cookie"
   }});
