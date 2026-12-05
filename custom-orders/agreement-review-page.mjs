@@ -61,6 +61,8 @@ Any required NDA and copyright transfer document must also be reviewed.</p></sec
 <section><h2>3. Initial and choose permissions</h2>
 <form action="/signing/complete" method="post" autocomplete="off">
 <input type="hidden" name="csrf" value="${escape(csrfToken)}">
+<label><input type="checkbox" name="all-documents-reviewed" required>
+I opened and reviewed every applicable agreement document listed above</label>
 ${initials}
 ${yesNo("gallery","Gallery and credit","May we display your completed work in our gallery with credit? Choosing No keeps the work private.")}
 ${yesNo("ai","AI tools","These tools are necessary for the requested services. Choosing No means we cannot perform the work as proposed.")}
@@ -97,7 +99,7 @@ export function parseAgreementReviewSubmission(form,{customerName,ndaRequired=fa
   const signature=exact("signature")?.trim();
   if (!printedName || printedName.toLowerCase()!==customerName.trim().toLowerCase() ||
       signature?.toLowerCase()!==printedName.toLowerCase() ||
-      !checked("liability-reviewed") || !checked("esign-consent") ||
+      !checked("liability-reviewed") || !checked("all-documents-reviewed") || !checked("esign-consent") ||
       ndaRequired && !checked("nda-reviewed") ||
       !["yes","no"].includes(exact("gallery")) ||
       exact("ai")!=="yes" ||
