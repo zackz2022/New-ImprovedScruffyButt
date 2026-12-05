@@ -2,18 +2,22 @@
 // There is deliberately no network code, scheduler, token storage, or public
 // endpoint here. A later Worker must provide authenticated provider clients,
 // access-scoped Drive folder ID and Asana project ID using environment secrets.
-const KEY=/^orders\/[a-f0-9]{64}\/v[1-9][0-9]*\/(signed-agreement|final-invoice|payment-receipt)\/[a-f0-9]{64}\.pdf$/;
+const KEY=/^orders\/[a-f0-9]{64}\/v[1-9][0-9]*\/(signed-agreement|final-invoice|payment-receipt|master-project-record)\/[a-f0-9]{64}\.pdf$/;
 const PO=/^SBDD-\d{4}-[A-Z0-9]{8}$/;
 const SHA=/^[a-f0-9]{64}$/;
 function verifyJob(job) {
   if(!job || !KEY.test(job.objectKey||"") || !SHA.test(job.sha256||"") ||
      !PO.test(job.purchaseOrder||"") ||
      !Number.isSafeInteger(job.revision) || job.revision<1 ||
-     !["signed-agreement","final-invoice","payment-receipt"].includes(job.kind))
+     !["signed-agreement","final-invoice","payment-receipt","master-project-record"].includes(job.kind))
     throw new TypeError("Invalid private archive sync job");
 }
 export async function planPrivateSync({job,privateBucket,drive,asana,driveFolderId,asanaProjectId}) {
   verifyJob(job);
+  // One master backup per completed project. Component PDFs remain private
+  // in R2; they are not individually copied to Drive or attached to Asana.
+  if(job.kind!=="master-project-record")
+    throw new Error("Only the completed master project PDF can be backed up");
   if(!privateBucket || typeof privateBucket.get!=="function" ||
      !drive || typeof drive.findByKey!=="function" || typeof drive.uploadRestrictedPdf!=="function" ||
      !asana || typeof asana.findByKey!=="function" || typeof asana.upsertStatus!=="function" ||
