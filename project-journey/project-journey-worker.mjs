@@ -707,12 +707,157 @@ async function paypalPrivateInvoiceLookup(env,request){
       {status:503,headers});
   }
 }
+
+// Pure PayPal Sandbox invoice draft builder; does not call PayPal or send email.
+// Accept only a server-side, owner-approved, persisted quote snapshot.
+const PO = /^SBDD-20\d{2}-\d{7}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CENTS_MAX = 999999999;
+
+function paypalDraftFromApprovedQuote({order, approvedQuote}) {
+  if (!order || !approvedQuote || approvedQuote.approvalStatus !== 'approved' ||
+      !approvedQuote.ownerApprovedAt || !approvedQuote.quoteId ||
+      approvedQuote.purchaseOrder !== order.purchase_order ||
+      !PO.test(order.purchase_order || '') ||
+      !EMAIL.test(order.client_email || '') || order.client_email.length > 254) {
+    throw new Error('Missing approved quote or authoritative purchase order');
+  }
+  const {revision,phase,currency,expectedCents,lines} = approvedQuote;
+  if (!Number.isInteger(revision) || revision < 1 || revision > 999 ||
+      !['upfront','final'].includes(phase) || currency !== 'USD' ||
+      !Number.isSafeInteger(expectedCents) || expectedCents <= 0 ||
+      expectedCents > CENTS_MAX || !Array.isArray(lines) ||
+      lines.length < 1 || lines.length > 50) {
+    throw new Error('Invalid approved invoice parameters');
+  }
+  let sum = 0;
+  const items = lines.map(line => {
+    const name = String(line?.name ?? '').trim();
+    const quantity = line?.quantity;
+    const unitCents = line?.unitCents;
+    if (!name || name.length > 200 || !Number.isInteger(quantity) ||
+        quantity < 1 || quantity > 10000 || !Number.isSafeInteger(unitCents) ||
+        unitCents < 1 || unitCents > CENTS_MAX) {
+      throw new Error('Invalid approved invoice line');
+    }
+    sum += quantity * unitCents;
+    if (!Number.isSafeInteger(sum) || sum > CENTS_MAX) throw new Error('Invoice total overflow');
+    return {name, quantity: String(quantity),
+      unit_amount: {currency_code: 'USD', value: (unitCents / 100).toFixed(2)}};
+  });
+  if (sum !== expectedCents) throw new Error('Approved invoice line total mismatch');
+  const idempotencyKey = `${order.purchase_order}:${revision}:${phase}`;
+  // PayPal manages invoice numbers; the D1 PO is a distinct reference.
+  return {
+    idempotencyKey,
+    purchaseOrder: order.purchase_order,
+    expectedCents,
+    phase,
+    revision,
+    payload: {
+      detail: {currency_code: 'USD', reference: order.purchase_order,
+        note: `Scruffy Butt Digital Designs — ${phase} payment for ${order.purchase_order}`},
+      primary_recipients: [{billing_info: {email_address: order.client_email}}],
+      items
+    }
+  };
+}
+
+async function ownerCreateSandboxInvoiceDraft(request,env) {
+  const url=new URL(request.url);
+  if(request.method!=="POST")return providerResponse(405);
+  if(url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com" ||
+    env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" ||
+    env.JOURNEY_ENABLE_INVOICE_DRAFTS!=="true" ||
+    env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox" || !env.JOURNEY_DB)
+    return invalid(404,request,env);
+  // Explicit same-origin request prevents an authorized browser from being used for CSRF.
+  if(request.headers.get("Origin")!==url.origin ||
+    request.headers.get("Sec-Fetch-Site")!=="same-origin")
+    return invalid(403,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const input=await readJson(request,1024);
+  if(!input || Object.keys(input).some(k=>!["purchaseOrder","revision","phase"].includes(k)))
+    return invalid(400,request,env);
+  const po=input.purchaseOrder,revision=input.revision,phase=input.phase;
+  if(!/^SBDD-20\d{2}-\d{7}$/.test(po||"") ||
+    !Number.isInteger(revision)||revision<1||revision>999||
+    !["upfront","final"].includes(phase))return invalid(400,request,env);
+  const db=env.JOURNEY_DB;
+  try {
+    const order=await db.prepare("SELECT id,purchase_order,client_email FROM journey_orders WHERE purchase_order=?")
+      .bind(po).first();
+    if(!order)return invalid(404,request,env);
+    const quote=await db.prepare("SELECT quote_id,purchase_order,currency,expected_cents,approved_lines_json,owner_approved_at,owner_approved_by FROM journey_approved_invoice_quotes WHERE order_id=? AND revision=? AND phase=?")
+      .bind(order.id,revision,phase).first();
+    if(!quote || !quote.owner_approved_at || !quote.owner_approved_by ||
+      quote.purchase_order!==order.purchase_order)return invalid(409,request,env);
+    const approvedQuote={quoteId:quote.quote_id,purchaseOrder:quote.purchase_order,
+      approvalStatus:"approved",ownerApprovedAt:quote.owner_approved_at,
+      revision,phase,currency:quote.currency,expectedCents:quote.expected_cents,
+      lines:JSON.parse(quote.approved_lines_json)};
+    const draft=paypalDraftFromApprovedQuote({order,approvedQuote});
+    const prior=await db.prepare("SELECT invoice_id FROM journey_payment_invoices WHERE order_id=? AND revision=? AND phase=?")
+      .bind(order.id,revision,phase).first();
+    if(prior)return response({status:"already-registered",purchaseOrder:po,invoiceId:prior.invoice_id},200,request,env);
+    // Claim exactly once before external side effects. Ambiguous network failure is
+    // reconciled by an owner; never auto-repeat a POST whose outcome is unknown.
+    const digest=await crypto.subtle.digest("SHA-256",encoder.encode(draft.idempotencyKey));
+    const requestId="sbd-"+Array.from(new Uint8Array(digest)).slice(0,15).map(x=>x.toString(16).padStart(2,"0")).join("");
+    const attempt=await db.prepare(
+      "INSERT OR IGNORE INTO journey_invoice_draft_attempts(order_id,revision,phase,paypal_request_id,attempted_at) VALUES(?,?,?,?,?)"
+    ).bind(order.id,revision,phase,requestId,new Date().toISOString()).run();
+    if(attempt.meta?.changes!==1)
+      return response({status:"review-existing-attempt",purchaseOrder:po},409,request,env);
+    const token=await paypalAuth(env);
+    const result=await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices",{
+      method:"POST",headers:{"Authorization":"Bearer "+token,
+        "Content-Type":"application/json","PayPal-Request-Id":requestId},
+      body:JSON.stringify(draft.payload),signal:AbortSignal.timeout(10000),redirect:"manual"
+    });
+    if(result.status!==201)throw Error("Invoice draft unavailable");
+    let created={};
+    try{created=await result.json();}catch{}
+    let invoiceId=created?.id;
+    if(!paymentInvoiceId.test(invoiceId||"")) {
+      const location=result.headers.get("Location") || created?.href ||
+        (Array.isArray(created?.links)?created.links.find(x=>x.rel==="self")?.href:null);
+      if(typeof location==="string"){
+        try{const u=new URL(location);if(u.hostname==="api-m.sandbox.paypal.com")
+          invoiceId=u.pathname.split("/").pop();}catch{}
+      }
+    }
+    if(!paymentInvoiceId.test(invoiceId||""))throw Error("Unrecognized PayPal invoice ID");
+    // Fetch provider-owned data before attaching the invoice to a PO.
+    const verify=await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices/"+invoiceId,{
+      headers:{"Authorization":"Bearer "+token},signal:AbortSignal.timeout(8000),redirect:"manual"});
+    if(!verify.ok)throw Error("Unable to independently verify draft");
+    const v=await verify.json();
+    const cents=nativeCents(v.amount);
+    if(v.id!==invoiceId || v.detail?.reference!==po ||
+      v.status!=="DRAFT" || cents!==quote.expected_cents)
+      throw Error("PayPal draft does not match approved quote");
+    await db.prepare(
+      "INSERT INTO journey_payment_invoices(invoice_id,order_id,purchase_order,revision,phase,expected_cents,created_at) VALUES(?,?,?,?,?,?,?)"
+    ).bind(invoiceId,order.id,po,revision,phase,quote.expected_cents,new Date().toISOString()).run();
+    await db.prepare(
+      "UPDATE journey_invoice_draft_attempts SET invoice_id=?,completed_at=?,outcome='registered' WHERE order_id=? AND revision=? AND phase=? AND invoice_id IS NULL"
+    ).bind(invoiceId,new Date().toISOString(),order.id,revision,phase).run();
+    return response({status:"draft-registered",purchaseOrder:po,invoiceId},201,request,env);
+  }catch {
+    // A failed/ambiguous attempt is intentionally not retried automatically.
+    // An owner must reconcile PayPal and D1 before making any new attempt.
+    return response({status:"invoice-draft-review-required"},503,request,env);
+  }
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
     // Provider endpoints bypass browser Origin checks but require authenticated signatures.
     if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
+    if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
     if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
