@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import {formatRequestedWork,buildNativeIntakeRequest} from "./native-request-payload.mjs";
+const services=[{id:"site",name:"Website Design",quantity:1},{id:"logo",name:"Logo Design",quantity:2}];
+const addons=[{serviceId:"site",name:"Extra Page",quantity:2,details:"Contact and About"}];
+const result=formatRequestedWork(services,addons,"Pink and gold");
+assert.match(result.description,/Service: Website Design/);
+assert.match(result.description,/Add-on for Website Design: Extra Page \| quantity: 2/);
+assert.doesNotMatch(result.description,/Add-on for Logo Design/);
+assert.equal(result.services[0].addOns.length,1);
+assert.equal(result.services[1].addOns.length,0);
+assert.throws(()=>formatRequestedWork(services,[{serviceId:"other",name:"Extra",quantity:1}]),/Unmatched/);
+const body=buildNativeIntakeRequest({name:"Sample",email:"fictional@example.test",submissionKey:"00000000-0000-4000-8000-000000000000",turnstileToken:"sandbox",services,addOns:addons,notes:""});
+assert.equal(body.name,"Sample");
+assert.equal(body.service,"Website Design, Logo Design");
+console.log("Native website request formatting tests passed");
