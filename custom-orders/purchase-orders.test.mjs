@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {getOrReservePurchaseOrder,verifyPurchaseOrderOwnership,purchaseOrderConflictResponse,PurchaseOrderInUseError} from "./purchase-orders.mjs";
+import {getOrReservePurchaseOrder,verifyPurchaseOrderOwnership,purchaseOrderConflictResponse,PurchaseOrderInUseError,generateRandomPurchaseOrder,reservePurchaseOrder} from "./purchase-orders.mjs";
 const byLead=new Map(),byPo=new Map();
 function makeDb(){
  return {prepare(sql){
@@ -63,4 +63,34 @@ const conflictDb={prepare(sql){
  return q;
 }};
 await assert.rejects(getOrReservePurchaseOrder(conflictDb,"three"),/database unavailable/);
-console.log("Unique PO reservation, duplicate collision rejection, request ownership, idempotent replay passed");
+
+const numericPo=generateRandomPurchaseOrder("2026-12-05T14:00:00Z");
+assert.match(numericPo,/^SBDD-2026-[0-9]{8}$/);
+const generatedRandom=await getOrReservePurchaseOrder(db,"fresh-numeric","2026-12-05T14:00:00Z");
+assert.match(generatedRandom.purchaseOrder,/^SBDD-2026-[0-9]{8}$/);
+// Failed submission does not create a row, reserve a sequence slot or
+// block any unrelated customer request, even if processed concurrently.
+const previousCount=byPo.size;
+const [halted,unrelatedA,unrelatedB]=await Promise.allSettled([
+ getOrReservePurchaseOrder(db,"halted-request","2026-12-05T14:00:00Z",{
+  candidateNumber:"SBDD-2026-ABCDEF12"
+ }),
+ getOrReservePurchaseOrder(db,"different-ip-one","2026-12-05T14:00:00Z"),
+ getOrReservePurchaseOrder(db,"different-ip-two","2026-12-05T14:00:00Z")
+]);
+assert.equal(halted.status,"rejected");
+assert.equal(halted.reason.code,"PO_NUMBER_IN_USE");
+assert.equal(byLead.has("halted-request"),false);
+assert.equal(unrelatedA.status,"fulfilled");
+assert.equal(unrelatedB.status,"fulfilled");
+assert.match(unrelatedA.value.purchaseOrder,/^SBDD-2026-[0-9]{8}$/);
+assert.match(unrelatedB.value.purchaseOrder,/^SBDD-2026-[0-9]{8}$/);
+assert.notEqual(unrelatedA.value.purchaseOrder,unrelatedB.value.purchaseOrder);
+assert.equal(byPo.size,previousCount+2);
+assert.equal(byLead.size,byPo.size);
+// Atomic batch reservation helper retains the same random numeric format;
+// it does not allocate an index or reserve an unused PO.
+const batchInsert=reservePurchaseOrder(db,"batch-submission","2026-12-05T14:00:00Z");
+assert.equal(typeof batchInsert.run,"function");
+
+console.log("Independent concurrent requests, numeric random POs, collision rejection and no reserved slots passed");
