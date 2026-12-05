@@ -70,3 +70,24 @@ of all required pages, identity and consent verification, atomic one-time
 invite consumption, verified signed PDF persistence, and secure delivery.
 The existing signing storage function is not yet integrated with the packet
 handoff. Never expose the invitation token to analytics or public logs.
+
+## Internal authenticated finalization bridge
+
+`finalize-signature.mjs` verifies a one-time invitation against its
+token hash, expiry, latest approval revision, owner purchase order and
+**already authenticated** email address. It calls the manifest-checked
+packet assembler and then atomically consumes the invitation and files the
+signed PDF using the same server-generated timestamp. Records are marked
+for owner review, **not automatically legally verified** or paid.
+
+This is an internal function, not a public route. The caller must provide
+verified customer authentication, CSRF and rate limits, and fetch the
+owner-approved PDF bytes from protected storage. The function **must never
+receive approved document bytes from a public browser payload**.
+
+The current D1 signed PDF storage limit is 1.5 MB; the finalizer refuses
+larger packets. A larger signed agreement requires a separately reviewed
+private R2 storage flow. Do not deploy until integration tests confirm
+one-time consumption, race handling, reject-on-revision-change, protected
+download, and receipt delivery. Payment reconciliation stays in the
+PayPal server-side verifier, not the signing finalizer.
