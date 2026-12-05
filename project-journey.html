@@ -65,7 +65,7 @@
         <input id="purchase-order" name="purchaseOrder" required minlength="4" maxlength="80" pattern="[A-Za-z0-9_-]{4,80}" placeholder="e.g. SBDD-2026-0001" autocomplete="off">
         <label for="customer-email">Email used for your request</label>
         <input id="customer-email" name="email" required type="email" autocomplete="email" maxlength="254" placeholder="you@example.com">
-        <p><button id="journey-access-button" type="submit">Send secure access link</button></p>
+        <div id="journey-turnstile" aria-label="Security verification"></div><p><button id="journey-access-button" type="submit">Send secure access link</button></p>
       </form>
       <p id="access-result" class="notice" role="status" aria-live="polite"></p>
     </section>
@@ -77,10 +77,31 @@
     </section>
     <p class="security-note">For your privacy, a purchase order alone does not provide access to a project. If you need help, <a href="contact.html">contact Scruffy Butt Digital Designs</a>.</p>
   </main>
+  <script src="project-journey-config.js"></script>
   <script>
   (() => {
     "use strict";
     const form = document.getElementById("journey-access-form");
+    const config = window.SBDD_JOURNEY_CONFIG || {};
+    const base = typeof config.apiBase === "string" && config.apiBase.startsWith("https://") ? config.apiBase.replace(/\/$/, "") : "";
+    const enabled = config.enabled === true && !!base && !!config.turnstileSiteKey;
+    let turnstileResponse = "";
+    function setupVerification() {
+      if (!enabled) return;
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.onload = () => {
+        if (!window.turnstile) return;
+        window.turnstile.render("#journey-turnstile", {
+          sitekey:config.turnstileSiteKey,
+          callback:token => { turnstileResponse = token; },
+          "expired-callback":() => { turnstileResponse = ""; },
+          "error-callback":() => { turnstileResponse = ""; }
+        });
+      };
+      document.head.append(script);
+    }
     const notice = document.getElementById("access-result");
     const button = document.getElementById("journey-access-button");
     const result = document.getElementById("journey-result");
@@ -94,29 +115,42 @@
       ["completed","Completed","Your project has been finished and filed."]
     ];
     function updateStatus(message) { notice.textContent = message; }
-    const api = "/api/project-journey";
+    const api = base + "/api/project-journey";
+    if (enabled) setupVerification();
+    else {
+      button.disabled = true;
+      updateStatus("Secure project tracking is being prepared. Contact us for an update.");
+    }
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (!form.reportValidity()) return;
+      if (!enabled || !form.reportValidity()) return;
+      if (!turnstileResponse) {
+        updateStatus("Please complete the security verification first.");
+        return;
+      }
       button.disabled = true;
       updateStatus("Checking your request…");
       try {
         const response = await fetch(api + "/access", {
           method:"POST",credentials:"omit",headers:{"Content-Type":"application/json"},
-          body: JSON.stringify({purchaseOrder:form.elements.purchaseOrder.value.trim(),email:form.elements.email.value.trim()})
+          body: JSON.stringify({purchaseOrder:form.elements.purchaseOrder.value.trim(),email:form.elements.email.value.trim(),turnstileToken:turnstileResponse})
         });
         if (!response.ok) throw new Error("unavailable");
         updateStatus("If the purchase order and email match, a secure link will arrive in your inbox.");
       } catch {
         updateStatus("Secure project access is not available in this preview yet. Please contact us for an update.");
-      } finally { button.disabled = false; }
+      } finally {
+        button.disabled = false;
+        turnstileResponse = "";
+        if (window.turnstile) window.turnstile.reset();
+      }
     });
     // Access token is accepted only as a URL fragment so it is not included in HTTP requests or server logs.
     const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("access_token");
     if (!token) return;
     history.replaceState(null,"",location.pathname + location.search);
-    if (!/^[A-Za-z0-9._~-]{24,2048}$/.test(token)) { updateStatus("This access link is invalid."); return; }
+    if (!enabled || !/^[A-Za-z0-9._~-]{24,2048}$/.test(token)) { updateStatus("This access link is invalid."); return; }
     (async () => {
       try {
         const response = await fetch(api + "/status", {method:"GET",credentials:"omit",cache:"no-store",headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
