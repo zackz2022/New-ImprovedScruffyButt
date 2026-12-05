@@ -936,7 +936,7 @@ async function ownerUploadAgreementEvidence(request,env) {
      !["application/pdf","application/octet-stream"].includes(file.type))
     return invalid(400,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" &&
-    (po!=="SBDD-2026-0000008"||revision!==99||kind!=="other"))return invalid(403,request,env);
+    (po!=="SBDD-2026-0000008"||revision!==100||kind!=="other"))return invalid(403,request,env);
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70||bytes[4]!==45)
     return invalid(400,request,env);
@@ -1044,7 +1044,7 @@ async function ownerAgreementReview(request,env) {
     form.get("attest")!=="yes"||!(/^[a-f0-9]{64}$/.test(form.get("digest")||"")))
     return invalid(400,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_REVIEWS!=="true" &&
-    (params.po!=="SBDD-2026-0000008"||params.revision!==99||params.kind!=="other"||decision!=="rejected"))
+    (params.po!=="SBDD-2026-0000008"||params.revision!==100||params.kind!=="other"||decision!=="rejected"))
     return invalid(403,request,env);
   const row=await storedAgreement(request,env,params);
   if(!row||row.verification_state!=="received"||form.get("digest")!==row.document_sha256)
@@ -1142,7 +1142,7 @@ async function ownerInvoiceReviewPage(request,env) {
             const query='?po='+encodeURIComponent(po)+'&revision='+encodeURIComponent(e.revision)+
               '&kind='+encodeURIComponent(e.agreement_kind);
             const smokeReview=env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true"&&
-              po==="SBDD-2026-0000008"&&e.revision===99&&e.agreement_kind==="other"&&
+              po==="SBDD-2026-0000008"&&e.revision===100&&e.agreement_kind==="other"&&
               e.document_sha256==="bdc3718bb1103384c0988ae0b81b2c55a44182b6d993fa8f3436b53fa61e6ef5";
             const canReview=(env.JOURNEY_ENABLE_AGREEMENT_REVIEWS==="true"||smokeReview)&&
               e.verification_state==="received";
@@ -1171,26 +1171,24 @@ async function ownerInvoiceReviewPage(request,env) {
           po==="SBDD-2026-0000008";
         const uploadReady=(env.JOURNEY_ENABLE_AGREEMENT_UPLOADS==="true"||smokeUpload) &&
           !!env.JOURNEY_PRIVATE_AGREEMENTS;
-        const noFileTest=smokeUpload?
-          '<section><h3>Test without choosing a file</h3>'+
-          '<p>Creates a fictional UNSIGNED PDF in the private Sandbox for revision 99. It does not verify a signature or approve an invoice.</p>'+
-          '<form method="post" action="/__private/create-fictional-agreement-test">'+
-          '<button type="submit">Create Fictional Test Document</button></form></section>':'';
+        const noFileTest='';
         const uploadPanel='<section><h3>Receive signed agreement PDF</h3>'+
           '<p>Private PDF upload requires owner access and secure R2 storage. Uploaded documents '+
           'are recorded as Received, never automatically Verified.</p>'+
+          (smokeUpload?'<p><strong>Sandbox test active:</strong> only the exact fictional PDF will be accepted for revision 100.</p>':'')+
           '<form method="post" action="/__private/upload-agreement-evidence" enctype="multipart/form-data">'+
           '<input type="hidden" name="po" value="'+safe(po)+'">'+
-          '<label>Revision<input type="number" name="revision" min="1" max="999" value="'+(smokeUpload?'99':'1')+'" required '+(smokeUpload?'readonly':'')+'></label>'+
+          '<label>Revision<input type="number" name="revision" min="1" max="999" value="'+(smokeUpload?'100':'1')+'" required '+(smokeUpload?'readonly':'')+'></label>'+
           '<label>Document type<select name="kind">'+(smokeUpload?
           '<option value="other">Fictional unsigned test only</option>':
           '<option value="sections_1_3">Agreement Sections 1–3</option>'+
           '<option value="section_4">Section 4</option><option value="nda">NDA</option>'+
           '<option value="other">Other agreement</option>')+'</select></label>'+
           '<label>Signed PDF (max 5 MB)<input type="file" name="document" accept="application/pdf,.pdf" required></label>'+
-          '<button type="submit" '+(uploadReady?'':'disabled')+'>Save PDF to private record</button>'+
+          (uploadReady?'<button type="submit">Upload Fictional Test PDF</button>':
+          '<p><strong>Upload is disabled.</strong> No file will be submitted until owner-only testing is enabled.</p>')+
           (smokeUpload?'<p>Sandbox smoke test: upload ONLY the supplied fictional test PDF. All other files, customer POs, and revisions are rejected.</p>':'')+
-          (!uploadReady?'<p>Uploads remain disabled outside the limited sandbox test.</p>':'')+
+          (!uploadReady?'<p>All real customer uploads remain disabled.</p>':'')+
           '</form></section>';
         const agreementPanel='<section><h3>Agreement evidence</h3>'+evidenceMarkup+
           '<p>Only separately verified signed documents satisfy agreement checks. '+
