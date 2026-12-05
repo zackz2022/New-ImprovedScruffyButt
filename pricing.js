@@ -2,7 +2,7 @@
 // estimateServiceCart for Creative Cart quotes. Monetary results are integer cents.
 
 export const HOURLY_CENTS = 6500;            // $65/hr labor
-export const ADDON_RATIO_CENTS = 10000;      // $100/hr add-on ratio
+export const ADDON_RATIO_CENTS = 6500;       // $65/hr for hourly add-ons
 export const FULL_PAYMENT_THRESHOLD = 85000; // $850
 export const UPFRONT_PERCENT = 65;
 export const FEE_PERCENT = 15;
@@ -182,6 +182,10 @@ export function priceCheckout(catalog, selections) {
       subtotal,
       laborAdjustment: result.totalLabor - lineLabor,
       discount: result.discount,
+      brandingFee: result.brandingFee,
+      includedHours: result.includedHours,
+      hourlyRate: result.hourlyRate,
+      payInFull: result.payInFull,
       total: result.total,
       dueNow: result.dueNow,
       balance: result.balance
