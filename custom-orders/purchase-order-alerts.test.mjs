@@ -20,7 +20,7 @@ try{
  assert.deepEqual(observed[0].body.to,["owner@example.test"]);
  assert.match(observed[0].body.subject,/PO_NUMBER_IN_USE/);
  assert.match(observed[0].body.text,/PO number in use already/);
- assert.doesNotMatch(observed[0].body.text,/fictional-request-001/);
+ assert.match(observed[0].body.text,/Request ID \(private owner lookup\): fictional-request-001/);
  assert.match(observed[0].options.headers["Idempotency-Key"],/^po-failure\//);
  await notifyOwnerPurchaseOrderFailure(env,{
   sourceId:"fictional-request-001",code:"PO_ASSIGNMENT_UNCONFIRMED"
