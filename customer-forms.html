@@ -55,7 +55,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <fieldset><legend>For office use</legend>
 <p class="small">Complete privately in the business approval workflow. Do not treat fields in this preview as verified payment or order records.</p>
 <label>Purchase order number <input name="po" maxlength="70"></label>
-<label>Selected services <textarea name="items" readonly rows="3"></textarea></label>
+<div class="panel"><h3>Customer information — automatically copied</h3>
+<label>Customer / business name <input name="office_customer" readonly></label>
+<label>Email <input name="office_email" readonly></label>
+<label>Phone <input name="office_phone" readonly></label></div>
+<div class="panel"><h3>Requested services — automatically copied</h3>
+<label>Services included in this order <textarea name="office_services" readonly rows="3"></textarea></label></div>
+<div class="panel"><h3>Customizations &amp; add-on services — automatically copied</h3>
+<label>Only add-ons requested for this order <textarea name="office_addons" readonly rows="4"></textarea></label></div>
 <div class="row-options"><label><input type="radio" name="payment" value="paid">Paid in full</label><label><input type="radio" name="payment" value="balance">Balance due</label><label><input type="radio" name="payment" value="pending">Awaiting approval</label></div>
 <label>Approved balance (USD) <input name="balance" inputmode="decimal" placeholder="Office verified amount only"></label>
 </fieldset>
