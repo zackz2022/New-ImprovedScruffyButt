@@ -37,3 +37,35 @@ signatures. Real owner-approved PDFs stay unchanged until legal review.
 
 This is a **staging-only design library**. The actual visual PDF artwork and
 live e-sign integration are separate and must be verified before deployment.
+
+## Owner-approved matching visual masters
+
+The seven form IDs in `catalog.mjs` now map to these **specific approved
+two-page designs**, supplied separately as
+`Scruffy_Approved_Blank_Form_Design_Masters.zip`:
+
+- Customer Agreement: `01_Customer_Agreement` (original approved reference)
+- Project-Specific Terms: `02_Project_Specific_Terms`
+- Copyright Transfer Agreement: `03_Copyright_Transfer`
+- Nondisclosure Agreement: `04_Nondisclosure_Agreement`
+- Liability & Consent Acknowledgment: `05_Liability_Acknowledgment`
+- Services & Customizations Schedule: `06_Service_Schedule`
+- Invoice & Payment Record: `07_Invoice_Payment_Record`
+
+Each artwork folder in that archive contains the two-page reference
+image, separated page PNGs and a **visual-only PDF**. These are design
+masters, not executable PDFs, not e-sign records and not legally operative
+contracts. Any example contacts, EIN, legal sentences, amounts, or other
+AI-rendered details in a reference image MUST NOT be treated as authorized
+facts or final legal policy.
+
+Implementation must reproduce this selected logo, branded black header,
+pink rules, gold trim and Celeste Hannah footer using accessible, editable
+PDF/HTML content. Do not place flattened screenshot images over live
+fields or use screenshot text as contractual terms. Allow signatures only
+after authenticated PO/revision and rights-holder validation. Preserve
+the prior approved original agreement; no customer records are removed.
+
+The artwork ZIP is a local deliverable. This GitHub preview branch
+currently contains **catalog-to-artwork mappings**, not the binary image
+masters, and is not deployed to live customer workflows.
