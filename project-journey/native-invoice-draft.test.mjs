@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {paypalDraftFromApprovedQuote as build} from './native-invoice-draft.mjs';
+const order={purchase_order:'SBDD-2026-0000008',client_email:'customer@example.invalid'};
+const quote={quoteId:'Q-1',purchaseOrder:order.purchase_order,approvalStatus:'approved',ownerApprovedAt:'2026-12-05T00:00:00Z',revision:1,phase:'upfront',currency:'USD',expectedCents:106,lines:[{name:'Sandbox test',quantity:1,unitCents:106}]};
+const good=build({order,approvedQuote:quote});
+assert.equal(good.payload.detail.reference,order.purchase_order);
+assert.equal(good.payload.items[0].unit_amount.value,'1.06');
+assert.equal(good.idempotencyKey,'SBDD-2026-0000008:1:upfront');
+for(const override of [{approvalStatus:'pending'},{purchaseOrder:'SBDD-2026-0000009'},{expectedCents:105},{phase:'oops'},{lines:[{name:'Test',quantity:1,unitCents:1}]}])assert.throws(()=>build({order,approvedQuote:{...quote,...override}}));
+assert.throws(()=>build({order:{...order,purchase_order:'customer-entered'},approvedQuote:quote}));
+assert.equal(build({order,approvedQuote:{...quote,phase:'final',revision:2}}).payload.detail.reference,order.purchase_order);
+console.log('PASS: 8 invoice payload/idempotency/validation cases');
