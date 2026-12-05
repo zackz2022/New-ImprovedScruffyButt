@@ -119,9 +119,14 @@ async function sendOwnerNotification(env,order) {
 async function createAsanaTask(env,order) {
   if (!env.ASANA_PAT || !env.ASANA_INTAKE_PROJECT_GID) throw Error("Asana disabled");
   const task={
-    name:"New Project | "+order.purchase_order+" | "+order.client_name,
-    notes:"PO "+order.purchase_order+"; status New Project. Use private order workspace for request details; Start Project only after review. Resend owner notice is tracked separately.",
-    projects:[env.ASANA_INTAKE_PROJECT_GID]
+    name:"Start Project | "+order.purchase_order+" | "+order.client_name,
+    notes:"New project request. Purchase order: "+order.purchase_order+
+      "\\nService: "+order.service+
+      "\\nStatus: Awaiting owner review.\\nSource: Scruffy Butt internal website."+
+      "\\nAction: Review the original request in the protected owner workspace, then approve Start Project to prepare Sections 1-3 agreement."+
+      "\\nNot an invoice and no payment requested.",
+    projects:[env.ASANA_INTAKE_PROJECT_GID],
+    assignee:"me"
   };
   const resp=await fetch("https://app.asana.com/api/1.0/tasks",{
     method:"POST",headers:{"Authorization":"Bearer "+env.ASANA_PAT,"Content-Type":"application/json"},
