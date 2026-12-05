@@ -1,0 +1,38 @@
+// Staging-only Cloudflare Worker configuration template.
+// Copy to wrangler.toml in a SEPARATE, non-production Worker project once
+// resources are provisioned and approved. DO NOT commit account IDs/secrets.
+// DO binding must use the same global name for every visitor and IP.
+// Cloudflare D1 / R2 / Queue resources must exist before this can deploy.
+name = "scruffy-custom-orders-preview"
+main = "direct-intake-worker.mjs"
+compatibility_date = "2026-12-05"
+workers_dev = false
+
+[vars]
+DIRECT_INTAKE_ENABLED = "false"
+
+[[durable_objects.bindings]]
+name = "INTAKE_ADMISSION"
+class_name = "ScruffyAdmission"
+
+[[migrations]]
+tag = "v1_global_admission"
+new_sqlite_classes = ["ScruffyAdmission"]
+
+[[d1_databases]]
+binding = "ORDERS"
+database_name = "scruffy-custom-orders-preview"
+database_id = "REPLACE_WITH_PREVIEW_D1_ID"
+
+[[r2_buckets]]
+binding = "PRIVATE_ORDER_PAYLOADS"
+bucket_name = "scruffy-private-orders-preview"
+
+[[queues.producers]]
+binding = "ORDER_QUEUE"
+queue = "scruffy-orders-preview"
+
+# Set TURNSTILE_SECRET, DEDUP_HMAC_SECRET and INTAKE_INTERNAL_SECRET using
+# wrangler secret put --env ... and a dedicated private test environment.
+# TURNSTILE site key belongs only in public request-config.js after review.
+# Consumer/producer routing, recovery, DLQ and timestamps must be tested first.
