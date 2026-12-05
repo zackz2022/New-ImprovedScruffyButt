@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { buildStartProjectAsanaTask } from "./asana-start-project-task.mjs";
+const order={purchase_order:"SBDD-2026-0000007",client_name:"Fictional Client",service:"Website design"};
+const task=buildStartProjectAsanaTask(order,"1221188616871208");
+assert.equal(task.name,"Start Project | SBDD-2026-0000007 | Fictional Client");
+assert.equal(task.assignee,"me");
+assert.deepEqual(task.projects,["1221188616871208"]);
+assert.match(task.notes,/Purchase order: SBDD-2026-0000007/);
+assert.match(task.notes,/Service: Website design/);
+assert.match(task.notes,/Awaiting owner review/);
+assert.match(task.notes,/Not an invoice and no payment requested/);
+assert.throws(()=>buildStartProjectAsanaTask({...order,purchase_order:"wrong"},"1221188616871208"),/Invalid/);
+assert.throws(()=>buildStartProjectAsanaTask(order,"wrong"),/Invalid/);
+console.log("PASS: assigned Start Project task contains original PO, service, review gate, no invoice");
