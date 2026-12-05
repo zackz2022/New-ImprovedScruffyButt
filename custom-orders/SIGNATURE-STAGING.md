@@ -297,3 +297,53 @@ in D1. R2 is a **new archive layer**, not yet the sole live source of
 document bytes. Moving all PDF bytes out of D1 requires a separate tested
 migration and safe owner-only fallback. Multiple backup destinations
 increase exposure unless access, retention and audit logs are controlled.
+
+## ONE final master PDF per customer project (owner-approved design)
+
+The owner requested a single downloadable backup per completed project,
+not separate Drive copies for agreements, invoice and receipts. The final
+backup is named `<purchase-order>-v<revision>-master-project-record.pdf`
+in a restricted business-owned Google Drive folder.
+
+Ordered packet contents:
+1. Cover sheet identifying the one purchase order, approved agreement
+   revision and component contents.
+2. Signed Sections 1–3 and project-specific Section 4 (including electronic
+   signature, initials, applicable NDA and copyright decisions).
+3. Any additional separately signed forms not already within the agreement.
+4. Verified initial-payment receipt **only for split-payment projects**.
+5. Final invoice, including approved credits and remaining balance.
+6. Independently verified final-payment receipt.
+7. Other independently verified payment ledger/confirmation PDFs.
+
+For a paid-in-full project, omit the nonexistent deposit receipt. A master
+packet MUST NOT be created without owner review, verified final settlement,
+matching transaction IDs and source PDF checksums. No simulated, estimated
+or unverified receipt can appear as proof of payment.
+
+Implementation on preview branch:
+- `master-project-pdf.mjs` builds the single final PDF, preserving all
+  component PDF pages and recording each component digest.
+- `master-archive.mjs` stores it under a content-addressed private R2
+  key and queues one final Drive backup and one Asana metadata update.
+- `restricted-sync.mjs` refuses to back up individual source documents
+  to Drive; the originals remain separate and private in R2 for audit.
+- `private-archive.mjs` preserves individual signed originals in R2 but
+  no longer queues them for external backup.
+- `master-project-pdf.test.mjs` exercises paid-in-full, split-payment,
+  document ordering, missing receipts and mismatched purchase orders.
+
+There is **no project-count threshold or batch transfer trigger**:
+each eligible project queues its own final packet. The finalized master
+file is immutable for its revision. If a revised invoice/receipt is
+necessary after filing, use a new authorized amended archive version,
+preserving the original audit history; do not silently overwrite records.
+
+Not yet deployed: actual signed documents, provider-created receipt PDFs,
+final invoice and PayPal settlement proof must be retrieved by a trusted
+private adapter; the verification callback must return immutable settlement
+timestamps and verified transaction IDs. Run isolated D1/R2/Resend/PayPal
+sandbox tests and ensure PDF sizes, access permissions, Google Drive
+service credentials, sharing settings, backup verification and retention
+are reviewed before processing real customer documents. No live files
+have been uploaded as a result of this preview branch.
