@@ -11,6 +11,9 @@ workers_dev = false
 
 [vars]
 DIRECT_INTAKE_ENABLED = "false"
+# Production hostname is for a future same-origin route only.
+# Add a separately approved preview hostname when one exists.
+TURNSTILE_HOSTNAMES = "www.scruffybuttdigitaldesigns.com"
 
 [[durable_objects.bindings]]
 name = "INTAKE_ADMISSION"
