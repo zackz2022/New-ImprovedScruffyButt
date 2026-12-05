@@ -1,6 +1,6 @@
 # Staging-only configuration TEMPLATE for the separate preview Worker.
-# Do not deploy this example until the preview D1 ID is supplied, schemas
-# are applied, and the Worker code and tests have been reviewed.
+# Do not deploy this example until D1 schemas are applied and the
+# Worker code and tests have been reviewed.
 # This file is intentionally not an active wrangler.toml.
 # If copied to custom-orders/wrangler.toml, the main path below is relative
 # to that directory. Keep the live site and production checkout untouched.
@@ -23,7 +23,7 @@ new_sqlite_classes = ["ScruffyAdmission"]
 [[d1_databases]]
 binding = "ORDERS"
 database_name = "scruffy-custom-orders-preview"
-database_id = "REPLACE_WITH_PREVIEW_D1_ID"
+database_id = "b8aa1c2b-01c1-46d6-b6ad-44c4e9a6e27f"
 
 [[r2_buckets]]
 binding = "PRIVATE_ORDER_PAYLOADS"
