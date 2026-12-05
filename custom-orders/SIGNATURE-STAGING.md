@@ -385,3 +385,22 @@ auto-deletion/overwrite; track access logs, record digest, backup
 confirmation, recovery tests and privacy/deletion exceptions. Provider
 connections, scheduled transfers, lifecycle automation and live deployment
 are still outstanding.
+
+## Copyright ownership evidence purpose (owner clarification)
+
+Permanent legal archiving has a specific documented purpose: preserving
+evidence of the creator of each commissioned work, the identity of the
+rights holder, the rights retained or assigned, signed transfers/licenses,
+original and final work descriptions or hashes, agreement revision,
+payment/consideration and dated approvals/delivery. The owner-approved
+copyright disclosure on `policies.html` now states that purpose.
+
+Keep the definitive signed assignment when rights are transferred; a
+paid invoice or file backup alone is not evidence that copyright ownership
+changed. Do not label a declined/unexecuted transfer as an assignment.
+The legal archive may contain the minimum necessary original-work
+fingerprints and ownership trail, but should not automatically retain all
+temporary personal photographs, authentication secrets or unrelated
+working files indefinitely. Access must be restricted, with audit logs
+and lawful exceptions. Seek legal review before changing the customer's
+previously signed agreement or implementing destructive retention.
