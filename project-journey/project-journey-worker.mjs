@@ -852,21 +852,21 @@ async function ownerCreateSandboxInvoiceDraft(request,env) {
 }
 
 
-async function ownerInvoiceReviewPage(request,env){
+async function ownerInvoiceReviewPage(request,env) {
   const url=new URL(request.url);
-  if(request.method!=="GET"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
-      env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_DB)return invalid(404,request,env);
+  if(request.method!=="GET" || url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com" ||
+     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" || !env.JOURNEY_DB)return invalid(404,request,env);
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const po=url.searchParams.get("po")||"";
-  const safe=v=>escapeHtml(String(v??""));
-  let detail='<p class="hint">Enter a purchase order to review its invoice status.</p>';
-  if(po){
-    if(!/^SBDD-20\d{2}-\d{7}$/.test(po))detail='<p class="warn">Enter a valid SBDD purchase order.</p>';
+  const safe=value=>escapeHtml(String(value??""));
+  let result="<p>Enter a purchase order to review its invoices.</p>";
+  if(po) {
+    if(!/^SBDD-20\d{2}-\d{7}$/.test(po))result="<p>Invalid purchase order format.</p>";
     else {
       const order=await env.JOURNEY_DB.prepare(
         "SELECT id,purchase_order,client_email,service,stage FROM journey_orders WHERE purchase_order=?"
       ).bind(po).first();
-      if(!order)detail='<p class="warn">This purchase order was not found.</p>';
+      if(!order)result="<p>Purchase order not found.</p>";
       else {
         const quotes=await env.JOURNEY_DB.prepare(
           "SELECT revision,phase,quote_id,currency,expected_cents,approved_lines_json,owner_approved_at FROM journey_approved_invoice_quotes WHERE order_id=? ORDER BY revision,phase"
@@ -874,127 +874,47 @@ async function ownerInvoiceReviewPage(request,env){
         const invoices=await env.JOURNEY_DB.prepare(
           "SELECT revision,phase,invoice_id,settled_at FROM journey_payment_invoices WHERE order_id=?"
         ).bind(order.id).all();
-        const idx=new Map((invoices.results||[]).map(x=>[x.revision+":"+x.phase,x]));
-        const rows=(quotes.results||[]).map(q=>{
-          const invoice=idx.get(q.revision+":"+q.phase);
-          let approved=false,lines=[];
+        const qrows=(quotes.results||[]).map(q=>{
+          let approval="Quote requires review";
           try {
-            lines=JSON.parse(q.approved_lines_json);
-            paypalDraftFromApprovedQuote({order,
-              approvedQuote:{quoteId:q.quote_id,purchaseOrder:po,approvalStatus:"approved",
-                ownerApprovedAt:q.owner_approved_at,revision:q.revision,phase:q.phase,
-                currency:q.currency,expectedCents:q.expected_cents,lines}});
-            approved=true;
+            paypalDraftFromApprovedQuote({order,approvedQuote:{
+              quoteId:q.quote_id,purchaseOrder:po,approvalStatus:"approved",
+              ownerApprovedAt:q.owner_approved_at,revision:q.revision,phase:q.phase,
+              currency:q.currency,expectedCents:q.expected_cents,
+              lines:JSON.parse(q.approved_lines_json)
+            }});
+            approval="Approved quote";
           }catch{}
-          const amount=Number.isInteger(q.expected_cents)?(q.expected_cents/100).toFixed(2):"Invalid";
-          const lineMarkup=approved?'<ul>'+lines.map(l=>'<li>'+safe(l.name)+' — '+
-            safe(l.quantity)+' × 
-    const url=new URL(request.url), origin=request.headers.get("Origin");
-    // Provider endpoints bypass browser Origin checks but require authenticated signatures.
-    if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
-    if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
-    if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
-    if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
-    if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
-        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
-    if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
-        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateHealth(env,request);
-    if ((url.pathname==="/__private/asana-check" || url.pathname==="/__private/asana-check-v2") && request.method==="GET" &&
-        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return asanaPrivateHealth(env,request);
-    if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
-    if (request.method==="POST" && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
-    if (origin && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
-    if (url.pathname.startsWith("/api/project-journey/") && request.method==="OPTIONS") {
-      if (origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
-      return new Response(null,{status:204,headers:{
-        ...commonHeaders,"Vary":"Origin","Access-Control-Allow-Origin":origin,
-        "Access-Control-Allow-Headers":"Authorization, Content-Type",
-        "Access-Control-Allow-Methods":"GET, POST, OPTIONS",
-        "Access-Control-Max-Age":"600"
-      }});
-    }
-    try {
-      if(url.pathname==="/api/project-journey/intake" && request.method==="POST")return await intake(request,env);
-      if(url.pathname==="/api/project-journey/access" && request.method==="POST")return await requestAccess(request,env);
-      if(url.pathname==="/api/project-journey/status" && request.method==="GET")return await status(request,env);
-    } catch {return invalid(503,request,env);}
-    return invalid(404,request,env);
-  }
-};
-+safe((l.unitCents/100).toFixed(2))+'</li>').join("")+'</ul>':"";
-          const status=invoice?(invoice.settled_at?"Payment recorded":"Draft/invoice registered"):
-            approved?"Approved quote — draft not created":"Quote needs review";
-          return '<section><h3>'+safe(q.phase)+' — revision '+safe(q.revision)+'</h3>'+
-            '<p><b>Approved total:</b> 
-    const url=new URL(request.url), origin=request.headers.get("Origin");
-    // Provider endpoints bypass browser Origin checks but require authenticated signatures.
-    if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
-    if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
-    if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
-    if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
-        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
-    if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
-        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateHealth(env,request);
-    if ((url.pathname==="/__private/asana-check" || url.pathname==="/__private/asana-check-v2") && request.method==="GET" &&
-        url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return asanaPrivateHealth(env,request);
-    if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
-    if (request.method==="POST" && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
-    if (origin && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
-    if (url.pathname.startsWith("/api/project-journey/") && request.method==="OPTIONS") {
-      if (origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
-      return new Response(null,{status:204,headers:{
-        ...commonHeaders,"Vary":"Origin","Access-Control-Allow-Origin":origin,
-        "Access-Control-Allow-Headers":"Authorization, Content-Type",
-        "Access-Control-Allow-Methods":"GET, POST, OPTIONS",
-        "Access-Control-Max-Age":"600"
-      }});
-    }
-    try {
-      if(url.pathname==="/api/project-journey/intake" && request.method==="POST")return await intake(request,env);
-      if(url.pathname==="/api/project-journey/access" && request.method==="POST")return await requestAccess(request,env);
-      if(url.pathname==="/api/project-journey/status" && request.method==="GET")return await status(request,env);
-    } catch {return invalid(503,request,env);}
-    return invalid(404,request,env);
-  }
-};
-+safe(amount)+' '+safe(q.currency)+'</p>'+
-            '<p><b>Status:</b> '+safe(status)+'</p>'+lineMarkup+
-            (invoice?'<p><b>PayPal ID:</b> <code>'+safe(invoice.invoice_id)+'</code></p>':"")+
-            (!invoice&&approved?'<p class="hint">Sandbox draft creation is '+
-              (env.JOURNEY_ENABLE_INVOICE_DRAFTS==="true"?"available only through the owner API after explicit approval.":"disabled until development checks pass.")+'</p>':"")+
-            '</section>';
+          const inv=(invoices.results||[]).find(i=>i.phase===q.phase && i.revision===q.revision);
+          return "<section><h3>"+safe(q.phase)+" / Revision "+safe(q.revision)+"</h3>"+
+            "<p>"+safe(approval)+"</p><p>USD "+safe((q.expected_cents/100).toFixed(2))+"</p>"+
+            (inv?"<p>PayPal invoice: "+safe(inv.invoice_id)+"</p>":
+              "<p>Draft not registered. Draft creation remains subject to owner-only controls.</p>")+"</section>";
         }).join("");
-        const registeredWithoutQuotes=(invoices.results||[]).filter(i=>
-          !(quotes.results||[]).some(q=>q.revision===i.revision&&q.phase===i.phase));
-        detail='<h2>PO '+safe(po)+'</h2><p><b>Requested service:</b> '+safe(order.service)+
-          '</p><p><b>Project stage:</b> '+safe(order.stage)+'</p>'+
-          (rows||'<p>No approved invoice quotes have been recorded for this purchase order.</p>')+
-          registeredWithoutQuotes.map(i=>'<section><h3>Previously registered '+safe(i.phase)+
-            ' invoice</h3><p>Revision '+safe(i.revision)+' — <code>'+safe(i.invoice_id)+
-            '</code></p></section>').join("");
+        const historical=(invoices.results||[]).filter(i=>!(quotes.results||[]).some(q=>
+          q.revision===i.revision && q.phase===i.phase)).map(i=>
+          "<section><p>Registered "+safe(i.phase)+" invoice: "+safe(i.invoice_id)+"</p></section>"
+        ).join("");
+        result="<h2>PO "+safe(po)+"</h2><p>"+safe(order.service)+" / "+safe(order.stage)+"</p>"+
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical;
       }
     }
   }
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1">'+
-    '<meta name="robots" content="noindex,nofollow">'+
-    '<title>Scruffy Butt | Private Invoice Review</title>'+
-    '<style>*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:auto;padding:22px;background:#141119;color:#faf5fb}'+
-    'h1{color:#ff78c0}section{border:1px solid #c49b52;border-radius:12px;padding:16px;margin:18px 0}'+
-    'input{font:inherit;width:100%;padding:12px;border-radius:8px;margin:8px 0;color:#111}'+
-    'button{font:inherit;background:#ff78c0;color:#151016;border:0;border-radius:8px;padding:12px 18px;font-weight:700}'+
-    'a{color:#ffd38d}code{overflow-wrap:anywhere}.hint{color:#d5bfd1}.warn{color:#ffc786}'+
-    'li{margin-bottom:8px}</style></head><body>'+
-    '<h1>Scruffy Butt — Invoice Review</h1>'+
-    '<p>Owner-only Sandbox view. This page does not approve charges or send invoices.</p>'+
-    '<form method="get"><label for="po">Purchase order number</label>'+
-    '<input id="po" name="po" required maxlength="20" pattern="SBDD-20[0-9]{2}-[0-9]{7}" value="'+safe(po)+'" placeholder="SBDD-2026-0000008">'+
-    '<button type="submit">Review purchase order</button></form>'+
-    detail+'</body></html>';
+    '<meta name="robots" content="noindex,nofollow"><title>Private Invoice Review</title>'+
+    '<style>body{font:17px/1.5 system-ui,sans-serif;max-width:720px;margin:auto;padding:20px;background:#18121b;color:#fff;overflow-wrap:anywhere}'+
+    'h1{color:#ff8dca}section{border:1px solid #d8ac61;border-radius:12px;padding:15px;margin:14px 0}'+
+    'input{font:inherit;padding:11px;width:95%;margin:8px 0}button{font:inherit;padding:12px;background:#ff8dca;border:0;border-radius:8px}</style>'+
+    '</head><body><h1>Scruffy Butt | Private Invoice Review</h1>'+
+    '<p>Sandbox only. No invoices are approved, created, paid, or sent on this page.</p>'+
+    '<form method="get"><label for="po">Purchase order</label>'+
+    '<input id="po" name="po" pattern="SBDD-20[0-9]{2}-[0-9]{7}" required value="'+safe(po)+'" placeholder="SBDD-2026-0000008">'+
+    '<button type="submit">Review PO</button></form>'+result+'</body></html>';
   return new Response(html,{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store, private",
-    "X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-    "Vary":"Cookie"}});
+    "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "X-Frame-Options":"DENY","Vary":"Cookie"}});
 }
 
 export default {
@@ -1004,6 +924,7 @@ export default {
     if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
+    if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
     if (url.pathname==="/__private/paypal-invoice-0003" && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return paypalPrivateInvoiceLookup(env,request);
     if (url.pathname==="/__private/paypal-sandbox-check" && request.method==="GET" &&
