@@ -1,4 +1,5 @@
 import { invoiceIdPattern, usdCents } from "./paypal-invoice.mjs";
+import { buildOwnerInvoicePdf } from "./invoice-pdf.mjs";
 import { reservePurchaseOrder } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
 import { registerInvoice, reverifyUpfrontInvoice, settleRegisteredInvoice } from "./payment-webhook.mjs";
@@ -119,7 +120,8 @@ function renderProject(id, project, env, escape) {
     `<p>Remaining balance: ${remaining === null ? "To be determined" : money(remaining)}</p>`,
     upfrontCleared ? `<p>Upfront PayPal invoice: ${escape(project.upfront_invoice_id)}</p>` : "",
     finalCleared && project.final_invoice_id ? `<p>Final PayPal invoice: ${escape(project.final_invoice_id)}</p>` : "",
-    finalCleared ? `<p>Final settlement recorded: ${escape(project.settled_at)}</p>` : ""
+    finalCleared ? `<p>Final settlement recorded: ${escape(project.settled_at)}</p>` : "",
+    finalCleared ? `<p><a href="${path}/invoice-summary.pdf">Download verified sandbox invoice summary (PDF)</a></p>` : "",
   ];
   const accountSummary = `<section aria-labelledby="po-payment-summary"><h2 id="po-payment-summary">Agreement and PayPal invoice summary</h2>
     ${summaryRows.join("")}
@@ -145,6 +147,39 @@ export async function projectCloseout(request, env, id, file, headers, escape) {
       if (!project.completed_at) return respond("Completion record not found.", 404);
       return respond(project.completion_record, 200, { "Content-Type": "text/plain; charset=utf-8",
         "Content-Disposition": `attachment; filename="${project.purchase_order}-completion-record.txt"` });
+    }
+    if (file === "invoice-summary.pdf") {
+      if (!project.settled_at || !Number.isSafeInteger(project.final_total_cents) ||
+          !project.upfront_payment_refs || !project.upfront_invoice_id) {
+        return respond("Final approved invoice is not settled.", 409);
+      }
+      if (!env.SERVICE_INVOICES) return respond("PayPal sandbox verifier unavailable.", 503);
+      const invoices = [[project.upfront_invoice_id, project.upfront_cents]];
+      if (project.final_invoice_id) invoices.push([project.final_invoice_id, project.final_balance_cents]);
+      const verified = await Promise.all(invoices.map(([invoiceId, amount]) =>
+        env.SERVICE_INVOICES.verifyInvoice({
+          id: invoiceId, amount, purchaseOrder: project.purchase_order
+        })));
+      if (verified.some(value => !value)) return respond("PayPal payment requires reconciliation.", 409);
+      const pdf = buildOwnerInvoicePdf({
+        purchaseOrder: project.purchase_order,
+        revision: project.revision,
+        generatedAt: timestamp(),
+        agreementVerifiedAt: project.agreement_verified_at,
+        totalCents: project.final_total_cents,
+        verifiedUpfrontCents: project.upfront_cents,
+        verifiedFinalCents: project.final_invoice_id ? project.final_balance_cents : 0,
+        upfrontInvoiceId: project.upfront_invoice_id,
+        finalInvoiceId: project.final_invoice_id,
+        status: "Paid",
+        finalPaymentPending: false
+      });
+      return respond(pdf, 200, {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${project.purchase_order}-invoice-summary.pdf"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store"
+      });
     }
     if (file === "signed-agreement.pdf") {
       // Access is protected by the owner-only workspace before routing here.
