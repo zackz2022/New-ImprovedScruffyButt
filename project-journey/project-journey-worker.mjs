@@ -1246,10 +1246,10 @@ async function ownerInvoiceReviewPage(request,env) {
               e.verification_state==="received";
             return '<section><b>Revision '+safe(e.revision)+' / '+safe(e.agreement_kind)+'</b>'+
               '<p>Status: '+safe(e.verification_state)+'</p>'+
-              '<p><a href="/__private/agreement-download'+safe(query)+'">Download private PDF</a></p>'+
+              '<p><a href="/__private/agreement-download'+safe(query)+'">Download Agreement PDF</a></p>'+
               (e.verification_state==="rejected"?
-                '<div><h4>Corrected agreement</h4>'+
-                '<p>Keep the rejected file and its audit history. Submit a corrected PDF as a new revision.</p>'+
+                '<div><h4>Upload a Corrected Agreement Form</h4>'+
+                '<p>This form was rejected. Upload the corrected, signed form as a new version. The previous file and review are kept.</p>'+
                 (evidence.some(other=>other.agreement_kind===e.agreement_kind&&Number(other.revision)>Number(e.revision))?
                   '<p>A newer revision already exists for this document type.</p>':
                   (replacementEnabled?
@@ -1261,9 +1261,9 @@ async function ownerInvoiceReviewPage(request,env) {
                     '<input type="hidden" name="kind" value="'+safe(e.agreement_kind)+'">'+
                     '<label for="replacement-'+safe(e.revision)+'-'+safe(e.agreement_kind)+'">Corrected signed PDF (maximum 5 MB)</label>'+
                     '<input id="replacement-'+safe(e.revision)+'-'+safe(e.agreement_kind)+'" name="document" type="file" accept=".pdf,application/pdf" required>'+
-                    '<button type="submit">Reupload corrected PDF — Revision '+safe(nextEvidenceRevision)+'</button>'+
+                    '<button type="submit">Reupload Corrected Form — Version '+safe(nextEvidenceRevision)+'</button>'+
                     '</form>':
-                    '<p>Reupload corrected PDF — available when secure uploads are enabled.</p>'))+
+                    '<p>Reupload a corrected form will be available when secure uploads are enabled.</p>'))+
                 '</div>':'')+
               (canReview?'<form method="post" action="/__private/agreement-review">'+
               '<input type="hidden" name="po" value="'+safe(po)+'">'+
@@ -1271,17 +1271,17 @@ async function ownerInvoiceReviewPage(request,env) {
               '<input type="hidden" name="kind" value="'+safe(e.agreement_kind)+'">'+
               '<input type="hidden" name="digest" value="'+safe(e.document_sha256)+'">'+
               '<input type="hidden" name="csrf" value="'+safe(reviewCsrf)+'">'+
-              '<label>Review outcome<select name="decision">'+
+              '<label>Agreement review result<select name="decision">'+
               (smokeReview&&env.JOURNEY_ENABLE_AGREEMENT_REVIEWS!=="true"?
                 '<option value="rejected">Reject fictional unsigned document</option>':
                 '<option value="verified">Verified by owner</option><option value="rejected">Rejected</option>')+
               '</select></label>'+
-              '<label>Reason / inspection notes<input name="reviewNote" minlength="10" maxlength="1000" required></label>'+
+              '<label>Reason for decision<input name="reviewNote" minlength="10" maxlength="1000" required></label>'+
               '<label><input type="checkbox" name="attest" value="yes" required> I downloaded and inspected the document and its required signatures.</label>'+
-              '<button type="submit">Record review decision</button></form>':
-              '<p>Review decision entry disabled or already completed.</p>')+'</section>';
+              '<button type="submit">Save Review Decision</button></form>':
+              '<p>Review completed or not available yet.</p>')+'</section>';
           }).join(""):
-          '<p>No agreement documents have been recorded for this purchase order.</p>';
+          '<p>No agreement forms have been uploaded for this purchase order.</p>';
         const hasVerifiedAgreement=evidence.some(e=>e.verification_state==="verified"&&
           e.agreement_kind==="sections_1_3");
         const smokeUpload=env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" &&
@@ -1290,9 +1290,9 @@ async function ownerInvoiceReviewPage(request,env) {
           !!env.JOURNEY_PRIVATE_AGREEMENTS;
         const uploadCsrf=uploadReady?await ownerUploadCsrfToken(po,env):"";
         const noFileTest='';
-        const uploadPanel='<section><h3>Receive signed agreement PDF</h3>'+
+        const uploadPanel='<section><h3>Upload Agreement Form</h3>'+
           '<p>Private PDF upload requires owner access and secure R2 storage. Uploaded documents '+
-          'are recorded as Received, never automatically Verified.</p>'+
+          'are marked Received and must be reviewed before approval.</p>'+
           (smokeUpload?'<p><strong>Sandbox test active:</strong> only the exact fictional PDF will be accepted for revision 100.</p>':'')+
           '<form method="post" action="/__private/upload-agreement-evidence" enctype="multipart/form-data">'+
           '<input type="hidden" name="po" value="'+safe(po)+'">'+
@@ -1313,15 +1313,15 @@ async function ownerInvoiceReviewPage(request,env) {
           (smokeUpload?'<p>Sandbox smoke test: upload ONLY the supplied fictional test PDF. All other files, customer POs, and revisions are rejected.</p>':'')+
           (!uploadReady?'<p>All real customer uploads remain disabled.</p>':'')+
           '</form></section>';
-        const agreementPanel='<section><h3>Agreement evidence</h3>'+evidenceMarkup+
-          '<p>Only separately verified signed documents satisfy agreement checks. '+
-          'A received document alone is not approval.</p></section>';
+        const agreementPanel='<section><h3>Agreement Forms</h3>'+evidenceMarkup+
+          '<p>Only signed forms that have been reviewed and approved meet the agreement requirements. '+
+          'Uploading a form does not mean it has been approved.</p></section>';
         const hasApprovedSnapshot=(quotes.results||[]).length>0;
         const readiness='<section><h3>Invoice readiness</h3><ul>'+
           '<li>Purchase order registered: Yes</li>'+
           '<li>Structured service selections: '+(workPresent?'Available':'Missing')+'</li>'+
           '<li>Server-verified pricing and deposit snapshot: Not connected</li>'+
-          '<li>Signed agreement evidence: '+(hasVerifiedAgreement?'Verified record exists — approval gate remains disabled':'Not verified')+'</li>'+
+          '<li>Signed agreement form: '+(hasVerifiedAgreement?'Verified record exists — approval gate remains disabled':'Not verified')+'</li>'+
           '<li>Approved quote record: '+(hasApprovedSnapshot?'Exists (verification still required)':'Missing')+'</li>'+
           '<li>PayPal Sandbox invoice creation: Disabled</li></ul>'+
           '<p>No charge can be approved until pricing and signed agreement verification are integrated.</p></section>';
