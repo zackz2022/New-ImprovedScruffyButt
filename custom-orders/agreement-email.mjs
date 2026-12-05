@@ -1,4 +1,4 @@
-import { getOrReservePurchaseOrder } from "./purchase-orders.mjs";
+import { getOrReservePurchaseOrder, purchaseOrderConflictResponse } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
 
 const api = "https://api.resend.com";
@@ -83,7 +83,13 @@ export async function sendAgreementEmail(request, env, leadId, headers) {
   `).bind(leadId, revision).first();
   if (!owner) return respond("File the owner-signed agreement first.", 409);
 
-  const reservedOrder = await getOrReservePurchaseOrder(db, leadId);
+  let reservedOrder;
+  try {
+    reservedOrder = await getOrReservePurchaseOrder(db, leadId);
+  } catch (error) {
+    if (error?.code === "PO_NUMBER_IN_USE") return purchaseOrderConflictResponse(error);
+    throw error;
+  }
   const order = {purchase_order: reservedOrder.purchaseOrder};
   const token = crypto.randomUUID().replaceAll("-", "");
   await db.prepare(`
