@@ -244,3 +244,56 @@ fictional PDFs and verify invite concurrency/revocation. These schema
 changes have not been applied to production or tested with D1.
 An authenticated invite/session bootstrap and delivery pipeline remain
 necessary before real customer activation.
+
+## Private R2 + restricted Google Drive and Asana synchronization
+
+The approved target architecture is:
+
+1. **Cloudflare R2**: private primary archive for *owner-reviewed* signed
+   agreements. No public bucket, website URL, CDN distribution or unsigned
+   public download links. Object names use a hashed internal source ID and a
+   content digest, never customer names or email addresses.
+2. **Cloudflare D1**: order, consent, signed-document hash, review status,
+   R2 object registry and idempotent synchronization queue.
+3. **Google Drive**: one restricted backup file in a business-owned folder
+   with least-privilege access. No link-sharing or customer data in folder
+   names. The upload adapter must verify the exact SHA-256 of the R2 bytes,
+   search by an idempotency key, and store only the returned file ID in D1.
+4. **Asana**: only a project task/status and purchase-order reference. Do
+   **not** upload signed PDFs, signatures, private links, customer photos,
+   full addresses, payment credentials or agreement contents to Asana.
+5. **Resend**: customer notification only once an approved delivery route
+   exists. Never email signing secrets in a project tracking message.
+
+Preview source files:
+- `archive-sync-schema.sql`: private archive registry and provider queue
+- `private-archive.mjs`: owner-reviewed-only R2 content-addressed storage,
+  hash verification and retry-safe D1 queue insertion
+- `restricted-sync.mjs`: provider-agnostic, fail-closed restricted Google
+  Drive PDF backup and Asana metadata-only task update
+- `private-archive.test.mjs` / `restricted-sync.test.mjs`: fictional mock
+  checks; these tests have **not** yet been executed
+
+**Not yet connected or deployed:** No provider OAuth/token handshake,
+Drive folder creation, Asana project selection, sync job scheduler,
+claim/lease/retry worker, live D1 migrations, signed PDF R2 migration,
+production security review, or actual backup upload has occurred.
+`restricted-sync.mjs` requires injected owner-authorized providers and
+has deliberately no embedded credentials or network logic.
+
+To prepare an isolated Cloudflare test deployment, provision a private R2
+bucket and separate D1 test database; apply migrations with foreign keys
+enabled; use scoped Cloudflare bindings; keep Worker secrets outside source
+control. For Drive, approve a business-owned **restricted** folder and
+minimal Drive permissions. For Asana, approve a project and minimal task
+permissions. Configure per-provider retry queues, alerts and reconciliation,
+then test only with synthetic PDFs and fictitious orders. Do not activate
+backup or notifications for real records until access scopes, retention,
+privacy policy, backups, revoke/delete handling and signed-record
+consistency are reviewed.
+
+**Transition caveat:** Existing preview code still stores signed PDF blobs
+in D1. R2 is a **new archive layer**, not yet the sole live source of
+document bytes. Moving all PDF bytes out of D1 requires a separate tested
+migration and safe owner-only fallback. Multiple backup destinations
+increase exposure unless access, retention and audit logs are controlled.
