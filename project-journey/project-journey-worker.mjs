@@ -524,16 +524,26 @@ async function paypalPrivateHealth(env,request){
       try { authorization="Basic "+btoa(client+":"+secret); }
       catch { reason="paypal-authorization-encoding-failed"; }
       if(authorization){
-        let outbound;
-        try {
-          outbound=new Request("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
-            method:"POST",headers:{
-              "Authorization":authorization,"Content-Type":"application/x-www-form-urlencoded"
-            },body:"grant_type=client_credentials",redirect:"error"
+        let outbound,headers,baseRequest;
+        try{
+          baseRequest=new Request("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
+            method:"POST",body:"grant_type=client_credentials"
           });
-        } catch { reason="paypal-request-construction-error"; }
+        }catch{reason="paypal-base-request-error";}
+        if(baseRequest){
+          try{headers=new Headers({"Authorization":authorization,
+            "Content-Type":"application/x-www-form-urlencoded"});}
+          catch{reason="paypal-authorization-header-error";}
+        }
+        if(baseRequest&&headers){
+          try{
+            outbound=new Request(baseRequest,{headers,redirect:"error"});
+          }catch{
+            reason="paypal-request-options-error";
+          }
+        }
         if(outbound){
-          try { r=await fetch(outbound,{signal:AbortSignal.timeout(8000)}); }
+          try{r=await fetch(outbound,{signal:AbortSignal.timeout(8000)});}
           catch(error){
             const name=error?.name;
             reason=(name==="TimeoutError"||name==="AbortError")?
