@@ -1316,6 +1316,36 @@ async function ownerInvoiceReviewPage(request,env) {
         const agreementPanel='<section><h3>Agreement Forms</h3>'+evidenceMarkup+
           '<p>Only signed forms that have been reviewed and approved meet the agreement requirements. '+
           'Uploading a form does not mean it has been approved.</p></section>';
+        // Owner-only read-only preview. Condition choices are deliberately NOT saved
+        // as customer authorizations or signature requirements.
+        const section4Preview=url.searchParams.get("section4")==="yes";
+        const ndaPreview=url.searchParams.get("nda")==="yes";
+        const latestFormStatus=kind=>{
+          const rows=evidence.filter(e=>e.agreement_kind===kind).sort((a,b)=>b.revision-a.revision);
+          return rows.length?(rows[0].verification_state==="verified"?"Approved":
+            rows[0].verification_state==="rejected"?"Needs corrected form":"Waiting for review"):"Not received";
+        };
+        const previewRow=(name,kind,required)=>'<li><b>'+safe(name)+'</b> — '+
+          (required?safe(latestFormStatus(kind)):'Not required for this preview')+'</li>';
+        const formPlan='<section><h3>Forms Required for This Job</h3>'+
+          '<p>Preview which forms a customer would receive. These choices are not saved or sent.</p>'+
+          '<form method="get" action="/__private/invoice-review">'+
+          '<input type="hidden" name="po" value="'+safe(po)+'">'+
+          '<label>Does this job require Section 4?<select name="section4">'+
+          '<option value="no"'+(!section4Preview?' selected':'')+'>No</option>'+
+          '<option value="yes"'+(section4Preview?' selected':'')+'>Yes</option>'+
+          '</select></label>'+
+          '<label>Does this job require a confidentiality agreement (NDA)?<select name="nda">'+
+          '<option value="no"'+(!ndaPreview?' selected':'')+'>No</option>'+
+          '<option value="yes"'+(ndaPreview?' selected':'')+'>Yes</option>'+
+          '</select></label>'+
+          '<button type="submit">Preview Required Forms</button></form>'+
+          '<ul>'+
+          previewRow('Customer Agreement — Sections 1–3','sections_1_3',true)+
+          previewRow('Customer Agreement — Section 4','section_4',section4Preview)+
+          previewRow('Confidentiality Agreement (NDA)','nda',ndaPreview)+
+          '</ul><p>Each required form must be signed and reviewed before a job can be approved. '+
+          'Customer access and automatic form selection are not enabled yet.</p></section>';
         const hasApprovedSnapshot=(quotes.results||[]).length>0;
         const readiness='<section><h3>Invoice readiness</h3><ul>'+
           '<li>Purchase order registered: Yes</li>'+
@@ -1346,7 +1376,7 @@ async function ownerInvoiceReviewPage(request,env) {
         result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
           " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
           "</p><h3>Requested services</h3>"+requested+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+agreementPanel+noFileTest+uploadPanel+readiness+approval;
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+formPlan+agreementPanel+noFileTest+uploadPanel+readiness+approval;
       }
     }
   }
