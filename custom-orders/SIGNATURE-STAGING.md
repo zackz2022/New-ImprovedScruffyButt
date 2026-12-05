@@ -48,3 +48,25 @@ hash bound to an invitation represents the exact concatenated approved
 agreement source set. No invitation should be activated while its source
 hashes are inconsistent. Require individual document hashes for approved
 NDA/copyright appendices and confirm there is exactly one signature.
+
+## Approved document set binding
+
+`agreement-manifest.mjs` computes a SHA-256 digest of an ordered manifest
+containing the purchase order, approved revision, project amount, included
+hours, and individual hashes of Sections 1–3, Section 4, and any appendices.
+`prepareSigningInvite` now requires this **whole-packet manifest hash**.
+Old invites created with a single PDF hash must be revoked and reissued
+before a staged signing implementation can use them.
+
+`packet-handoff.mjs` verifies that the approved document manifest matches
+the invitation and submitted terms before assembling the PDF. Its signature
+timestamp comes from the server. The interface is internal-only and not an
+authenticated route. The tests in `packet-handoff.test.mjs` cover changed
+Section 4, changed approved prices, wrong invitation hash and refused AI
+authorization.
+
+Before activation, implement authenticated invite access, agreement preview
+of all required pages, identity and consent verification, atomic one-time
+invite consumption, verified signed PDF persistence, and secure delivery.
+The existing signing storage function is not yet integrated with the packet
+handoff. Never expose the invitation token to analytics or public logs.
