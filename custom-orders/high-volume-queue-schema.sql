@@ -4,7 +4,9 @@ CREATE TABLE IF NOT EXISTS website_order_jobs (
  task_id TEXT PRIMARY KEY NOT NULL,
  idempotency_hash TEXT NOT NULL UNIQUE,
  state TEXT NOT NULL DEFAULT 'pending'
-  CHECK(state IN ('pending','queued','processing','completed','failed')),
+  CHECK(state IN ('waiting','pending','queued','processing','completed','failed')),
+ admission_lane TEXT NOT NULL DEFAULT 'immediate'
+  CHECK(admission_lane IN ('immediate','waiting')),
  created_at TEXT NOT NULL,
  queued_at TEXT,
  completed_at TEXT,
@@ -15,6 +17,8 @@ CREATE TABLE IF NOT EXISTS website_order_jobs (
  private_payload_key TEXT NOT NULL UNIQUE,
  error_code TEXT
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_website_order_jobs_waiting
+ ON website_order_jobs(state,created_at);
 CREATE INDEX IF NOT EXISTS idx_website_order_jobs_recovery
  ON website_order_jobs(state,created_at);
 CREATE INDEX IF NOT EXISTS idx_website_order_jobs_lease
