@@ -3,7 +3,14 @@ import {webcrypto} from "node:crypto";
 import {PDFDocument} from "pdf-lib";
 import {buildFederalCopyrightTerms,createFederalCopyrightDraftPdf} from "./federal-copyright-form.mjs";
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const businessRecord={purchaseOrder:"SBDD-2026-AB12CD34",revision:3,
+ businessName:"Scruffy Butt Digital Designs",businessStructure:"sole proprietorship",
+ businessContactName:"Business Owner",businessEmail:"office@example.test",
+ businessWebsite:"https://www.scruffybuttdigitaldesigns.com",
+ businessCityState:"Pensacola, FL",einMasked:"**-***1234",
+ initialRequestAt:"2026-12-01T12:00:00Z",approvedAt:"2026-12-03T12:00:00Z"};
 const approved={
+ businessRecord,
  purchaseOrder:"SBDD-2026-AB12CD34",revision:3,projectTitle:"Website logo and brand assets",
  customerLegalName:"Fictional Customer",creatorLegalName:"Fictional Designer",
  currentRightsHolder:"Fictional Designer",workDescription:"Custom logo version three",
