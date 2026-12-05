@@ -171,3 +171,25 @@ must read the HttpOnly cookie, independently check its hash and expiry in
 D1, and bind it to the same invite before showing approved documents or
 filing a signature. Add realistic D1 integration and concurrent-request
 tests before any activation.
+
+## Private final review and single signature page
+
+`agreement-review-page.mjs` renders the customer-facing mobile form from
+**server-owned** PO, revision, approved amount, included hours and approved
+document list. Document PDF links use relative protected URLs; the authenticated
+router must serve the exact owner-approved, manifest-hashed documents from D1
+or private storage and reject anyone outside the verified invite session.
+
+The page requires one final typed electronic signature, four policy initials,
+an explicit acknowledgement that all documents were reviewed, AI/gallery/photo
+consent choices, the copyright transfer choice, liability acknowledgement and
+an NDA acknowledgement when required. The parser returns **only the customer's
+choices and signature**—not the approved price, PO or document hashes.
+
+This module has no live route. Before activation, implement the protected
+`/signing/review`, `/signing/document/:index`, and `/signing/complete`
+routes with same-site CSRF validation, trusted invite/session lookup, document
+set hash checks, strict request limits, consent validation and server-side PDF
+assembly/storage through `finalizeVerifiedCustomerSignature`. Drawing a
+signature with a stylus/finger is not yet implemented on this private page;
+the earlier public-facing demonstration must not be used for real signatures.
