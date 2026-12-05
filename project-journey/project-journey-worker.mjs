@@ -914,13 +914,18 @@ async function ownerUploadAgreementEvidence(request,env) {
      (env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" && env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE!=="true") ||
      env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" ||
      !env.JOURNEY_PRIVATE_AGREEMENTS || !env.JOURNEY_DB)return invalid(404,request,env);
+  const fetchSite=request.headers.get("Sec-Fetch-Site");
   if(request.headers.get("Origin")!==url.origin ||
-     request.headers.get("Sec-Fetch-Site")!=="same-origin" ||
+     (fetchSite!==null && fetchSite!=="same-origin") ||
      !(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const type=request.headers.get("Content-Type")||"";
-  const size=Number(request.headers.get("Content-Length")||0);
-  if(!type.startsWith("multipart/form-data;") || !Number.isFinite(size) ||
-     size<1 || size>5500000)return invalid(413,request,env);
+  const rawSize=request.headers.get("Content-Length");
+  const size=rawSize===null?null:Number(rawSize);
+  // Safari and proxies can omit Content-Length for multipart POST.
+  // Enforce declared size when supplied AND actual file size after parsing.
+  if(!type.toLowerCase().startsWith("multipart/form-data;") ||
+     (size!==null && (!Number.isFinite(size)||size<1||size>5500000)))
+    return invalid(413,request,env);
   let form;
   try{form=await request.formData();}catch{return invalid(400,request,env);}
   const keys=["po","revision","kind","document"];
@@ -1185,6 +1190,7 @@ async function ownerInvoiceReviewPage(request,env) {
           '<option value="section_4">Section 4</option><option value="nda">NDA</option>'+
           '<option value="other">Other agreement</option>')+'</select></label>'+
           '<label>Signed PDF (max 5 MB)<input type="file" name="document" accept="application/pdf,.pdf" required></label>'+
+          (smokeUpload?'<p>Choose FICTIONAL_AGREEMENT_TEST.pdf and tap Upload. If an error appears, note its HTTP status.</p>':'')+
           (uploadReady?'<button type="submit">Upload Fictional Test PDF</button>':
           '<p><strong>Upload is disabled.</strong> No file will be submitted until owner-only testing is enabled.</p>')+
           (smokeUpload?'<p>Sandbox smoke test: upload ONLY the supplied fictional test PDF. All other files, customer POs, and revisions are rejected.</p>':'')+
