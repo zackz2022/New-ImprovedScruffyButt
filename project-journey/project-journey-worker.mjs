@@ -520,17 +520,26 @@ async function paypalPrivateHealth(env,request){
     else if(!/^[\x21-\x7E]+$/.test(client)||!/^[\x21-\x7E]+$/.test(secret))
       reason="paypal-credential-encoding-error";
     else{
-      let r;
-      try{
-        r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
-          method:"POST",headers:{
-            "Authorization":"Basic "+btoa(client+":"+secret),
-            "Content-Type":"application/x-www-form-urlencoded"
-          },body:"grant_type=client_credentials",redirect:"error",signal:AbortSignal.timeout(8000)
-        });
-      }catch(error){
-        reason=(error?.name==="TimeoutError"||error?.name==="AbortError")?
-          "paypal-network-timeout":"paypal-fetch-error";
+      let r,authorization;
+      try { authorization="Basic "+btoa(client+":"+secret); }
+      catch { reason="paypal-authorization-encoding-failed"; }
+      if(authorization){
+        let controller;
+        try {
+          // Separate request-construction failures from actual network failures.
+          controller=new AbortController();
+          const outbound=new Request("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
+            method:"POST",headers:{
+              "Authorization":authorization,"Content-Type":"application/x-www-form-urlencoded"
+            },body:"grant_type=client_credentials",redirect:"error",signal:controller.signal
+          });
+          r=await fetch(outbound,{signal:AbortSignal.timeout(8000)});
+        }catch(error){
+          const name=error?.name;
+          reason=(name==="TimeoutError"||name==="AbortError")?
+            "paypal-network-timeout":name==="TypeError"?"paypal-network-or-request-type-error":
+            "paypal-request-error";
+        }
       }
       if(r){
         if(r.status===401||r.status===403)reason="paypal-credentials-rejected";
