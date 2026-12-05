@@ -20,6 +20,7 @@ if(form&&status&&submit){
  if(configured){
   const captcha=document.getElementById("turnstile-challenge");
   captcha.dataset.sitekey=REQUEST_CONFIG.turnstileSiteKey;
+  captcha.dataset.action="custom_order";
   const script=document.createElement("script");
   script.src="https://challenges.cloudflare.com/turnstile/v0/api.js";
   script.async=true;script.defer=true;
