@@ -125,7 +125,8 @@ async function nativePayPalWebhook(request,env){
     const token=await paypalAuth(env);
     if(!await paypalSignature(request,data.obj,env,token))return providerResponse(401);
     const event=data.obj;
-    if(event.event_type!=="INVOICING.INVOICE.PAID")return providerResponse(200);
+    if(!["INVOICING.INVOICE.PAID","INVOICING.INVOICE.REFUNDED"].includes(event.event_type))
+      return providerResponse(200);
     const candidates=[event.resource?.id,event.resource?.invoice?.id]
       .filter(x=>typeof x==="string"&&paymentInvoiceId.test(x));
     if(!candidates.length||new Set(candidates).size!==1||
@@ -136,12 +137,28 @@ async function nativePayPalWebhook(request,env){
       "FROM journey_payment_invoices i JOIN journey_orders o ON o.id=i.order_id WHERE i.invoice_id=?"
     ).bind(id).first();
     if(!pending||pending.purchase_order!==pending.official_po)return providerResponse(200);
-    if(pending.settled_at)return providerResponse(200);
+    if(event.event_type==="INVOICING.INVOICE.PAID"&&pending.settled_at)
+      return providerResponse(200);
     const r=await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices/"+id,{
       headers:{"Authorization":"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(8000)
     });
     if(!r.ok)return providerResponse(503);
     const invoice=await r.json();
+    // A verified refund notification is not itself enough to allocate the
+    // refund to a specific original transaction. Hold for owner reconciliation
+    // using the separately verified PayPal refund details before credits change.
+    if(event.event_type==="INVOICING.INVOICE.REFUNDED"){
+      const refundTotal=nativeCents(invoice?.refunds?.refund_amount);
+      if(invoice?.id!==pending.invoice_id||
+         invoice?.detail?.reference!==pending.purchase_order||
+         !["REFUNDED","PARTIALLY_REFUNDED","MARKED_AS_REFUNDED"].includes(invoice.status)||
+         !Number.isSafeInteger(refundTotal)||refundTotal<=0)return providerResponse(200);
+      await env.JOURNEY_DB.prepare(
+        "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
+        "VALUES('paypal',?,?,?,?, 'review')"
+      ).bind(event.id,new Date().toISOString(),event.event_type,pending.order_id).run();
+      return providerResponse(200);
+    }
     const entries=nativeVerifiedPaymentEntries(invoice,pending);
     if(!entries)return providerResponse(200);
     const verifiedAt=new Date().toISOString();
@@ -1259,6 +1276,12 @@ async function ownerAgreementFormPage(request,env){
     "SELECT invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at "+
     "FROM journey_verified_payment_ledger WHERE order_id=? ORDER BY received_at,transaction_id"
   ).bind(order.id).all();
+  const pendingReviewQuery=await env.JOURNEY_DB.prepare(
+    "SELECT event_id,received_at,event_type FROM journey_provider_events "+
+    "WHERE order_id=? AND provider='paypal' AND event_type='INVOICING.INVOICE.REFUNDED' "+
+    "AND outcome='review' ORDER BY received_at DESC"
+  ).bind(order.id).all();
+  const pendingRefundReviews=pendingReviewQuery.results||[];
   const adjustmentQuery=await env.JOURNEY_DB.prepare(
     "SELECT invoice_id,transaction_id,adjustment_type,adjustment_id,amount_cents,effective_at "+
     "FROM journey_verified_payment_adjustments WHERE order_id=? ORDER BY effective_at"
@@ -1293,10 +1316,13 @@ async function ownerAgreementFormPage(request,env){
       Number.isSafeInteger(gross)&&gross<=expected&&refunds<=gross&&
       Number.isSafeInteger(credited)&&credited>=0;
     // A dispute holds final acceptance; a refund reverses the verified credit.
-    const settled=!!inv.settled_at&&refs.length>0&&valid&&!disputed&&credited===expected;
+    const heldForRefundReview=pendingRefundReviews.length>0;
+    const settled=!!inv.settled_at&&refs.length>0&&valid&&!disputed&&
+      !heldForRefundReview&&credited===expected;
     const status=settled?"Paid":valid&&credited>0&&credited<expected?
       "Balance Due":inv.phase==="final"?"Final Payment Pending":"Unpaid";
-    return {...inv,refs,entries,adjustments,credited,valid,disputed,settled,status,
+    return {...inv,refs,entries,adjustments,credited,valid,
+      disputed:disputed||heldForRefundReview,settled,status,
       remaining:valid?expected-credited:null};
   });
   const invoiceStatusRows=invoiceSummaries.map(inv=>
@@ -1356,6 +1382,9 @@ async function ownerAgreementFormPage(request,env){
     (invoiceStatusRows||'<tr><td colspan="5">No registered invoices for this purchase order.</td></tr>')+
     '</tbody></table></div>'+
     (unresolvedSettled?'<p>Some fully settled invoices need provider transaction reconciliation before detailed receipts can be issued.</p>':'')+
+    (pendingRefundReviews.length?
+      '<p><strong>Payment review hold:</strong> A PayPal-authenticated refund notice requires individual transaction reconciliation. No paid receipt, copyright release, or final approval is authorized. Notifications awaiting review: '+
+      safe(pendingRefundReviews.length)+'.</p>':'')+
     '<h3>Verified Refunds, Reversals & Disputes</h3>'+
     '<p>Verified refunds and reversals reduce payment credits. An open dispute places the invoice on review hold; paid receipts or copyright release must not be authorized from this preview.</p>'+
     '<div style="overflow-x:auto"><table class="payment-table"><thead><tr><th>Effective date</th><th>Type</th><th>Amount</th><th>Provider reference</th></tr></thead><tbody>'+
