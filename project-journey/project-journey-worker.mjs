@@ -904,7 +904,23 @@ async function ownerInvoiceReviewPage(request,env) {
               " (quantity "+safe(a.quantity)+")</li>").join("")+"</ul>":"")+"</li>"
           ).join("")+"</ul>";
         }catch{}
-        const enabled=env.JOURNEY_ENABLE_QUOTE_APPROVALS==="true";
+        // Read-only readiness assessment. No signed agreement or independently
+        // calculated quote is recorded in this native Project Journey schema yet.
+        // Never treat a self-attestation checkbox as verified agreement evidence.
+        const workPresent=(()=>{
+          try{return Array.isArray(JSON.parse(order.requested_work||"null"))&&
+            JSON.parse(order.requested_work).length>0;}catch{return false;}
+        })();
+        const hasApprovedSnapshot=(quotes.results||[]).length>0;
+        const readiness='<section><h3>Invoice readiness</h3><ul>'+
+          '<li>Purchase order registered: Yes</li>'+
+          '<li>Structured service selections: '+(workPresent?'Available':'Missing')+'</li>'+
+          '<li>Server-verified pricing and deposit snapshot: Not connected</li>'+
+          '<li>Verified signed customer agreement: Not connected</li>'+
+          '<li>Approved quote record: '+(hasApprovedSnapshot?'Exists (verification still required)':'Missing')+'</li>'+
+          '<li>PayPal Sandbox invoice creation: Disabled</li></ul>'+
+          '<p>No charge can be approved until pricing and signed agreement verification are integrated.</p></section>';
+        const enabled=env.JOURNEY_ENABLE_QUOTE_APPROVALS==="true" && false;
         const existing= (invoices.results||[]).some(i=>i.phase==="upfront"&&i.revision===1);
         const disabled=!enabled||existing;
         const approval='<section><h3>Owner quote approval</h3>'+
@@ -925,7 +941,7 @@ async function ownerInvoiceReviewPage(request,env) {
         result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
           " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
           "</p><h3>Requested services</h3>"+requested+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+approval;
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+readiness+approval;
       }
     }
   }
@@ -949,6 +965,7 @@ async function ownerInvoiceReviewPage(request,env) {
 async function ownerApproveSandboxQuote(request,env) {
   const url=new URL(request.url);
   if(request.method!=="POST"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
+    env.JOURNEY_ENABLE_PRICING_AGREEMENT_VERIFIED!=="true"||
     env.JOURNEY_ENABLE_QUOTE_APPROVALS!=="true"||
     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_DB)return invalid(404,request,env);
   if(request.headers.get("Origin")!==url.origin ||
