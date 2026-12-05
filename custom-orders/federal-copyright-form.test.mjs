@@ -28,7 +28,36 @@ const order=buildFederalCopyrightTerms(approved,{ownerApproved:true,approvalId:"
 assert.equal(order.services[0].name,"Brand identity");
 assert.equal(order.addons[0].quantity,2);
 assert.equal(order.customizations[0].name,"Gold accents");
-const logoBytes=new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lT0AAAAASUVORK5CYII=","base64"));
+// Generate a non-branded, fictional PNG fixture larger than the 100-byte
+// minimum, without loosening the approved-logo production safeguard.
+const {deflateSync}=await import("node:zlib");
+function pngChunk(type,data){
+ const name=Buffer.from(type,"ascii");
+ const len=Buffer.alloc(4);len.writeUInt32BE(data.length);
+ const bytes=Buffer.concat([name,data]);
+ let crc=0xffffffff;
+ for(const byte of bytes){
+  crc^=byte;
+  for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+ }
+ const checksum=Buffer.alloc(4);checksum.writeUInt32BE((crc^0xffffffff)>>>0);
+ return Buffer.concat([len,bytes,checksum]);
+}
+const pngHeader=Buffer.alloc(13);
+pngHeader.writeUInt32BE(16,0);pngHeader.writeUInt32BE(16,4);
+pngHeader[8]=8;pngHeader[9]=2;
+const pixels=Buffer.alloc(16*(1+16*3));
+for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+ const index=y*49+1+x*3;
+ pixels[index]=x*17;pixels[index+1]=y*17;pixels[index+2]=(x+y)*8;
+}
+const logoBytes=new Uint8Array(Buffer.concat([
+ Buffer.from([137,80,78,71,13,10,26,10]),
+ pngChunk("IHDR",pngHeader),
+ pngChunk("IDAT",deflateSync(pixels)),
+ pngChunk("IEND",Buffer.alloc(0))
+]));
+assert.ok(logoBytes.length>100);
 const result=await createFederalCopyrightDraftPdf(order,{logoBytes,privateEin:"12-3451234"});
 assert.ok(result.pdf.length>500);assert.match(result.sha256,/^[a-f0-9]{64}$/);
 const parsed=await PDFDocument.load(result.pdf);
