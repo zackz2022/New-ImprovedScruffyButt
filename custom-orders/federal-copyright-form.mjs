@@ -4,6 +4,7 @@
 import {PDFDocument,StandardFonts} from "pdf-lib";
 import {sha256Hex} from "./signature-records.mjs";
 import {validateBusinessAgreementRecord,applyAgreementRecordStamp} from "./business-record-stamp.mjs";
+import {addCopyrightBrandHeaders} from "./copyright-logo-header.mjs";
 const PO=/^SBDD-\d{4}-[A-Z0-9]{8}$/;
 const valid=(s,n=300)=>typeof s==="string"&&s.trim().length>0&&s.length<=n&&!/[\x00-\x1f]/.test(s);
 const lineItems=(xs,name)=>{
@@ -61,13 +62,18 @@ export function buildFederalCopyrightTerms(approved,ownerAuthorization){
   ownerApprovalId:ownerAuthorization.approvalId||"owner-reviewed"
  });
 }
-export async function createFederalCopyrightDraftPdf(record){
+export async function createFederalCopyrightDraftPdf(record,{logoBytes,privateEin}={}){
  if(record?.schema!=="sbdd-federal-copyright-draft-v1")throw new TypeError("Approved draft needed");
+ // Full EIN is supplied only via a privileged business profile, never by the
+ // signer or browser. Match against the approved masked identifier.
+ if(typeof privateEin!=="string" || !/^\d{2}-\d{7}$/.test(privateEin) ||
+    !record.businessRecord?.einMasked?.endsWith(privateEin.slice(-4)))
+   throw new TypeError("Private copyright EIN is missing or mismatched");
  const pdf=await PDFDocument.create();
  const font=await pdf.embedFont(StandardFonts.Helvetica);
  const bold=await pdf.embedFont(StandardFonts.HelveticaBold);
  let page,y;
- const next=()=>{page=pdf.addPage([612,792]);y=748};
+ const next=()=>{page=pdf.addPage([612,792]);y=695};
  const write=(text,head=false)=>{
    const input=ascii(text);const chars=head?68:96;
    for(let start=0;start<input.length;start+=chars){
@@ -90,7 +96,13 @@ export async function createFederalCopyrightDraftPdf(record){
  write("Identified work: "+record.workDescription);
  write("Copyright generally initially belongs to the author (17 USC 201(a)).");
  write("Ownership of a copy is separate from copyright ownership (17 USC 202).");
- section("2. OWNER-APPROVED SERVICES AND TERMS — ATTACHED TO THIS PO");
+ section("2. COPYRIGHT AGREEMENT TERMS AND BUSINESS IDENTIFICATION");
+ write("Business: "+record.businessRecord.businessName);
+ write("Business EIN (copyright agreement only): "+privateEin);
+ write("Initial client request (UTC): "+record.businessRecord.initialRequestAt);
+ write("Business email: "+record.businessRecord.businessEmail);
+ write("Business website: "+record.businessRecord.businessWebsite);
+ write("Approved services, add-ons and customizations attached to PO:");
  const items=[["Requested services",record.services],["Add-ons",record.addons],
    ["Customizations",record.customizations]];
  for(const [label,list] of items){
@@ -136,5 +148,5 @@ export async function createFederalCopyrightDraftPdf(record){
  const bytes=new Uint8Array(await pdf.save({useObjectStreams:false}));
  const stamped=await applyAgreementRecordStamp({pdfBytes:bytes,
    record:record.businessRecord,stage:"prepared"});
- return {pdf:stamped.pdf,sha256:stamped.sha256,pages:pdf.getPageCount()+1};
+ return addCopyrightBrandHeaders(stamped.pdf,{logoBytes});
 }
