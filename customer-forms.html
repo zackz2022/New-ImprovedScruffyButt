@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Customer Agreement Builder (Preview) | Scruffy Butt Digital Designs</title>
+<link rel="stylesheet" href="styles.css"><style>
+:root{color-scheme:dark}body{background:#11080e;color:#fff5f8;font-family:Jost,Arial,sans-serif}
+main{max-width:930px;margin:auto;padding:24px 16px 60px}h1,h2{color:#ffd87b}h3{color:#ff9bc8}
+fieldset,.panel{border:1px solid #d6ad54;border-radius:14px;padding:18px;margin:18px 0;background:#210f1c}
+legend{color:#ffd87b;font-weight:bold}label{display:block;margin:12px 0}input:not([type=checkbox]):not([type=radio]),textarea,select{display:block;width:100%;max-width:100%;padding:10px;border:1px solid #b99155;border-radius:7px;background:#fff;color:#171017;box-sizing:border-box}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;vertical-align:middle;margin-right:8px}button,.btn{background:#f3cc73;border:0;border-radius:9px;color:#180d15;padding:12px 18px;cursor:pointer;font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #ff6cb4;outline-offset:2px}
+.small{font-size:.9rem;color:#f0dfe8}.notice{border-left:4px solid #ff7ab6;padding:12px;background:#311422}
+.row-options{display:flex;flex-wrap:wrap;gap:8px 20px}.row-options label{display:inline-block}
+[hidden]{display:none!important}.print-only{display:none}#form-list>section{border:1px solid #9b6a8e;padding:18px;border-radius:10px;margin:14px 0}
+@media print{body{color:black;background:white}main{padding:0}h1,h2,h3{color:black}fieldset,.panel,#form-list>section{background:white;border:1px solid #777}button,.no-print,.small.no-print{display:none!important}.print-only{display:block}input,textarea{border:1px solid #777!important}}
+</style></head>
+<body><main><a href="policies.html#design-agreement-forms">← The Fine Print &amp; Customer Agreement Center</a>
+<h1>Customer Agreement Builder</h1><p class="notice"><strong>Preview only:</strong> This page assembles the relevant form sections and a printable review. It does not electronically sign, transmit, save, or finalize an agreement. Do not enter real customer information during testing.</p>
+<form id="agreement" autocomplete="off">
+<fieldset><legend>Customer information</legend>
+<label>Customer or business name <input name="customer" maxlength="140" placeholder="Test customer"></label>
+<label>Email <input name="email" type="email" maxlength="200" placeholder="test@example.com"></label>
+<label>Phone <input name="phone" type="tel" maxlength="35"></label>
+</fieldset>
+<fieldset><legend>Project and services</legend>
+<p>Select every type of work included in this project.</p>
+<div class="row-options">
+<label><input type="checkbox" name="service" value="custom-design">Custom graphic design</label>
+<label><input type="checkbox" name="service" value="website">Website design</label>
+<label><input type="checkbox" name="service" value="branding">Branding or logo</label>
+<label><input type="checkbox" name="service" value="photos">Personal photos</label>
+<label><input type="checkbox" name="service" value="corporate">Corporate or business project</label>
+</div>
+<p>Additional agreements requested for this job:</p>
+<div class="row-options">
+<label><input type="checkbox" name="extra" value="nda">Confidentiality / NDA</label>
+<label><input type="checkbox" name="extra" value="copyright">Copyright transfer</label>
+<label><input type="checkbox" name="extra" value="commercial">Commercial use license</label>
+<label><input type="checkbox" name="extra" value="delivery">Delivery arrangement</label>
+</div>
+</fieldset>
+<fieldset><legend>Customer permissions</legend>
+<p class="notice">AI-assisted tools are part of the requested design process. If AI use is not authorized, Scruffy Butt Digital Designs cannot perform the requested work.</p>
+<p><strong>Do you authorize AI-assisted tools for your requested project?</strong></p>
+<div class="row-options"><label><input type="radio" name="ai" value="yes" required>Yes, I authorize</label><label><input type="radio" name="ai" value="no">No, I do not authorize</label></div>
+<p><strong>May the completed design be displayed in our gallery with credit?</strong></p>
+<div class="row-options"><label><input type="radio" name="gallery" value="yes" required>Yes, approve gallery display and credit</label><label><input type="radio" name="gallery" value="no">No, private use only</label></div>
+<div id="photo-permission" hidden><p><strong>May your personal photos be used with AI-assisted tools for this project?</strong></p>
+<div class="row-options"><label><input type="radio" name="photos" value="yes">Yes, I authorize</label><label><input type="radio" name="photos" value="no">No, I do not authorize</label></div></div>
+</fieldset>
+<div id="form-list" aria-live="polite"></div>
+<fieldset><legend>Review and initials</legend>
+<label>Customer initials confirming review of the selected terms <input name="initials" maxlength="10" placeholder="Initials"></label>
+<p>Individual delivery dates, files and items must be negotiated and approved separately for each job.</p>
+<label><input type="checkbox" name="reviewed" required>I have reviewed the sections displayed above and understand that the final approved document may contain project-specific terms.</label>
+</fieldset>
+<fieldset><legend>For office use</legend>
+<p class="small">Complete privately in the business approval workflow. Do not treat fields in this preview as verified payment or order records.</p>
+<label>Purchase order number <input name="po" maxlength="70"></label>
+<label>Selected services <textarea name="items" readonly rows="3"></textarea></label>
+<div class="row-options"><label><input type="radio" name="payment" value="paid">Paid in full</label><label><input type="radio" name="payment" value="balance">Balance due</label><label><input type="radio" name="payment" value="pending">Awaiting approval</label></div>
+<label>Approved balance (USD) <input name="balance" inputmode="decimal" placeholder="Office verified amount only"></label>
+</fieldset>
+<fieldset><legend>Final customer signature (not enabled in preview)</legend>
+<p>In production, an authenticated electronic signature and audit record must be captured by the signing service only after final project terms and required documents are approved.</p>
+<label>Signer name (preview) <input name="signer" maxlength="140"></label>
+</fieldset>
+<div class="no-print"><button type="button" id="preview">Review selected form summary</button> <button type="reset">Start over</button><p class="small">The review button does not sign, submit, or store any information.</p></div>
+</form>
+<section class="panel" id="summary" hidden><h2>Preview checklist</h2><div id="summary-text"></div><button class="no-print" type="button" onclick="window.print()">Print review copy</button></section>
+</main><script src="customer-forms.js" defer></script></body></html>
