@@ -9,7 +9,7 @@
   "scripts": {
     "test:packet": "node signed-packet.test.mjs",
     "test:invoice": "node invoice-pdf.test.mjs",
-    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs && node signing-code-delivery.test.mjs && node signing-code-page.test.mjs && node signing-code-route.test.mjs && node agreement-review-page.test.mjs && node agreement-review-route.test.mjs && node approved-documents.test.mjs && node private-archive.test.mjs && node restricted-sync.test.mjs && node master-project-pdf.test.mjs && node retention-policy.test.mjs && node federal-copyright-form.test.mjs && node business-record-stamp.test.mjs && node copyright-request-factory.test.mjs && node fillable-form-archive.test.mjs && node purchase-orders.test.mjs && node purchase-order-alerts.test.mjs && node request-connection-audit.test.mjs && node high-volume-queue.test.mjs",
+    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs && node signing-code-delivery.test.mjs && node signing-code-page.test.mjs && node signing-code-route.test.mjs && node agreement-review-page.test.mjs && node agreement-review-route.test.mjs && node approved-documents.test.mjs && node private-archive.test.mjs && node restricted-sync.test.mjs && node master-project-pdf.test.mjs && node retention-policy.test.mjs && node federal-copyright-form.test.mjs && node business-record-stamp.test.mjs && node copyright-request-factory.test.mjs && node fillable-form-archive.test.mjs && node purchase-orders.test.mjs && node purchase-order-alerts.test.mjs && node request-connection-audit.test.mjs && node high-volume-queue.test.mjs && node submission-priority.test.mjs",
     "test:handoff": "node packet-handoff.test.mjs",
     "test:finalize": "node finalize-signature.test.mjs",
     "test:email-delivery": "node signing-code-delivery.test.mjs",
@@ -28,6 +28,7 @@
     "test:purchase-orders": "node purchase-orders.test.mjs",
     "test:po-alerts": "node purchase-order-alerts.test.mjs",
     "test:connection-audit": "node request-connection-audit.test.mjs",
-    "test:load-queue": "node high-volume-queue.test.mjs"
+    "test:load-queue": "node high-volume-queue.test.mjs",
+    "test:submission-priority": "node submission-priority.test.mjs"
   }
 }
