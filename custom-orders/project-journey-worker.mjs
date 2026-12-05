@@ -1,3 +1,4 @@
+import { renderAgreementReviewPage } from "./internal-agreement-review-page.mjs";
 // Preview-only native intake and client milestone API.
 // Deploy as an isolated Worker only after sandbox D1 migration and secret setup.
 // No Tally, production checkout, or existing Custom Orders Worker routes are changed.
@@ -329,9 +330,33 @@ async function asanaPrivateHealth(env,request){
       check:(timeout?"asana-timeout-":"asana-network-error-")+stage},503);
   }
 }
+// Read-only: only private owner JWT may retrieve customer request fields.
+// Approval and document generation are intentionally not implemented by this endpoint.
+async function ownerAgreementData(request,env) {
+  if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" || !env.JOURNEY_DB) return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env))) return invalid(403,request,env);
+  const url=new URL(request.url),po=(url.searchParams.get("purchaseOrder")||"").trim().toUpperCase();
+  if(!/^SBDD-\d{4}-\d{7,8}$/.test(po))return invalid(400,request,env);
+  const order=await env.JOURNEY_DB.prepare(
+    "SELECT purchase_order,client_name,client_email,service,description,requested_date FROM journey_orders WHERE purchase_order=?"
+  ).bind(po).first();
+  if(!order)return invalid(404,request,env);
+  return response({purchaseOrder:po,approvalStatus:"requires-owner-approval",fields:{
+    "client.name":order.client_name,"client.email":order.client_email,
+    "project.purchaseOrder":order.purchase_order,"project.service":order.service,
+    "project.description":order.description,"project.requestedDate":order.requested_date||""
+  }});
+}
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
+    if (request.method==="GET" && url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com" &&
+        (url.pathname==="/__private/agreement-review" || url.pathname==="/__private/agreement-data")) {
+      if(env.JOURNEY_ENABLE_PRIVATE_TEST!=="true")return invalid(404,request,env);
+      if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+      if(url.pathname==="/__private/agreement-review")return renderAgreementReviewPage();
+      try {return await ownerAgreementData(request,env);} catch {return invalid(503,request,env);}
+    }
     if ((url.pathname==="/__private/asana-check" || url.pathname==="/__private/asana-check-v2") && request.method==="GET" &&
         url.hostname==="journey-sandbox.scruffybuttdigitaldesigns.com") return asanaPrivateHealth(env,request);
     if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
