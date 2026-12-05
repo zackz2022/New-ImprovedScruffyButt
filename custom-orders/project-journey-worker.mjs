@@ -270,7 +270,7 @@ async function validOwnerAccessJwt(request,env) {
        (payload.iat!==undefined && (!Number.isInteger(payload.iat)||payload.iat>now+60)))return false;
     if(payload.iss!==env.JOURNEY_ACCESS_ISS||
        !(Array.isArray(payload.aud)?payload.aud.includes(env.JOURNEY_ACCESS_AUD):payload.aud===env.JOURNEY_ACCESS_AUD)||
-       typeof payload.email!=="string"||payload.email.toLowerCase()!==env.JOURNEY_ALLOWED_OWNER_EMAIL.toLowerCase())return false;
+       typeof payload.email!=="string"||!([env.JOURNEY_ALLOWED_OWNER_EMAIL,env.JOURNEY_SECOND_OWNER_EMAIL].filter(Boolean).map(x=>x.toLowerCase()).includes(payload.email.toLowerCase())))return false;
     const issuer=new URL(env.JOURNEY_ACCESS_ISS);
     if(issuer.protocol!=="https:"||issuer.pathname!=="/"||issuer.search||issuer.hash)return false;
     if(Date.now()>accessJwkCache.until){
