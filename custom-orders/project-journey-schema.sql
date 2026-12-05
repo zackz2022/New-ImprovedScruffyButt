@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS journey_access_tokens (
   token_hash TEXT PRIMARY KEY NOT NULL,
   order_id INTEGER NOT NULL REFERENCES journey_orders(id),
   expires_at TEXT NOT NULL,
+  used_at TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_journey_token_expiry ON journey_access_tokens(expires_at);
