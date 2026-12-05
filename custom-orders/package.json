@@ -9,7 +9,7 @@
   "scripts": {
     "test:packet": "node signed-packet.test.mjs",
     "test:invoice": "node invoice-pdf.test.mjs",
-    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs && node signing-code-delivery.test.mjs && node signing-code-page.test.mjs && node signing-code-route.test.mjs && node agreement-review-page.test.mjs && node agreement-review-route.test.mjs && node approved-documents.test.mjs && node private-archive.test.mjs && node restricted-sync.test.mjs && node master-project-pdf.test.mjs && node retention-policy.test.mjs && node federal-copyright-form.test.mjs",
+    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs && node signing-code-delivery.test.mjs && node signing-code-page.test.mjs && node signing-code-route.test.mjs && node agreement-review-page.test.mjs && node agreement-review-route.test.mjs && node approved-documents.test.mjs && node private-archive.test.mjs && node restricted-sync.test.mjs && node master-project-pdf.test.mjs && node retention-policy.test.mjs && node federal-copyright-form.test.mjs && node business-record-stamp.test.mjs",
     "test:handoff": "node packet-handoff.test.mjs",
     "test:finalize": "node finalize-signature.test.mjs",
     "test:email-delivery": "node signing-code-delivery.test.mjs",
@@ -21,6 +21,7 @@
     "test:archive": "node private-archive.test.mjs && node restricted-sync.test.mjs",
     "test:master-project": "node master-project-pdf.test.mjs",
     "test:retention": "node retention-policy.test.mjs",
-    "test:federal-copyright": "node federal-copyright-form.test.mjs"
+    "test:federal-copyright": "node federal-copyright-form.test.mjs",
+    "test:business-record": "node business-record-stamp.test.mjs"
   }
 }
