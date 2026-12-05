@@ -1,5 +1,6 @@
 import { getOrReservePurchaseOrder, purchaseOrderConflictResponse } from "./purchase-orders.mjs";
 import { readWebhookBody } from "./tally-intake.mjs";
+import { notifyOwnerPurchaseOrderFailureSafely } from "./purchase-order-alerts.mjs";
 
 const api = "https://api.resend.com";
 const replyLocalPart = /^agreement-([a-f0-9]{32})$/;
@@ -87,8 +88,18 @@ export async function sendAgreementEmail(request, env, leadId, headers) {
   try {
     reservedOrder = await getOrReservePurchaseOrder(db, leadId);
   } catch (error) {
-    if (error?.code === "PO_NUMBER_IN_USE") return purchaseOrderConflictResponse(error);
-    throw error;
+    const code=error?.code === "PO_NUMBER_IN_USE"?
+      "PO_NUMBER_IN_USE":"PO_ASSIGNMENT_FAILED";
+    const alert=await notifyOwnerPurchaseOrderFailureSafely(env,{
+      sourceId:leadId,code,
+      purchaseOrder:code==="PO_NUMBER_IN_USE"?error.purchaseOrder:null
+    });
+    // No mail, documents, or payment changes are performed after failure.
+    // Preserve a visible failure even when the owner's alert email fails.
+    if(!alert.notificationAccepted)
+      return respond("Purchase order processing stopped. Owner notification unavailable; manual review required.",503);
+    if(code==="PO_NUMBER_IN_USE")return purchaseOrderConflictResponse(error);
+    return respond("Purchase order processing stopped. Owner notified to resolve assignment error.",503);
   }
   const order = {purchase_order: reservedOrder.purchaseOrder};
   const token = crypto.randomUUID().replaceAll("-", "");
