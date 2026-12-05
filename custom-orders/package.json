@@ -9,9 +9,10 @@
   "scripts": {
     "test:packet": "node signed-packet.test.mjs",
     "test:invoice": "node invoice-pdf.test.mjs",
-    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs && node signing-code-delivery.test.mjs",
+    "test": "node invoice-pdf.test.mjs && node signed-packet.test.mjs && node packet-handoff.test.mjs && node finalize-signature.test.mjs && node signing-code-delivery.test.mjs && node signing-code-page.test.mjs",
     "test:handoff": "node packet-handoff.test.mjs",
     "test:finalize": "node finalize-signature.test.mjs",
-    "test:email-delivery": "node signing-code-delivery.test.mjs"
+    "test:email-delivery": "node signing-code-delivery.test.mjs",
+    "test:code-page": "node signing-code-page.test.mjs"
   }
 }
