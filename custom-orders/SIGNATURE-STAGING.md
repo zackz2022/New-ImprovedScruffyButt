@@ -604,3 +604,37 @@ uniqueness checks remain mandatory. The numeric format fits the existing
 `[A-Z0-9]{8}` validators without invalidating legacy letter-containing
 POs. Tests cover the concurrency scenario but must be executed before
 production release.
+
+## Concurrent IP connection audit (one-second timing)
+
+Preview code: `request-connection-audit.mjs`,
+`request-connection-audit-schema.sql`, and associated tests.
+The verified signed Tally intake stores independent request IDs,
+UTC received timestamps, `second_bucket=floor(epoch_ms/1000)` (1.0s),
+measured processing duration in milliseconds, result code, and the
+Cloudflare `CF-Connecting-IP` connection address where available.
+`X-Forwarded-For` and customer-provided IP values are NOT trusted.
+This is **not** a 1-second pause or an IP-address-based request queue.
+Different submissions can be received in the same time bucket; PO identity
+continues to derive from authenticated Tally submission ID, not IP.
+
+**Important:** The signed Tally webhook's network IP normally belongs to
+Tally, not the end customer. It is labeled `webhook-provider`. A future
+direct form endpoint may label its verified Cloudflare edge IP as
+`website-visitor`, but that endpoint must have its own authentication,
+abuse protection and privacy notice before use. Never claim to know the
+original visitor IP from the signed Tally request.
+
+Before production: apply the private SQL migration, restrict reads to owner
+admin, decide whether visitor IP collection is necessary, state it in
+the website privacy policy, and implement/approve retention (suggested
+30 days, subject to legal requirements). Consider Cloudflare WAF rate
+limits and bot protection keyed to verified client traffic, and
+signed webhooks validated by HMAC and provider settings. Avoid blunt
+one-IP-one-order throttling: NAT, business networks and families share IPs.
+
+The connection audit write is best-effort after validated webhook processing.
+A failed audit does not cause another customer's workflow to stop.
+For stronger audit guarantees, add durable queue/outbox and storage-health
+monitoring before enabling live submission. Unit tests are committed but
+have not yet run against a real Cloudflare D1/Workers environment.
