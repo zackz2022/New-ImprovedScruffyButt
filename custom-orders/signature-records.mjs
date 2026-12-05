@@ -7,8 +7,13 @@ export async function sha256Hex(bytes) {
   return Array.from(new Uint8Array(result), n => n.toString(16).padStart(2, "0")).join("");
 }
 const isText = (x, max) => typeof x === "string" && x.trim() === x && x.length > 0 && x.length <= max;
-const isPdf = bytes => bytes instanceof ArrayBuffer && bytes.byteLength >= 5 &&
-  new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
+const pdfBytes = value => value instanceof Uint8Array ? value :
+  value instanceof ArrayBuffer ? new Uint8Array(value) : null;
+const isPdf = value => {
+  const bytes = pdfBytes(value);
+  return Boolean(bytes && bytes.byteLength >= 5 &&
+    new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-");
+};
 
 export async function prepareSigningInvite(db, {sourceId, revision, customerEmail, agreementPdf, expiration}) {
   if (!db || !isText(sourceId, 200) || !Number.isSafeInteger(revision) || revision < 1 ||
@@ -69,6 +74,7 @@ export async function recordAuthenticatedSignature(db, {inviteId, token, payload
   validateSigningPayload(payload);
   if (!db || !isText(inviteId,64) || !/^[a-f0-9]{64}$/.test(token || "") ||
       !isPdf(signedPdf) || signedPdf.byteLength > 1_500_000) throw new TypeError("Invalid signed document");
+  const pdf = pdfBytes(signedPdf);
   const tokenHash = await sha256Hex(token);
   const payloadJson = JSON.stringify(payload);
   const payloadHash = await sha256Hex(payloadJson);
@@ -98,7 +104,8 @@ export async function recordAuthenticatedSignature(db, {inviteId, token, payload
        signature_type,signed_payload_json,signed_at,signed_pdf,pdf_sha256)
       VALUES ('tally-live',?,?,?,?,?,?,?,?,?,?)`).bind(
       record.source_id,record.revision,inviteId,record.agreement_sha256,
-      payloadHash,payload.signatureType,payloadJson,signedAt,signedPdf,pdfHash)
+      payloadHash,payload.signatureType,payloadJson,signedAt,
+      pdf.buffer.slice(pdf.byteOffset,pdf.byteOffset + pdf.byteLength),pdfHash)
   ];
   await db.batch(statements);
   return {purchaseOrder:record.purchase_order,revision:record.revision,
