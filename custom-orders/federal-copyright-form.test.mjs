@@ -28,10 +28,13 @@ const order=buildFederalCopyrightTerms(approved,{ownerApproved:true,approvalId:"
 assert.equal(order.services[0].name,"Brand identity");
 assert.equal(order.addons[0].quantity,2);
 assert.equal(order.customizations[0].name,"Gold accents");
-const result=await createFederalCopyrightDraftPdf(order);
+const logoBytes=new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lT0AAAAASUVORK5CYII=","base64"));
+const result=await createFederalCopyrightDraftPdf(order,{logoBytes,privateEin:"12-3451234"});
 assert.ok(result.pdf.length>500);assert.match(result.sha256,/^[a-f0-9]{64}$/);
 const parsed=await PDFDocument.load(result.pdf);
 assert.ok(parsed.getPageCount()>0);
+await assert.rejects(createFederalCopyrightDraftPdf(order,{logoBytes,privateEin:"12-3456789"}),/EIN is missing or mismatched/);
+await assert.rejects(createFederalCopyrightDraftPdf(order,{privateEin:"12-3451234"}),/logo is required/);
 assert.throws(()=>buildFederalCopyrightTerms({...approved,rightsType:"assignment",
  transferEffectiveOnFullPayment:false},{ownerApproved:true}),/conditions missing/);
 assert.throws(()=>buildFederalCopyrightTerms(approved,{ownerApproved:false}),/incomplete/);
