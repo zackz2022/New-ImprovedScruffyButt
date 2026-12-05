@@ -544,8 +544,16 @@ async function paypalPrivateHealth(env,request){
             });
           }catch(error){
             const name=error?.name;
+            const message=String(error?.message||"").toLowerCase();
             reason=(name==="TimeoutError"||name==="AbortError")?
-              "paypal-network-timeout":name==="TypeError"?"paypal-network-type-error":
+              "paypal-network-timeout":
+              /redirect/.test(message)?"paypal-redirect-blocked":
+              /cache mode/.test(message)?"paypal-unsupported-cache-mode":
+              /dns|resolve|name resolution/.test(message)?"paypal-dns-resolution-error":
+              /tls|certificate|ssl/.test(message)?"paypal-tls-error":
+              /network connection lost|connection reset|connect/.test(message)?"paypal-outbound-network-error":
+              /invalid header|header value/.test(message)?"paypal-header-error":
+              name==="TypeError"?"paypal-network-type-error-unclassified":
               "paypal-fetch-runtime-error";
           }
         }
