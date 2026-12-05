@@ -1075,21 +1075,39 @@ async function ownerAgreementDownload(request,env) {
     "X-Robots-Tag":"noindex,nofollow","Vary":"Cookie"
   }});
 }
+
+async function reviewSecurityToken(po,env,expiry=Math.floor(Date.now()/1000)+900){
+  if(!env.JOURNEY_RATE_LIMIT_SALT||!/^SBDD-20\d{2}-\d{7}$/.test(po))return "";
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey("raw",enc.encode(env.JOURNEY_RATE_LIMIT_SALT),
+    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+  const sig=await crypto.subtle.sign("HMAC",key,enc.encode("scruffy-agreement-review-v1|"+po+"|"+expiry));
+  return String(expiry)+"."+Array.from(new Uint8Array(sig)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function verifyReviewSecurityToken(po,token,env){
+  if(typeof token!=="string"||!/^\d{10}\.[a-f0-9]{64}$/.test(token)||!env.JOURNEY_RATE_LIMIT_SALT)return false;
+  const [rawExpiry,hex]=token.split("."),expiry=Number(rawExpiry),now=Math.floor(Date.now()/1000);
+  if(!Number.isSafeInteger(expiry)||expiry<now||expiry>now+900)return false;
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey("raw",enc.encode(env.JOURNEY_RATE_LIMIT_SALT),
+    {name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  return crypto.subtle.verify("HMAC",key,Uint8Array.from(hex.match(/../g),x=>parseInt(x,16)),
+    enc.encode("scruffy-agreement-review-v1|"+po+"|"+rawExpiry));
+}
+
 async function ownerAgreementReview(request,env) {
   const url=new URL(request.url);
   if(request.method!=="POST"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
     (env.JOURNEY_ENABLE_AGREEMENT_REVIEWS!=="true" && env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE!=="true")||
     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_PRIVATE_AGREEMENTS||!env.JOURNEY_DB)
     return invalid(404,request,env);
-  if(request.headers.get("Origin")!==url.origin||
-     request.headers.get("Sec-Fetch-Site")!=="same-origin"||
-     !(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const site=request.headers.get("Sec-Fetch-Site");
+  if(site==="cross-site")return invalid(403,request,env);
   if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get("Content-Type")||""))
     return invalid(400,request,env);
   const body=await request.text();
   if(body.length>3200)return invalid(400,request,env);
   const form=new URLSearchParams(body);
-  const keys=["po","revision","kind","decision","reviewNote","attest","digest"];
+  const keys=["po","revision","kind","decision","reviewNote","attest","digest","csrf"];
   if([...form.keys()].some(k=>!keys.includes(k))||keys.some(k=>form.getAll(k).length!==1))
     return invalid(400,request,env);
   const p=new URL(url.origin);
@@ -1100,6 +1118,8 @@ async function ownerAgreementReview(request,env) {
   if(!params||!["verified","rejected"].includes(decision)||note.length<10||note.length>1000||
     form.get("attest")!=="yes"||!(/^[a-f0-9]{64}$/.test(form.get("digest")||"")))
     return invalid(400,request,env);
+  if(!await verifyReviewSecurityToken(params.po,form.get("csrf"),env))
+    return invalid(403,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_REVIEWS!=="true" &&
     (params.po!=="SBDD-2026-0000008"||params.revision!==100||params.kind!=="other"||decision!=="rejected"))
     return invalid(403,request,env);
@@ -1194,6 +1214,7 @@ async function ownerInvoiceReviewPage(request,env) {
           "SELECT revision,agreement_kind,verification_state,received_at,verified_at,document_sha256 FROM journey_agreement_evidence WHERE order_id=? ORDER BY revision,agreement_kind"
         ).bind(order.id).all();
         const evidence=(evidenceQuery.results||[]);
+        const reviewCsrf=await reviewSecurityToken(po,env);
         const evidenceMarkup=evidence.length?
           evidence.map(e=>{
             const query='?po='+encodeURIComponent(po)+'&revision='+encodeURIComponent(e.revision)+
@@ -1211,6 +1232,7 @@ async function ownerInvoiceReviewPage(request,env) {
               '<input type="hidden" name="revision" value="'+safe(e.revision)+'">'+
               '<input type="hidden" name="kind" value="'+safe(e.agreement_kind)+'">'+
               '<input type="hidden" name="digest" value="'+safe(e.document_sha256)+'">'+
+              '<input type="hidden" name="csrf" value="'+safe(reviewCsrf)+'">'+
               '<label>Review outcome<select name="decision">'+
               (smokeReview&&env.JOURNEY_ENABLE_AGREEMENT_REVIEWS!=="true"?
                 '<option value="rejected">Reject fictional unsigned document</option>':
