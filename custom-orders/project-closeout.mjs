@@ -112,6 +112,7 @@ function renderProject(id, project, env, escape) {
   const summaryRows = [
     `<p>Purchase order: <strong>${escape(project.purchase_order || "Pending")}</strong></p>`,
     `<p>Signed agreement: ${project.agreement_verified_at ? "Verified" : project.agreement_filed_at ? "Filed, awaiting signature review" : "Pending"}</p>`,
+    env.SIGNATURE_RECORDS_READY === "true" ? `<p><a href="${path}/signed-agreement.pdf">Download electronically signed PDF (if filed)</a></p>` : "",
     `<p>Payment status: <strong>${paymentStatus}</strong></p>`,
     `<p>Cleared upfront credit: ${money(upfrontCredit)}</p>`,
     `<p>Approved final total: ${approvedTotal === null ? "Pending final approval" : money(approvedTotal)}</p>`,
