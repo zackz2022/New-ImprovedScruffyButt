@@ -931,10 +931,16 @@ async function ownerUploadAgreementEvidence(request,env) {
      (env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" && env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE!=="true") ||
      env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" ||
      !env.JOURNEY_PRIVATE_AGREEMENTS || !env.JOURNEY_DB)return invalid(404,request,env);
+  // Authenticate before reporting any browser-request detail.
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const fetchSite=request.headers.get("Sec-Fetch-Site");
-  if(request.headers.get("Origin")!==url.origin ||
+  const origin=request.headers.get("Origin");
+  // iOS Safari may omit Origin on a same-origin HTML multipart submission.
+  // Require same-origin Fetch Metadata when Origin is absent.
+  if((origin!==null && origin!==url.origin) ||
      (fetchSite!==null && fetchSite!=="same-origin") ||
-     !(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+     (origin===null && fetchSite!=="same-origin"))
+    return uploadError("BROWSER_ORIGIN_CHECK",403,request,env);
   const type=request.headers.get("Content-Type")||"";
   const rawSize=request.headers.get("Content-Length");
   const size=rawSize===null?null:Number(rawSize);
@@ -955,7 +961,7 @@ async function ownerUploadAgreementEvidence(request,env) {
      !["sections_1_3","section_4","nda","other"].includes(kind) ||
      !(file instanceof File)||file.size<8||file.size>5000000 ||
      !/\.pdf$/i.test(file.name)||file.name.length>180 ||
-     !["application/pdf","application/octet-stream"].includes(file.type))
+     !["application/pdf","application/octet-stream",""].includes(file.type))
     return uploadError("PDF_FILE_METADATA",400,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" &&
     (po!=="SBDD-2026-0000008"||revision!==100||kind!=="other"))return uploadError("TEST_PURCHASE_ORDER",403,request,env);
