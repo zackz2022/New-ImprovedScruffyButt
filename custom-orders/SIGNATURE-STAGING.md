@@ -16,3 +16,35 @@ These files are **not deployed** and do not create a public signing endpoint:
 8. Obtain legal review of consent, copyright transfer, liability, e-signatures, confidentiality and record retention before real customer use.
 
 **Do not apply this staging schema to production or merge the branch until the full secure signing route and tests are implemented and reviewed.**
+
+## Signed PDF packet generator (preview branch)
+
+`signed-packet.mjs` merges the exact approved Sections 1–3 and Section 4
+PDFs, optionally approved NDA and copyright documents, then adds a separate
+execution record page with project initials, signature, timestamp and
+approved monetary terms. It hashes the source PDFs before using them.
+It does **not** claim the recipient was authenticated or that a PDF is legally
+executed merely because a typed name or drawing was submitted.
+
+From the `custom-orders` directory, install its scoped dependency and
+run the offline PDF structure tests:
+
+```sh
+npm install
+npm run test:packet
+```
+
+The module is intentionally not called by the public demo or a deployed
+endpoint. A future authenticated Worker must independently verify the
+invitation, signer, PO, latest approved revision, full PDF text and
+consents, then generate a server-side packet from owner-approved source
+documents. It must compare the final assembled PDF against that approved
+source set and persist the bytes through the private, one-time signing
+transaction. **Do not accept a PDF supplied by the browser as the signed
+official agreement.**
+
+Before the end-to-end test, update the staging invite data model so the
+hash bound to an invitation represents the exact concatenated approved
+agreement source set. No invitation should be activated while its source
+hashes are inconsistent. Require individual document hashes for approved
+NDA/copyright appendices and confirm there is exactly one signature.
