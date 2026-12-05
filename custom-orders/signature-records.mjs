@@ -70,14 +70,16 @@ export function validateSigningPayload(payload) {
   return true;
 }
 
-export async function recordAuthenticatedSignature(db, {inviteId, token, payload, signedPdf, signedAt = new Date().toISOString()}) {
+export async function recordAuthenticatedSignature(db, {inviteId, token, emailSessionToken, payload, signedPdf, signedAt = new Date().toISOString()}) {
   validateSigningPayload(payload);
   if (!db || !isText(inviteId,64) || !/^[a-f0-9]{64}$/.test(token || "") ||
+      !/^[a-f0-9]{64}$/.test(emailSessionToken || "") ||
       !isPdf(signedPdf) || signedPdf.byteLength > 1_500_000 ||
       typeof signedAt !== "string" || !Number.isFinite(Date.parse(signedAt)))
     throw new TypeError("Invalid signed document");
   const pdf = pdfBytes(signedPdf);
   const tokenHash = await sha256Hex(token);
+  const emailSessionHash = await sha256Hex(emailSessionToken);
   const payloadJson = JSON.stringify(payload);
   const payloadHash = await sha256Hex(payloadJson);
   const pdfHash = await sha256Hex(signedPdf);
@@ -86,11 +88,14 @@ export async function recordAuthenticatedSignature(db, {inviteId, token, payload
     FROM custom_order_signature_invites i
     JOIN custom_order_purchase_orders p ON p.source=i.source AND p.source_id=i.source_id
     JOIN custom_order_lead_decisions d ON d.source=i.source AND d.source_id=i.source_id AND d.revision=i.revision
-    WHERE i.invite_id=? AND i.token_sha256=? AND i.consumed_at IS NULL
+    JOIN custom_order_signing_email_challenges c ON c.invite_id=i.invite_id
+    WHERE i.invite_id=? AND i.token_sha256=? AND c.session_hash=?
+      AND c.verified_at IS NOT NULL AND c.consumed_at IS NULL
+      AND c.session_expires_at>? AND i.consumed_at IS NULL
       AND i.revoked_at IS NULL AND i.expires_at>? AND d.decision='approve'
       AND d.revision=(SELECT MAX(revision) FROM custom_order_lead_decisions
         WHERE source=d.source AND source_id=d.source_id)
-  `).bind(inviteId, tokenHash, signedAt).first();
+  `).bind(inviteId, tokenHash, emailSessionHash, signedAt, signedAt).first();
   if (!record || record.purchase_order !== payload.purchaseOrder ||
       record.revision !== payload.revision ||
       record.agreement_sha256 !== payload.agreementSha256) throw new Error("Invite or document mismatch");
@@ -100,6 +105,9 @@ export async function recordAuthenticatedSignature(db, {inviteId, token, payload
     db.prepare(`UPDATE custom_order_signature_invites SET consumed_at=?
       WHERE invite_id=? AND token_sha256=? AND consumed_at IS NULL
         AND revoked_at IS NULL AND expires_at>?`).bind(signedAt,inviteId,tokenHash,signedAt),
+    db.prepare(`UPDATE custom_order_signing_email_challenges
+      SET consumed_at=? WHERE invite_id=? AND session_hash=? AND verified_at IS NOT NULL
+        AND consumed_at IS NULL AND session_expires_at>?`).bind(signedAt,inviteId,emailSessionHash,signedAt),
     db.prepare(`INSERT INTO custom_order_signature_records
       (source,source_id,revision,invite_id,agreement_sha256,payload_sha256,
        signature_type,signed_payload_json,signed_at,signed_pdf,pdf_sha256)
