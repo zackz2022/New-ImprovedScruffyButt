@@ -1,5 +1,25 @@
+// One PO per request, independent of IP address and other requests.
+// No sequence/counter is maintained: failed attempts consume no PO slot.
+export function generateRandomPurchaseOrder(createdAt=new Date().toISOString()){
+ const year=new Date(createdAt).getUTCFullYear();
+ if(!Number.isFinite(year)||year<2000||year>9999)
+  throw new TypeError("Invalid PO creation date");
+ // Eight cryptographically random decimal digits, unbiased rejection sample.
+ // The UNIQUE purchase_order constraint handles the rare collision.
+ let digits="";
+ while(digits.length<8){
+  const random=crypto.getRandomValues(new Uint8Array(16));
+  for(const n of random){
+   if(n<250){
+    digits+=String(n%10);
+    if(digits.length===8)break;
+   }
+  }
+ }
+ return `SBDD-${year}-${digits}`;
+}
 export function reservePurchaseOrder(db, leadId, createdAt = new Date().toISOString()) {
-  const number = `SBDD-${new Date(createdAt).getUTCFullYear()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const number = generateRandomPurchaseOrder(createdAt);
   return db.prepare(`
     INSERT INTO custom_order_purchase_orders (source, source_id, purchase_order, created_at)
     VALUES ('tally-live', ?, ?, ?) ON CONFLICT(source, source_id) DO NOTHING
@@ -57,8 +77,7 @@ export async function getOrReservePurchaseOrder(db,leadId,createdAt=new Date().t
    throw new Error("This request already has a different purchase order");
   return Object.freeze({purchaseOrder:existing.purchase_order,reused:true});
  }
- const number=candidateNumber||
-   `SBDD-${new Date(createdAt).getUTCFullYear()}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+ const number=candidateNumber||generateRandomPurchaseOrder(createdAt);
  // Early check for a helpful error. The UNIQUE DB index is still the
  // authoritative protection if two requests race after this read.
  const occupied=await db.prepare(`SELECT source_id FROM custom_order_purchase_orders
