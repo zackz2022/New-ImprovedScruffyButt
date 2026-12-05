@@ -10,8 +10,8 @@ const make=(ip)=>new Request("https://example.test/tally/live",{
  method:"POST",headers:{"CF-Connecting-IP":ip}
 });
 const at=1796500000125;
-const one=startConnectionAudit(make("198.51.100.10"),{at});
-const two=startConnectionAudit(make("203.0.113.15"),{at:at+90});
+const one=startConnectionAudit(make("198.51.100.10"),{source:"tally-live",at});
+const two=startConnectionAudit(make("203.0.113.15"),{source:"tally-live",at:at+90});
 assert.notEqual(one.id,two.id);
 assert.equal(one.secondBucket,two.secondBucket);
 assert.equal(one.connectionIp,"198.51.100.10");
@@ -33,6 +33,7 @@ const spoofed=startConnectionAudit(new Request("https://example.test/tally/live"
  headers:{"X-Forwarded-For":"10.0.0.1"}
 }),{at});
 assert.equal(spoofed.connectionIp,null);
+assert.equal(spoofed.ipRole,"website-visitor");
 const direct=startConnectionAudit(make("2001:db8::5"),
  {source:"website-direct",at});
 assert.equal(direct.ipRole,"website-visitor");
