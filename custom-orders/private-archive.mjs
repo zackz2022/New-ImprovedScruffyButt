@@ -56,32 +56,16 @@ export async function archiveReviewedSignedAgreement({db,r2,inviteId,now=new Dat
   const archivedAt=now.toISOString();
   // D1 metadata and outbox insert are transactional. R2 is not part of a D1
   // transaction; a retry reuses the same content-addressed key.
-  const result=await db.batch([
+  // Preserve the signed original privately, but do not queue it for Drive.
+  // Only the master PDF, after final verified payment, can be synced.
+  await db.batch([
     db.prepare(`
       INSERT INTO custom_order_archive_items
       (source,source_id,revision,document_kind,object_key,sha256,byte_length,archived_at)
       VALUES ('tally-live',?,?,?,?,?,?,?)
       ON CONFLICT(source,source_id,revision,document_kind) DO NOTHING
     `).bind(record.source_id,record.revision,kind,objectKey,
-      actual,bytes.byteLength,archivedAt),
-    db.prepare(`
-      INSERT INTO custom_order_sync_jobs
-      (source,source_id,revision,document_kind,destination,status)
-      SELECT source,source_id,revision,document_kind,'google-drive','pending'
-      FROM custom_order_archive_items
-      WHERE source='tally-live' AND source_id=? AND revision=?
-        AND document_kind=? AND object_key=? AND sha256=?
-      ON CONFLICT DO NOTHING
-    `).bind(record.source_id,record.revision,kind,objectKey,actual),
-    db.prepare(`
-      INSERT INTO custom_order_sync_jobs
-      (source,source_id,revision,document_kind,destination,status)
-      SELECT source,source_id,revision,document_kind,'asana','pending'
-      FROM custom_order_archive_items
-      WHERE source='tally-live' AND source_id=? AND revision=?
-        AND document_kind=? AND object_key=? AND sha256=?
-      ON CONFLICT DO NOTHING
-    `).bind(record.source_id,record.revision,kind,objectKey,actual)
+      actual,bytes.byteLength,archivedAt)
   ]);
   const saved=await db.prepare(`
     SELECT object_key,sha256,byte_length FROM custom_order_archive_items
@@ -91,5 +75,5 @@ export async function archiveReviewedSignedAgreement({db,r2,inviteId,now=new Dat
      saved.sha256!==actual || saved.byte_length!==bytes.byteLength)
     throw new Error("R2 archive registry conflict; manual review required");
   return Object.freeze({archived:true,kind,sha256:actual,
-    documentLength:bytes.byteLength,queuedDestinations:["google-drive","asana"]});
+    documentLength:bytes.byteLength,queuedDestinations:[]});
 }
