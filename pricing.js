@@ -76,7 +76,7 @@ export function calculateServiceCart(items, options = {}) {
   multipleCustomization ||= customCount > 1;
   const detailedCorporate = corporate && (multipleCustomization || brandingQty > 0);
   let floorHours = 0;
-  if (corporate) floorHours = detailedCorporate ? 96 : 72;
+  if (corporate && (hasWebsite || customCount > 0)) floorHours = detailedCorporate ? 96 : 72;
   else if (websitePages > 3) floorHours = 48;
   else if (websitePages) floorHours = 24;
   else if (customCount >= 7 || (customCount && (hasPackage || brandingQty))) floorHours = 14;
@@ -351,7 +351,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   const multiCustomized = customizedSelections > 1;
   const detailedCorporate = corporate && (multiCustomized || kitQuantity > 0 || extendedWebsite);
   let hours = 0, laborTier = "package-or-kit";
-  if (corporate) {
+  if (corporate && (hasWebsite || customizedSelections > 0)) {
     hours = detailedCorporate ? 96 : 72;
     laborTier = detailedCorporate ? "detailed-corporate" : "corporate";
   } else if (websitePages > 3 || extendedWebsite) {
