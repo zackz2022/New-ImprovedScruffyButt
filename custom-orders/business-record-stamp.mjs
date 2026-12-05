@@ -87,7 +87,7 @@ export async function applyAgreementRecordStamp({
   "The original signed PDF and original record must remain independently archived."
  ];
  lines.forEach((x,i)=>first.drawText(safe(x),{
-  x:42,y:748-28*i,size:i===0?12:9,
+  x:42,y:698-27*i,size:i===0?12:9,
   font:i===0?bold:font,color:i===0?blush:gray,maxWidth:540
  }));
  pdf.setSubject("Owner-approved business record "+stageLabel);
