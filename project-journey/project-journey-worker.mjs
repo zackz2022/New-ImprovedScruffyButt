@@ -924,6 +924,30 @@ function uploadError(stage,status,request,env){
     "X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY"
   }});
 }
+
+async function ownerUploadCsrfToken(po,env,expiry=Math.floor(Date.now()/1000)+900) {
+  if(!env.JOURNEY_RATE_LIMIT_SALT || !/^SBDD-20\d{2}-\d{7}$/.test(po))return "";
+  const bytes=new TextEncoder();
+  const key=await crypto.subtle.importKey("raw",bytes.encode(env.JOURNEY_RATE_LIMIT_SALT),
+    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+  const signed=bytes.encode("scruffy-owner-agreement-upload-v1|"+po+"|"+expiry);
+  const sig=await crypto.subtle.sign("HMAC",key,signed);
+  return String(expiry)+"."+Array.from(new Uint8Array(sig)).map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function verifyOwnerUploadCsrf(po,token,env) {
+  if(typeof token!=="string" || !/^\d{10}\.[0-9a-f]{64}$/.test(token)||
+     !env.JOURNEY_RATE_LIMIT_SALT)return false;
+  const [expiryRaw,tag]=token.split(".");
+  const expiry=Number(expiryRaw),now=Math.floor(Date.now()/1000);
+  if(!Number.isSafeInteger(expiry)||expiry<now||expiry>now+900)return false;
+  const encoder=new TextEncoder();
+  const key=await crypto.subtle.importKey("raw",encoder.encode(env.JOURNEY_RATE_LIMIT_SALT),
+    {name:"HMAC",hash:"SHA-256"},false,["verify"]);
+  return crypto.subtle.verify("HMAC",key,
+    Uint8Array.from(tag.match(/../g),pair=>parseInt(pair,16)),
+    encoder.encode("scruffy-owner-agreement-upload-v1|"+po+"|"+expiryRaw));
+}
+
 async function ownerUploadAgreementEvidence(request,env) {
   const url=new URL(request.url);
   if(request.method!=="POST" ||
@@ -934,13 +958,12 @@ async function ownerUploadAgreementEvidence(request,env) {
   // Authenticate before reporting any browser-request detail.
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const fetchSite=request.headers.get("Sec-Fetch-Site");
+  // Reject explicit cross-site browser requests even if another security check passes.
+  if(fetchSite==="cross-site")return uploadError("CROSS_SITE_REQUEST",403,request,env);
   const origin=request.headers.get("Origin");
-  // iOS Safari may omit Origin on a same-origin HTML multipart submission.
-  // Require same-origin Fetch Metadata when Origin is absent.
-  if((origin!==null && origin!==url.origin) ||
-     (fetchSite!==null && fetchSite!=="same-origin") ||
-     (origin===null && fetchSite!=="same-origin"))
-    return uploadError("BROWSER_ORIGIN_CHECK",403,request,env);
+  // Safari/Cloudflare may emit an Origin that differs from the authenticated
+  // Worker page. Verify a short-lived, HMAC-signed form token before allowing it.
+  const originMatches=origin===url.origin;
   const type=request.headers.get("Content-Type")||"";
   const rawSize=request.headers.get("Content-Length");
   const size=rawSize===null?null:Number(rawSize);
@@ -951,10 +974,16 @@ async function ownerUploadAgreementEvidence(request,env) {
     return uploadError("UPLOAD_TYPE_OR_SIZE",413,request,env);
   let form;
   try{form=await request.formData();}catch{return uploadError("MULTIPART_PARSE",400,request,env);}
-  const keys=["po","revision","kind","document"];
+  const keys=["po","revision","kind","document","csrf"];
   if([...form.keys()].some(k=>!keys.includes(k)) ||
      keys.some(k=>form.getAll(k).length!==1))return uploadError("FORM_FIELDS",400,request,env);
   const po=form.get("po"),revision=Number(form.get("revision")),kind=form.get("kind");
+  // Signed CSRF token is mandatory even when Origin matches, and the
+  // authenticated owner remains protected by Cloudflare Access.
+  if(!await verifyOwnerUploadCsrf(po,form.get("csrf"),env))
+    return uploadError("FORM_SECURITY_TOKEN",403,request,env);
+  if(!originMatches && !(fetchSite===null || fetchSite==="same-origin"||fetchSite==="same-site"))
+    return uploadError("BROWSER_ORIGIN_CHECK",403,request,env);
   const file=form.get("document");
   if(typeof po!=="string"||!/^SBDD-20\d{2}-\d{7}$/.test(po) ||
      !Number.isInteger(revision)||revision<1||revision>999 ||
@@ -1199,6 +1228,7 @@ async function ownerInvoiceReviewPage(request,env) {
           po==="SBDD-2026-0000008";
         const uploadReady=(env.JOURNEY_ENABLE_AGREEMENT_UPLOADS==="true"||smokeUpload) &&
           !!env.JOURNEY_PRIVATE_AGREEMENTS;
+        const uploadCsrf=uploadReady?await ownerUploadCsrfToken(po,env):"";
         const noFileTest='';
         const uploadPanel='<section><h3>Receive signed agreement PDF</h3>'+
           '<p>Private PDF upload requires owner access and secure R2 storage. Uploaded documents '+
@@ -1206,6 +1236,7 @@ async function ownerInvoiceReviewPage(request,env) {
           (smokeUpload?'<p><strong>Sandbox test active:</strong> only the exact fictional PDF will be accepted for revision 100.</p>':'')+
           '<form method="post" action="/__private/upload-agreement-evidence" enctype="multipart/form-data">'+
           '<input type="hidden" name="po" value="'+safe(po)+'">'+
+          '<input type="hidden" name="csrf" value="'+safe(uploadCsrf)+'">'+
           '<label>Revision<input type="number" name="revision" min="1" max="999" value="'+(smokeUpload?'100':'1')+'" required '+(smokeUpload?'readonly':'')+'></label>'+
           '<label>Document type<select name="kind">'+(smokeUpload?
           '<option value="other">Fictional unsigned test only</option>':
