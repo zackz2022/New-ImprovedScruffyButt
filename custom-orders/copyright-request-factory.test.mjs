@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
  blankNextCopyrightForm,assertIndependentCopyrightRequests,
- preparePrivateCopyrightDelivery,prepareFreshCopyrightRequest
+ preparePrivateCopyrightDelivery,prepareFreshCopyrightRequest,authorizeCopyrightFormReset
 } from "./copyright-request-factory.mjs";
 const empty1=blankNextCopyrightForm();
 empty1.customerName="First Customer";empty1.services.push("Private Service");
@@ -25,7 +25,8 @@ const delivery=preparePrivateCopyrightDelivery(one,{
  revision:1,recipientEmail:one.recipientEmail,pdfSha256:one.pdfSha256
 });
 assert.equal(delivery.deliveryMode,"private-expiring-authenticated-link");
-assert.equal(delivery.clearCustomerInputsAfterConfirmedSend,true);
+assert.equal(delivery.clearCustomerInputsAfterConfirmedSend,false);
+assert.equal(delivery.resetOnlyAfterVerifiedDeliveryAndFiling,true);
 assert.throws(()=>preparePrivateCopyrightDelivery(one,{
  inviteId:"fictional-uuid",purchaseOrder:one.purchaseOrder,
  revision:1,recipientEmail:"wrong@example.test",pdfSha256:one.pdfSha256
@@ -37,3 +38,32 @@ await assert.rejects(prepareFreshCopyrightRequest({
  },ownerAuthorization:{ownerApproved:true}
 }),/identity mismatch/);
 console.log("Copyright request isolation, clean next form and private delivery contracts passed");
+
+const deliveryReceipt={
+ verified:true,purchaseOrder:one.purchaseOrder,revision:one.revision,
+ pdfSha256:one.pdfSha256,recipientEmail:one.recipientEmail,
+ providerMessageId:"delivered-1234",deliveredAt:"2026-12-05T14:00:00Z"
+};
+const filingReceipt={
+ verified:true,purchaseOrder:one.purchaseOrder,revision:one.revision,
+ pdfSha256:one.pdfSha256,recipientEmail:one.recipientEmail,
+ recordId:"record-1234",storageClass:"restricted-project-records",
+ copyVerified:true,preservedOriginal:true,filedAt:"2026-12-05T14:01:00Z"
+};
+assert.throws(()=>authorizeCopyrightFormReset({request:one,deliveryReceipt}),/not both verified/);
+assert.throws(()=>authorizeCopyrightFormReset({request:one,filingReceipt}),/not both verified/);
+assert.throws(()=>authorizeCopyrightFormReset({request:one,
+ deliveryReceipt,filingReceipt:{...filingReceipt,copyVerified:false}}),/not both verified/);
+assert.throws(()=>authorizeCopyrightFormReset({request:one,
+ deliveryReceipt,filingReceipt:{...filingReceipt,pdfSha256:two.pdfSha256}}),/not both verified/);
+assert.throws(()=>authorizeCopyrightFormReset({request:one,
+ deliveryReceipt,filingReceipt:{...filingReceipt,storageClass:"public"}}),/not both verified/);
+const oldName=one.requestKey;
+const next=authorizeCopyrightFormReset({request:one,deliveryReceipt,filingReceipt});
+assert.equal(next.safeToReplaceEntryView,true);
+assert.equal(next.deleteOperation,false);
+assert.equal(next.retainedProjectRecord,true);
+assert.equal(next.nextForm.customerName,"");
+assert.equal(next.nextForm.signatureDrawing,null);
+assert.equal(one.requestKey,oldName);
+assert.equal(one.pdfSha256,"a".repeat(64));
