@@ -1,8 +1,9 @@
-// Staging-only Cloudflare Worker configuration template.
-// Copy to wrangler.toml in a SEPARATE, non-production Worker project once
-// resources are provisioned and approved. DO NOT commit account IDs/secrets.
-// DO binding must use the same global name for every visitor and IP.
-// Cloudflare D1 / R2 / Queue resources must exist before this can deploy.
+# Staging-only configuration TEMPLATE for the separate preview Worker.
+# Do not deploy this example until the preview D1 ID is supplied, schemas
+# are applied, and the Worker code and tests have been reviewed.
+# This file is intentionally not an active wrangler.toml.
+# If copied to custom-orders/wrangler.toml, the main path below is relative
+# to that directory. Keep the live site and production checkout untouched.
 name = "scruffy-custom-orders-preview"
 main = "direct-intake-worker.mjs"
 compatibility_date = "2026-12-05"
@@ -32,7 +33,9 @@ bucket_name = "scruffy-private-orders-preview"
 binding = "ORDER_QUEUE"
 queue = "scruffy-orders-preview"
 
-# Set TURNSTILE_SECRET, DEDUP_HMAC_SECRET and INTAKE_INTERNAL_SECRET using
-# wrangler secret put --env ... and a dedicated private test environment.
-# TURNSTILE site key belongs only in public request-config.js after review.
-# Consumer/producer routing, recovery, DLQ and timestamps must be tested first.
+# TURNSTILE_SECRET, DEDUP_HMAC_SECRET and INTAKE_INTERNAL_SECRET must
+# remain in Cloudflare Worker Secrets, not in this file or GitHub.
+# Durable Object registration occurs during deployment of the migration,
+# not by creating an arbitrary namespace in the dashboard.
+# Before deploying: finish D1 schema, queue consumer, recovery, access
+# controls, and staging tests. Do not enable intake in this template.
