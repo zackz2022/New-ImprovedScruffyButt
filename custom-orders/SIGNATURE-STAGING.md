@@ -485,3 +485,45 @@ no production routes have been activated. Date of *completion* comes from
 verified settlement/closeout data, not client input. If payment and actual
 project completion dates differ, use a separately approved actual-completion
 record instead of calling a payment date a finished date.
+
+## Reusable copyright form per customer request (design approved 2026-12-05)
+
+The approved visual reference is the two-page black/gold/pink `COPYRIGHT
+TRANSFER AGREEMENT` image, with client/project information on page 1 and
+rights-holder execution plus customer acknowledgement on page 2. This image
+is a visual reference **only** and is not yet a generated, legally reviewed,
+fillable PDF or a deployed signing UI. Preserve branding and logical fields
+when implementing the real responsive design.
+
+`copyright-request-factory.mjs` provides the isolated, in-memory
+preparation contract. Each owner-approved source inquiry and PO/revision
+gets a newly cloned terms schedule and PDF, unique digest and recipient-bound
+handoff. No previous recipient name, payment, signature drawing, initials,
+email verification code or other customer state is used as a default on the
+next request. `blankNextCopyrightForm()` returns the exact blank client
+form state after a **confirmed** secure delivery, not earlier. The frozen,
+signed, versioned business record is retained in private storage.
+
+Required live workflow before any actual sending:
+1. Owner approves customer inquiry, requested services, add-ons,
+   customizations, terms, copyright owner and exact PO revision.
+2. Privileged service generates a fresh branded copyright PDF from
+   approved server-side order data. Do not autofill from browser guesses.
+3. Store that PDF in immutable owner-approved document set and bind its
+   SHA-256 into the invite manifest. Show actual complete PDF to signer.
+4. Authenticate recipient using one-time private invite and independently
+   verified email challenge; do not reuse the invite or an old PDF.
+5. For a transfer, obtain the **actual rights holder's** authenticated,
+   recorded signature, separately from the recipient's acknowledgement.
+   A customer-only signature cannot transfer the creator's copyright.
+6. Only after secure send is confirmed, clear the new-input UI; never
+   destroy saved client records. Record delivery status privately.
+7. After signing and owner review, retain the executed original and
+   independently stamped final PDF in the customer's isolated restricted
+   legal archive; create a fresh blank next request.
+
+**No live email dispatch, secure production link, D1 migration, or
+authenticated rights-holder signing endpoint is installed by this change.**
+No existing signed form or original approved Sections 1-3 PDF is replaced.
+Run tests, connect each service adapter securely, verify both iPhone and
+Android drawing behavior, and obtain legal review before publication.
