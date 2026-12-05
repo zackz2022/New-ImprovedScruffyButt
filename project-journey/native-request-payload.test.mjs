@@ -12,4 +12,7 @@ assert.throws(()=>formatRequestedWork(services,[{serviceId:"other",name:"Extra",
 const body=buildNativeIntakeRequest({name:"Sample",email:"fictional@example.test",submissionKey:"00000000-0000-4000-8000-000000000000",turnstileToken:"sandbox",services,addOns:addons,notes:""});
 assert.equal(body.name,"Sample");
 assert.equal(body.service,"Website Design, Logo Design");
+assert.equal(body.services.length,2);
+assert.deepEqual(body.services[0].addOns,[{name:"Extra Page",quantity:2,details:"Contact and About"}]);
+assert.equal(body.services[1].addOns.length,0);
 console.log("Native website request formatting tests passed");
