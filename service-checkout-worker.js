@@ -207,11 +207,15 @@ async function sendReceipts(env, id = null) {
         subject: "Sandbox payment receipt – Scruffy Butt Digital Designs",
         text: [
           "Test payment receipt", ...charges,
-          `Labor minimum adjustment: $${money(summary.laborAdjustment)}`,
-          `Discount: $${money(summary.discount)}`,
+          `Labor minimum adjustment: ${money(summary.laborAdjustment)}`,
+          `Included labor hours: ${summary.includedHours} at $65/hour`,
+          `Branding kit fee: ${money(summary.brandingFee || 0)}`,
+          `Upfront labor discount: ${money(summary.discount)}`,
           `Order total: $${money(summary.total)}`,
-          `Amount captured: $${money(summary.dueNow)}`,
-          `Remaining balance: $${money(summary.balance)}`
+          `Payment type: ${summary.payInFull ? "Paid in full" : "Upfront payment"}`,
+          `Amount captured: ${money(summary.dueNow)}`,
+          `Credit applied to order: ${money(summary.dueNow)}`,
+          `Remaining balance: ${money(summary.balance)}`
         ].join("\n")
       })
     });
