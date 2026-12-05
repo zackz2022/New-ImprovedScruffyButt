@@ -4,18 +4,22 @@
 // Never accept ownerApprovedDocuments from a public client request.
 import {sha256Hex,recordAuthenticatedSignature,validateSigningPayload} from "./signature-records.mjs";
 import {assembleAuthenticatedPacket} from "./packet-handoff.mjs";
+import {checkVerifiedSession} from "./email-verification.mjs";
 
 export async function finalizeVerifiedCustomerSignature({
-  db, inviteId, token, authenticatedEmail, payload, ownerApprovedDocuments
+  db, inviteId, token, emailSessionToken, authenticatedEmail, payload, ownerApprovedDocuments
 }) {
   if (!db || typeof authenticatedEmail !== "string" ||
       !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(authenticatedEmail) ||
       typeof inviteId !== "string" || !/^[a-f0-9-]{36}$/i.test(inviteId) ||
-      typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+      typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token) ||
+      typeof emailSessionToken !== "string" || !/^[a-f0-9]{64}$/.test(emailSessionToken)) {
     throw new TypeError("Authenticated signing session required");
   }
   validateSigningPayload(payload);
   const now = new Date();
+  if (!await checkVerifiedSession(db,{inviteId,sessionToken:emailSessionToken,now}))
+    throw new Error("Email verification is missing, expired, or already used");
   const tokenHash = await sha256Hex(token);
   const invite = await db.prepare(`
     SELECT i.source_id,i.revision,i.customer_email,i.agreement_sha256,
@@ -44,7 +48,7 @@ export async function finalizeVerifiedCustomerSignature({
     throw new RangeError("Signed PDF too large for current private database storage");
   }
   const stored = await recordAuthenticatedSignature(db,{
-    inviteId,token,payload:assembled.record,signedPdf:assembled.pdf,
+    inviteId,token,emailSessionToken,payload:assembled.record,signedPdf:assembled.pdf,
     signedAt:assembled.record.signedAt
   });
   if (stored.pdfHash !== assembled.sha256 ||
