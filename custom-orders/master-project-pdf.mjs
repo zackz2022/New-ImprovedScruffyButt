@@ -37,25 +37,33 @@ async function copyPdf(target,part){
 export async function buildConsolidatedProjectRecord({
   purchaseOrder,revision,signedAgreement,initialPaymentReceipt,
   finalInvoice,finalPaymentReceipt,additionalForms=[],paymentRecords=[],
-  finalPaymentVerified,ownerReviewCompletedAt,generatedAt=new Date().toISOString()
+  finalPaymentVerified,paymentMode,ownerReviewCompletedAt,generatedAt=new Date().toISOString()
 }){
   if(!PO.test(purchaseOrder||"")||!Number.isSafeInteger(revision)||revision<1||
-     finalPaymentVerified!==true||!safe(ownerReviewCompletedAt,50)||
+     finalPaymentVerified!==true||!["single","split"].includes(paymentMode)||
+     !safe(ownerReviewCompletedAt,50)||
      !Number.isFinite(Date.parse(ownerReviewCompletedAt))||
      !Number.isFinite(Date.parse(generatedAt))||
      !Array.isArray(additionalForms)||additionalForms.length>10||
      !Array.isArray(paymentRecords)||paymentRecords.length>10)
     throw new TypeError("Finalized approved project required");
   const items=[
-    await verifiedPart(signedAgreement,"signed-agreement",purchaseOrder,revision),
-    await verifiedPart(initialPaymentReceipt,"initial-payment-receipt",purchaseOrder,revision),
-    await verifiedPart(finalInvoice,"final-invoice",purchaseOrder,revision),
-    await verifiedPart(finalPaymentReceipt,"final-payment-receipt",purchaseOrder,revision)
+    await verifiedPart(signedAgreement,"signed-agreement",purchaseOrder,revision)
   ];
+  // All separately signed forms follow the main signed agreement.
   for(const p of additionalForms){
-    if(!EXTRA.has(p?.kind)||p.kind!=="signed-additional-form")throw new Error("Invalid additional form");
+    if(p?.kind!=="signed-additional-form")throw new Error("Invalid additional form");
     items.push(await verifiedPart(p,p.kind,purchaseOrder,revision));
   }
+  if(paymentMode==="split"){
+    items.push(await verifiedPart(initialPaymentReceipt,
+      "initial-payment-receipt",purchaseOrder,revision));
+  } else if(initialPaymentReceipt != null) {
+    throw new Error("Unexpected upfront receipt for single-payment order");
+  }
+  items.push(await verifiedPart(finalInvoice,"final-invoice",purchaseOrder,revision));
+  items.push(await verifiedPart(finalPaymentReceipt,
+    "final-payment-receipt",purchaseOrder,revision));
   for(const p of paymentRecords){
     if(p?.kind!=="verified-payment-record"||p.serverVerified!==true)
       throw new Error("Unverified payment record");
