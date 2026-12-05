@@ -574,3 +574,33 @@ replaced by another PO. Intake returns 503 if its atomic batch fails.
 an isolated worker with a mock or restricted Resend account, verify provider
 delivery and operational monitoring, then separately authorize deployment.
 The code is on the preview branch only. No actual notification has been sent.
+
+## Independent PO assignment and randomized numeric identifiers
+
+All **new** purchase orders are generated as `SBDD-YYYY-NNNNNNNN`,
+where the final eight digits are cryptographically random (not sequential).
+The UTC year is a label, not a sequence or slot counter. Failed assignments
+do not reserve a PO, consume any queue position or hold space for that order.
+
+The database enforces a UNIQUE purchase-order value and a one-PO-per-source
+primary key. If two requests collide on the same PO, only the colliding
+request receives `PO_NUMBER_IN_USE`, HTTP 409, with owner escalation.
+It is **not** automatically replaced with a new number for that request.
+Independent submissions from other IP addresses can continue concurrently,
+start or retry their own end-to-end workflow, and receive unrelated random
+POs. A request retried with the same source ID reuses its already committed
+PO, preserving idempotency. If a failed request is reviewed/restarted later,
+it can receive a new independently generated number when there is no
+existing committed assignment.
+
+The Tally intake transaction remains atomic, and any failed transaction
+is scoped to that webhook invocation; no global processing lock exists.
+No customer IP address is used to determine PO ownership (the verified
+submission/source ID is the identity). No existing PO, pricing rule,
+invoice or legal record is modified by this change.
+
+Eight decimal digits have a finite collision probability; server-side
+uniqueness checks remain mandatory. The numeric format fits the existing
+`[A-Z0-9]{8}` validators without invalidating legacy letter-containing
+POs. Tests cover the concurrency scenario but must be executed before
+production release.
