@@ -1175,7 +1175,7 @@ async function ownerAgreementFormPage(request,env){
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const po=url.searchParams.get("po")||"",kind=url.searchParams.get("kind")||"";
   if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||
-     !["sections_1_3","nda","section_4"].includes(kind))return invalid(400,request,env);
+     !["sections_1_3","nda","section_4","liability_waiver"].includes(kind))return invalid(400,request,env);
   const safe=value=>escapeHtml(String(value??""));
   const order=await env.JOURNEY_DB.prepare(
     "SELECT id,purchase_order,client_name FROM journey_orders WHERE purchase_order=?"
@@ -1189,6 +1189,11 @@ async function ownerAgreementFormPage(request,env){
       title:"Customer Policies & Project Agreement",
       when:"Initial project agreement — before the project begins",
       description:"Explains the services being ordered, project terms, payment and service policies, privacy preferences, AI tool permissions, and portfolio or photo permissions."
+    },
+    liability_waiver:{
+      title:"Customer Liability Waiver & Acknowledgment",
+      when:"Included for every customer as part of the initial paperwork",
+      description:"Separate form for the customer to read the project-related risks, responsibilities and limitations, ask questions, and acknowledge the applicable terms before signing. Specific waiver terms require legal review before use."
     },
     nda:{
       title:"Confidentiality Agreement (NDA)",
@@ -1247,6 +1252,7 @@ async function ownerAgreementFormsIndex(request,env){
     '<h1>Agreement Forms</h1><p>Purchase order: '+safe(po)+'</p>'+
     '<p>Each agreement has its own page, instructions and status. This is a private preview only.</p>'+
     link('sections_1_3','Customer Policies & Project Agreement','Initial customer project policies and approvals')+
+    link('liability_waiver','Customer Liability Waiver & Acknowledgment','Required for every customer in the initial agreement packet; separate signature and legal review required before activation')+
     link('nda','Confidentiality Agreement (NDA)','Automatically added only when the customer selects Yes on the main form')+
     link('section_4','Copyright Transfer & Final Project Release Form','Included by default unless declined on the main form; sent only after verified remaining-balance payment')+
     '</body></html>';
@@ -1323,6 +1329,7 @@ async function ownerInvoiceReviewPage(request,env) {
           sections_1_3:"Customer Policies & Project Agreement",
           section_4:"Copyright Transfer & Final Project Release Form",
           nda:"Confidentiality Agreement (NDA)",
+          liability_waiver:"Customer Liability Waiver & Acknowledgment",
           other:"Additional Project Form"
         })[kind]||"Project Form";
         const reviewCsrf=await reviewSecurityToken(po,env);
@@ -1432,6 +1439,7 @@ async function ownerInvoiceReviewPage(request,env) {
           '<ul>'+
           previewRow('Customer Policies & Project Agreement','sections_1_3',true,
             'Included for every customer as the initial project policies and permissions form.')+
+          '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=liability_waiver"><b>Customer Liability Waiver & Acknowledgment</b></a> — Required for every customer as part of the initial agreement packet. Legal wording and signature process must be approved before use.</li>'+
           '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=nda"><b>Confidentiality Agreement (NDA)</b></a> — Added automatically when the customer selects Yes on the main form.</li>'+
           '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=section_4"><b>Copyright Transfer & Final Project Release Form</b></a> — Included by default unless the customer selects No on the main form. Sent only after the remaining-balance invoice is fully paid and payment independently verified.</li>'+
           '</ul><p>This is an owner-only informational preview; original main-form answers are not yet connected to this Sandbox order. No forms are automatically sent or signed.</p></section>';
