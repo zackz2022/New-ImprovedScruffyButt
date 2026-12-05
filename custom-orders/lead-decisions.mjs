@@ -1,6 +1,5 @@
 import { agreementFiles, agreementStatus, renderAgreement } from "./agreements.mjs";
 import { agreementEmailInfo } from "./agreement-email.mjs";
-import { renderOfficeSnapshot } from "./agreement-office-snapshot.mjs";
 
 const actions = {
   approve: { label: "Approve", status: "Ready for owner signature" },
@@ -123,7 +122,6 @@ function page(path, lead, action, formId, escape, notice, files, email) {
     ${saved}
     ${files ? renderAgreement(path, lead, files, escape, email) : ""}
     ${files || lead.has_completed_project ? `<p><a href="${path}/project">${lead.has_completed_project ? "Open completed project" : "Open project closeout"}</a></p>` : ""}
-    ${renderOfficeSnapshot(lead, escape)}
     <h2>Customer inquiry</h2>${renderAnswers(lead, escape)}
     <p><a href="https://tally.so/forms/${escape(formId)}/submissions">Open Tally submissions for attachments</a></p>
     </main></body></html>`;
