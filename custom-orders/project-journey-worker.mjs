@@ -290,7 +290,7 @@ async function validOwnerAccessJwt(request,env) {
 function ownerCheckPage(details,status=200){
   const authenticated=details.authenticated===true;
   const accessible=details.projectAccessible===true;
-  const allowed=new Set(["connected","asana-token-rejected","asana-token-forbidden","asana-auth-provider-error","asana-network-error","asana-project-permission","asana-project-provider-error","missing-configuration"]);
+  const allowed=new Set(["connected","asana-token-rejected","asana-token-forbidden","asana-auth-provider-error","asana-network-error","asana-network-error-auth","asana-network-error-project","asana-timeout-auth","asana-timeout-project","asana-project-permission","asana-project-provider-error","missing-configuration"]);
   const reason=allowed.has(details.check)?details.check:"unknown";
   const explanation={
     "connected":"Asana authentication and project access passed.",
@@ -298,6 +298,10 @@ function ownerCheckPage(details,status=200){
     "asana-token-forbidden":"Asana denied access with the saved credential.",
     "asana-auth-provider-error":"Asana authentication returned a provider error.",
     "asana-network-error":"The Worker could not reach Asana.",
+    "asana-network-error-auth":"The Worker failed before receiving a response from Asana identity verification.",
+    "asana-network-error-project":"The Worker reached Asana identity verification but failed to check the project.",
+    "asana-timeout-auth":"Asana identity verification timed out.",
+    "asana-timeout-project":"Asana project verification timed out.",
     "asana-project-permission":"Asana authenticated but could not access the configured project.",
     "asana-project-provider-error":"Asana returned an error while checking the project.",
     "missing-configuration":"The Worker's Asana connection is missing a required setting."
@@ -311,13 +315,19 @@ async function asanaPrivateHealth(env,request){
   if(!env.ASANA_PAT||!/^[0-9]{10,30}$/.test(env.ASANA_INTAKE_PROJECT_GID||""))
     return ownerCheckPage({authenticated:false,projectAccessible:false,check:"missing-configuration"},503);
   const headers={"Authorization":"Bearer "+env.ASANA_PAT,"Accept":"application/json"};
+  let stage="auth";
   try{
-    const auth=await fetch("https://app.asana.com/api/1.0/users/me",{headers,redirect:"error",signal:AbortSignal.timeout(6000)});
+    const auth=await fetch("https://app.asana.com/api/1.0/users/me",{headers,redirect:"follow",signal:AbortSignal.timeout(10000)});
     if(!auth.ok)return ownerCheckPage({authenticated:false,projectAccessible:false,check:auth.status===401?"asana-token-rejected":auth.status===403?"asana-token-forbidden":"asana-auth-provider-error"});
+    stage="project";
     const project=await fetch("https://app.asana.com/api/1.0/projects/"+env.ASANA_INTAKE_PROJECT_GID,
-      {headers,redirect:"error",signal:AbortSignal.timeout(6000)});
+      {headers,redirect:"follow",signal:AbortSignal.timeout(10000)});
     return ownerCheckPage({authenticated:true,projectAccessible:project.ok,check:project.ok?"connected":project.status===403||project.status===404?"asana-project-permission":"asana-project-provider-error"});
-  }catch{return ownerCheckPage({authenticated:false,projectAccessible:false,check:"asana-network-error"},503);}
+  }catch(error){
+    const timeout=error?.name==="TimeoutError"||error?.name==="AbortError";
+    return ownerCheckPage({authenticated:stage==="project",projectAccessible:false,
+      check:(timeout?"asana-timeout-":"asana-network-error-")+stage},503);
+  }
 }
 export default {
   async fetch(request,env) {
