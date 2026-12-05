@@ -63,16 +63,19 @@ function render({ updateRows = true } = {}) {
     ...(estimate.websitePages ? ["Website pages: " + estimate.websitePages] : []),
     ...lines,
     "Subtotal: " + money(subtotal),
-    "35% service deposit: " + money(deposit),
-    "Required labor: " + hours + " hours / " + money(labor),
+    ...(estimate.payInFull ? ["Paid in full (no deposit)"] : ["35% base deposit: " + money(deposit)]),
+    "Included labor: " + hours + " hours / " + money(labor),
+    ...(estimate.brandingFee ? ["Branding kit fee: " + money(estimate.brandingFee)] : []),
+    ...(estimate.discount ? ["Upfront labor discount: -" + money(estimate.discount)] : []),
     "Due upfront: " + money(initial),
-    "Remaining base balance: " + money(remaining),
-    "Minimum total: " + money(minimumTotal),
-    "Estimate only. Prepaid labor is $100/hour. Final approval required."
+    "Remaining balance: " + money(remaining),
+    "Estimated approved total: " + money(minimumTotal),
+    "Additional approved billable hours: $65/hour. Any extra work requires separate approval and a final invoice.",
+    "Estimate only. Final approval required."
   ].join("\n");
   $("cart-totals").textContent = "Subtotal " + money(subtotal) + " | Due upfront " + money(initial) +
     " | Remaining base " + money(remaining) + " | Prepaid labor " + hours + " hrs (" + money(labor) +
-    ") | Minimum total " + money(minimumTotal);
+    ") | Estimated total " + money(minimumTotal);
 
   if (updateRows) renderRows(entries);
 
