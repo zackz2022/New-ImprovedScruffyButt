@@ -68,6 +68,24 @@ function nativePaidProof(invoice,pending){
   }
   return sum===pending.expected_cents&&refs.length===new Set(refs).size?refs:null;
 }
+// The payment ledger is populated only from a fresh, independently fetched
+// PayPal invoice matching the full invoice amount. No estimated dates or amounts.
+function nativeVerifiedPaymentEntries(invoice,pending){
+  const refs=nativePaidProof(invoice,pending);
+  if(!refs)return null;
+  const entries=[];
+  for(const tx of invoice.payments.transactions){
+    const paidDate=tx.date||tx.payment_date||"";
+    const timestamp=Date.parse(paidDate);
+    const cents=nativeCents(tx.amount);
+    if(typeof paidDate!=="string"||!/^20\d{2}-\d{2}-\d{2}T/.test(paidDate)||
+       !Number.isFinite(timestamp)||timestamp>Date.now()+300000||!cents||
+       !refs.includes(tx.payment_id))return null;
+    entries.push({provider:"paypal",transactionId:tx.payment_id,
+      amountCents:cents,method:"PayPal",receivedAt:new Date(timestamp).toISOString()});
+  }
+  return entries.length===refs.length?entries:null;
+}
 async function nativePayPalWebhook(request,env){
   if(request.method!=="POST")return providerResponse(405);
   if(!env.JOURNEY_DB||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox")return providerResponse(503);
@@ -123,16 +141,27 @@ async function nativePayPalWebhook(request,env){
       headers:{"Authorization":"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(8000)
     });
     if(!r.ok)return providerResponse(503);
-    const refs=nativePaidProof(await r.json(),pending);
-    if(!refs)return providerResponse(200);
-    // This conditional update is idempotent if PayPal retries the same event.
-    await env.JOURNEY_DB.prepare(
+    const invoice=await r.json();
+    const entries=nativeVerifiedPaymentEntries(invoice,pending);
+    if(!entries)return providerResponse(200);
+    const verifiedAt=new Date().toISOString();
+    const refs=entries.map(x=>x.transactionId);
+    // D1 batch is atomic: never mark an invoice settled unless every verified
+    // payment entry has been registered or is an identical idempotent retry.
+    const statements=entries.map(x=>env.JOURNEY_DB.prepare(
+      "INSERT INTO journey_verified_payment_ledger "+
+      "(order_id,invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at,verification_source) "+
+      "VALUES(?,?,?,? ,?,'USD',?,?,?,?)"
+    ).bind(pending.order_id,id,x.provider,x.transactionId,x.amountCents,
+      x.method,x.receivedAt,verifiedAt,"paypal-invoice-verified"));
+    statements.push(env.JOURNEY_DB.prepare(
       "UPDATE journey_payment_invoices SET settled_at=?,transaction_refs=? WHERE invoice_id=? AND settled_at IS NULL"
-    ).bind(new Date().toISOString(),JSON.stringify(refs),id).run();
-    await env.JOURNEY_DB.prepare(
+    ).bind(verifiedAt,JSON.stringify(refs),id));
+    statements.push(env.JOURNEY_DB.prepare(
       "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
       "VALUES('paypal',?,?,?,?, 'verified')"
-    ).bind(event.id,new Date().toISOString(),event.event_type,pending.order_id).run();
+    ).bind(event.id,verifiedAt,event.event_type,pending.order_id));
+    await env.JOURNEY_DB.batch(statements);
     return providerResponse(200);
   }catch{return providerResponse(503);}
 }
