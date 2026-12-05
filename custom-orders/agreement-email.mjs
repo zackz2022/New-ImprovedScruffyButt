@@ -1,5 +1,5 @@
 import { getOrReservePurchaseOrder, purchaseOrderConflictResponse } from "./purchase-orders.mjs";
-import { readWebhookBody } from "./tally-intake.mjs";
+import { readWebhookBody } from "./request-body.mjs";
 import { notifyOwnerPurchaseOrderFailureSafely } from "./purchase-order-alerts.mjs";
 
 const api = "https://api.resend.com";
