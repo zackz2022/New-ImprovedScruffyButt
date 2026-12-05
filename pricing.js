@@ -332,64 +332,79 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   if (!Array.isArray(items) || !items.length || items.length > serviceCatalog.size) {
     throw new Error("Invalid service cart");
   }
-  if (projectType !== "individual" && projectType !== "corporate") {
-    throw new Error("Invalid project type");
-  }
-  if (pageCount !== undefined && (!Number.isSafeInteger(pageCount) || pageCount < 1)) {
+  if (!["individual", "corporate"].includes(projectType)) throw new Error("Invalid project type");
+  if (pageCount !== undefined && (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 100)) {
     throw new Error("Invalid website page count");
   }
 
-  let subtotal = 0;
-  let corporate = projectType === "corporate";
-  let kit = false;
-  let extendedWebsite = false;
-  let minimumWebsitePages = 0;
+  let subtotal = 0, serviceCount = 0, customizedSelections = 0, kitQuantity = 0;
+  let corporate = projectType === "corporate", extendedWebsite = false;
+  let minimumWebsitePages = 0, hasWebsite = false, hasPackage = false;
   const seen = new Set();
   for (const item of items) {
     const service = serviceCatalog.get(item?.id);
     const quantity = item?.quantity;
-    if (!service || seen.has(item.id) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+    if (!service || seen.has(item.id) || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20) {
       throw new Error("Invalid service or quantity");
     }
     seen.add(item.id);
     subtotal += service.price * 100 * quantity;
+    serviceCount += quantity;
     corporate ||= Boolean(service.corporate);
-    kit ||= Boolean(service.kit);
+    const isPackage = item.id.startsWith("b:");
+    hasPackage ||= isPackage;
+    if (service.kit) kitQuantity += quantity;
+    if (!isPackage && !service.kit) customizedSelections += quantity;
     extendedWebsite ||= Boolean(service.extendedWebsite);
+    if (service.websitePages) hasWebsite = true;
     minimumWebsitePages += (service.websitePages ?? 0) * quantity;
   }
 
-  const websitePages = minimumWebsitePages ? Math.max(pageCount ?? 0, minimumWebsitePages) : 0;
-  let hours = 24;
-  let laborTier = "individual";
-  if (extendedWebsite || websitePages > 3) {
-    hours = 100;
-    laborTier = "extended-website";
-  } else if (corporate || websitePages > 0) {
-    hours = 72;
-    laborTier = corporate ? "corporate" : "landing-pages";
-  } else if (kit) {
+  const websitePages = hasWebsite ? Math.max(pageCount ?? 0, minimumWebsitePages) : 0;
+  const multiCustomized = customizedSelections > 1;
+  const detailedCorporate = corporate && (multiCustomized || kitQuantity > 0 || extendedWebsite);
+  let hours = 0, laborTier = "package-or-kit";
+  if (corporate) {
+    hours = detailedCorporate ? 96 : 72;
+    laborTier = detailedCorporate ? "detailed-corporate" : "corporate";
+  } else if (websitePages > 3 || extendedWebsite) {
     hours = 48;
-    laborTier = "simple-kit";
+    laborTier = "extended-website";
+  } else if (websitePages > 0) {
+    hours = 24;
+    laborTier = "website-1-to-3";
+  } else if (customizedSelections >= 7 || (customizedSelections > 0 && (hasPackage || kitQuantity > 0))) {
+    hours = 14;
+    laborTier = "multi-service";
+  } else if (customizedSelections > 2) {
+    hours = 6;
+    laborTier = "up-to-six-services";
+  } else if (customizedSelections > 0) {
+    hours = customizedSelections;
+    laborTier = "simple";
   }
-
-  const deposit = Math.round(subtotal * 35 / 100);
-  const hourlyRate = 10_000;
-  const labor = hours * hourlyRate;
+  // Packages and kits never attract hourly labor by themselves.
+  const rawLabor = hours * HOURLY_CENTS;
+  const labor = corporate ? rawLabor : Math.min(rawLabor, subtotal * LABOR_CAP_MULTIPLIER);
+  const brandingFee = kitQuantity * BRANDING_DEPOSIT_CENTS;
+  const grossTotal = subtotal + labor + brandingFee;
+  const payInFull = grossTotal <= FULL_PAYMENT_THRESHOLD;
+  const baseDeposit = payInFull ? 0 : percent(subtotal, 35);
+  // The 65% labor rule applies to ordinary work. Corporate and multi-site
+  // projects require their selected 72/96 hours upfront.
+  const upfrontLaborBeforeDiscount = payInFull ? 0 : percent(labor, corporate ? 100 : 65);
+  const discountEligible = !payInFull && grossTotal >= 200000 &&
+    (multiCustomized || websitePages > 3);
+  const discount = discountEligible ? percent(upfrontLaborBeforeDiscount, DISCOUNT_PERCENT) : 0;
+  const minimumTotal = grossTotal - discount;
+  const initial = payInFull ? minimumTotal :
+    Math.min(minimumTotal, baseDeposit + upfrontLaborBeforeDiscount - discount + brandingFee);
   return {
-    currency: "USD",
-    subtotal,
-    structured: true,
-    corporate,
-    minimumWebsitePages,
-    websitePages,
-    laborTier,
-    hours,
-    hourlyRate,
-    labor,
-    deposit,
-    initial: deposit + labor,
-    remaining: subtotal - deposit,
-    minimumTotal: subtotal + labor
+    currency: "USD", subtotal, structured: true, corporate,
+    minimumWebsitePages, websitePages, laborTier, hours, hourlyRate: HOURLY_CENTS,
+    labor, brandingFee, baseDeposit, upfrontLabor: upfrontLaborBeforeDiscount - discount,
+    discount, discountEligible, payInFull, deposit: baseDeposit,
+    initial, remaining: minimumTotal - initial, minimumTotal,
+    includedHours: hours, additionalBillableHourlyRate: HOURLY_CENTS
   };
 }
