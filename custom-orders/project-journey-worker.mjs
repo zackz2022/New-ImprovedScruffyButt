@@ -10,6 +10,8 @@ const commonHeaders = {
   "X-Content-Type-Options":"nosniff",
   "X-Robots-Tag":"noindex, nofollow",
   "Referrer-Policy":"no-referrer",
+  "Strict-Transport-Security":"max-age=31536000; includeSubDomains",
+  "Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=()",
   "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'"
 };
 const hex = bytes => [...bytes].map(x => x.toString(16).padStart(2,"0")).join("");
@@ -70,7 +72,7 @@ async function turnstile(token,request,env) {
   } catch {return false;}
 }
 async function emailViaResend(env,to,subject,html,idempotencyKey) {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM || !env.JOURNEY_ENABLE_OUTBOUND) throw Error("Email disabled");
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM || env.JOURNEY_ENABLE_OUTBOUND !== "true") throw Error("Email disabled");
   const resp=await fetch("https://api.resend.com/emails",{
     method:"POST",headers:{
       "Authorization":"Bearer "+env.RESEND_API_KEY,
@@ -87,11 +89,12 @@ async function emailViaResend(env,to,subject,html,idempotencyKey) {
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
-async function limitAccess(db,request,lookup) {
+async function limitAccess(db,request,lookup,env,seconds=60) {
+  if (!env.JOURNEY_RATE_LIMIT_SALT || env.JOURNEY_RATE_LIMIT_SALT.length < 32) return false;
   const ip=request.headers.get("CF-Connecting-IP")||"unknown";
-  const hash=await sha(ip+"|"+lookup);
+  const hash=await sha(env.JOURNEY_RATE_LIMIT_SALT+"|"+ip+"|"+lookup);
   const now=new Date();
-  const until=new Date(now.getTime()+60*1000).toISOString();
+  const until=new Date(now.getTime()+seconds*1000).toISOString();
   const time=now.toISOString();
   // The unique insert + conditional update works even if two workers race for one key.
   const inserted=await db.prepare(
@@ -139,6 +142,7 @@ async function intake(request,env) {
       !description||description.length>limits.description||
       (date && !/^\d{4}-\d{2}-\d{2}$/.test(date))||
       !/^[a-f0-9-]{36}$/i.test(key)) return invalid(400,request,env);
+  if (!(await limitAccess(env.JOURNEY_DB,request,"intake-ip",env,15))) return invalid(429,request,env);
   if (!(await turnstile(data.turnstileToken,request,env))) return invalid(403,request,env);
   const timestamp=new Date().toISOString();
   const fingerprint=await sha(key+"|"+email);
@@ -196,8 +200,9 @@ async function requestAccess(request,env) {
   const po=clean(data.purchaseOrder).toUpperCase();
   const email=clean(data.email).toLowerCase();
   if (!/^[A-Z0-9_-]{4,80}$/.test(po)||!emailOK(email)) return invalid(400,request,env);
+  if (!(await limitAccess(env.JOURNEY_DB,request,"access-ip",env,15))) return response({message:genericAccess},200,request,env);
   if (!(await turnstile(data.turnstileToken,request,env))) return invalid(403,request,env);
-  const allowed=await limitAccess(env.JOURNEY_DB,request,po+"|"+email);
+  const allowed=await limitAccess(env.JOURNEY_DB,request,"access-"+po+"|"+email,env,120);
   if (!allowed) return response({message:genericAccess},200,request,env);
   const order=await env.JOURNEY_DB.prepare(
     "SELECT id,purchase_order FROM journey_orders WHERE purchase_order=? AND client_email_normalized=?"
@@ -237,6 +242,8 @@ async function status(request,env) {
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
+    if (!env.JOURNEY_ALLOWED_ORIGIN || !env.JOURNEY_ALLOWED_ORIGIN.startsWith("https://")) return invalid(503,request,env);
+    if (request.method==="POST" && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
     if (origin && origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
     if (url.pathname.startsWith("/api/project-journey/") && request.method==="OPTIONS") {
       if (origin!==env.JOURNEY_ALLOWED_ORIGIN) return invalid(403,request,env);
