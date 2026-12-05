@@ -3,9 +3,9 @@ import {PDFDocument} from "pdf-lib";
 import {approvedAgreementManifest,assertManifestMatches} from "./agreement-manifest.mjs";
 import {assembleAuthenticatedPacket} from "./packet-handoff.mjs";
 
-async function samplePdf() {
+async function samplePdf(width=612) {
   const doc=await PDFDocument.create();
-  doc.addPage([612,792]);
+  doc.addPage([width,792]);
   return new Uint8Array(await doc.save());
 }
 const sections13=await samplePdf();
@@ -43,7 +43,7 @@ await assert.rejects(assembleAuthenticatedPacket({
 }),/do not match invitation/);
 await assert.rejects(assembleAuthenticatedPacket({
   invitedManifestSha256:approved.hash,payload,
-  ownerApprovedDocuments:{...source,section4:await samplePdf()}
+  ownerApprovedDocuments:{...source,section4:await samplePdf(613)}
 }),/do not match invitation/);
 await assert.rejects(assembleAuthenticatedPacket({
   invitedManifestSha256:approved.hash,payload:{...payload,ai:"no"},
