@@ -89,11 +89,12 @@ export async function admitWebsiteSubmission(storage,{
 // same server-side submission ID and exact accepted timestamp. Never release
 // an already persisted order based on a browser assertion.
 export async function releaseUnpersistedSubmission(storage,{
- submissionId,acceptedAt,persistenceFailed=false,projectHash=null
+ submissionId,acceptedAt,persistenceFailed=false,projectHash=null,idempotencyHash=null
 }={}){
  if(!KEY.test(submissionId||"")||!Number.isFinite(Date.parse(acceptedAt))||
     persistenceFailed!==true||
-    (projectHash!==null&&!DIGEST.test(projectHash)))
+    (projectHash!==null&&!DIGEST.test(projectHash))||
+    (idempotencyHash!==null&&!DIGEST.test(idempotencyHash)))
   throw new TypeError("Verified rollback required");
  const at=Date.parse(acceptedAt);
  return storage.transaction(async tx=>{
@@ -106,6 +107,13 @@ export async function releaseUnpersistedSubmission(storage,{
      e.at===at&&e.hash===projectHash));
    if(filtered.length!==recent.length)
     await tx.put("recent-project-fingerprints",filtered);
+  }
+  if(idempotencyHash){
+   const keys=(await tx.get("recent-idempotency-keys"))||[];
+   const updated=keys.filter(e=>!(e.id===submissionId&&e.at===at&&
+    e.hash===idempotencyHash));
+   if(updated.length!==keys.length)
+    await tx.put("recent-idempotency-keys",updated);
   }
   return {released:next.length!==entries.length};
  });
