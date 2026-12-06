@@ -1,55 +1,20 @@
-// A small ZIP writer for the already-compressed, bounded sandbox delivery files.
-export function buildSandboxDeliveryArchive(entries) {
-  const encoder = new TextEncoder();
-  const local = [], central = [];
-  let offset = 0, directoryLength = 0;
-  for (const [name, bytes] of entries) {
-    const filename = encoder.encode(name);
-    let crc = 0xffffffff;
-    for (const value of bytes) {
-      crc ^= value;
-      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-    crc = (crc ^ 0xffffffff) >>> 0;
-    const header = new Uint8Array(30 + filename.length);
-    const h = new DataView(header.buffer);
-    h.setUint32(0, 0x04034b50, true);
-    h.setUint16(4, 20, true);
-    h.setUint16(12, 33, true);
-    h.setUint32(14, crc, true);
-    h.setUint32(18, bytes.length, true);
-    h.setUint32(22, bytes.length, true);
-    h.setUint16(26, filename.length, true);
-    header.set(filename, 30);
-    local.push(header, bytes);
-    const record = new Uint8Array(46 + filename.length);
-    const c = new DataView(record.buffer);
-    c.setUint32(0, 0x02014b50, true);
-    c.setUint16(4, 20, true);
-    c.setUint16(6, 20, true);
-    c.setUint16(14, 33, true);
-    c.setUint32(16, crc, true);
-    c.setUint32(20, bytes.length, true);
-    c.setUint32(24, bytes.length, true);
-    c.setUint16(28, filename.length, true);
-    c.setUint32(42, offset, true);
-    record.set(filename, 46);
-    central.push(record);
-    offset += header.length + bytes.length;
-    directoryLength += record.length;
-  }
-  const footer = new Uint8Array(22);
-  const end = new DataView(footer.buffer);
-  end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, entries.length, true);
-  end.setUint16(10, entries.length, true);
-  end.setUint32(12, directoryLength, true);
-  end.setUint32(16, offset, true);
-  const archive = new Uint8Array(offset + directoryLength + footer.length);
-  let current = 0;
-  for (const part of [...local, ...central, footer]) {
-    archive.set(part, current);
-    current += part.length;
-  }
-  return archive;
+import zip from "./vendor/zip-core.worker.mjs";
+
+// WinZip AES-256. The archive download is also restricted by Cloudflare Access.
+export async function buildSandboxDeliveryArchive(entries,password) {
+  if(!password)throw Error("Delivery archive password is required");
+  const writer=new zip.ZipWriter(new zip.Uint8ArrayWriter(),{
+    password,encryptionStrength:3,level:0,useWebWorkers:false
+  });
+  for(const [name,bytes] of entries)await writer.add(name,new zip.Uint8ArrayReader(bytes));
+  return writer.close();
+}
+
+export function sandboxDeliveryGraphic(purchaseOrder){
+  return new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">'+
+    '<rect width="960" height="540" fill="#241124"/><circle cx="807" cy="165" r="97" fill="#ed4398"/>'+
+    '<path d="M0 441L960 235V540H0Z" fill="#ffc85c"/>'+
+    '<text x="72" y="205" font-size="36" fill="#ffc85c" font-family="sans-serif">Scruffy Butt Digital Designs</text>'+
+    '<text x="72" y="269" font-size="45" fill="white" font-family="sans-serif">Sandbox delivery sample</text>'+
+    '<text x="72" y="326" font-size="24" fill="white" font-family="monospace">'+purchaseOrder+'</text></svg>\n');
 }

@@ -1,7 +1,7 @@
 import { buildCopyrightTransferDraft, prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
 import { buildCopyrightPreviewPdf, renderCopyrightSignaturePreview } from "./copyright-signature-preview.mjs";
 import { renderCopyrightSigningPage } from "./copyright-signing-page.mjs";
-import { buildSandboxDeliveryArchive } from "./sandbox-delivery-archive.mjs";
+import { buildSandboxDeliveryArchive, sandboxDeliveryGraphic } from "./sandbox-delivery-archive.mjs";
 import signingPdfLibrary from "./vendor/pdf-lib.worker.mjs";
 import { matchPayPalInvoiceAmounts, paypalUsdCents as nativeCents, verifyNativePaidInvoice } from "./native-payment-proof.mjs";
 
@@ -440,7 +440,8 @@ async function emailViaResend(env,to,subject,html,idempotencyKey,smoke=false) {
   const copyrightDelivery=smoke&&sandboxCopyrightSigningEnabled(env)&&(
     (to===env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL&&
       [copyrightInvitationSubject,copyrightProjectDeliverySubject].some(label=>subject===label(env.JOURNEY_SANDBOX_COPYRIGHT_PO)))||
-    (to===env.JOURNEY_ALLOWED_OWNER_EMAIL&&subject===copyrightCountersignSubject(env.JOURNEY_SANDBOX_COPYRIGHT_PO)));
+    (to===env.JOURNEY_ALLOWED_OWNER_EMAIL&&[copyrightCountersignSubject,projectDownloadVerifiedSubject]
+      .some(label=>subject===label(env.JOURNEY_SANDBOX_COPYRIGHT_PO))));
   if (!env.RESEND_API_KEY || !env.RESEND_FROM || (!sandboxDelivery&&!copyrightDelivery&&env.JOURNEY_ENABLE_OUTBOUND!=="true"))
     throw Error("Email disabled");
   const resp=await fetch("https://api.resend.com/emails",{
@@ -1477,8 +1478,9 @@ async function sandboxTrackingLookup(request,env,url) {
     "SELECT created_at FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
   ).bind(order.id,purchaseOrder).first();
   const closeout=sandboxCopyrightSigningEnabled(env)&&purchaseOrder===env.JOURNEY_SANDBOX_COPYRIGHT_PO?
-    await env.JOURNEY_DB.prepare("SELECT notice_delivered_at,confirmed_at FROM journey_sandbox_project_closeout "+
-      "WHERE order_id=? AND notice_id IS NOT NULL ORDER BY revision DESC LIMIT 1").bind(order.id).first():null;
+    await env.JOURNEY_DB.prepare("SELECT c.notice_delivered_at,c.confirmed_at,d.opened_at FROM journey_sandbox_project_closeout c "+
+      "LEFT JOIN journey_sandbox_delivery_download_evidence d ON d.order_id=c.order_id AND d.revision=c.revision "+
+      "WHERE c.order_id=? AND c.notice_id IS NOT NULL ORDER BY c.revision DESC LIMIT 1").bind(order.id).first():null;
   return response({purchaseOrder,displayName:order.client_name,stage:order.stage,
     tasks:[
       {stage:"request",title:"Request received",detail:"The project request is on file and has a purchase order number.",completedAt:order.created_at},
@@ -1488,6 +1490,7 @@ async function sandboxTrackingLookup(request,env,url) {
       ...(invoiceReview?[{stage:"invoice",title:"Invoice review draft saved",
         detail:"The agreed work and approved extras are listed for invoice review.",completedAt:invoiceReview.created_at}]:[]),
       ...(closeout?[{stage:"delivery",title:"Delivery notice",detail:"The final files are available for download.",completedAt:closeout.notice_delivered_at},
+        {stage:"delivery",title:"Download verified",detail:"The client confirmed they opened the protected package.",completedAt:closeout.opened_at},
         {stage:"completed",title:"Delivery confirmed",detail:"The owner confirmed delivery.",completedAt:closeout.confirmed_at}]:[])
     ]},200,request,env);
 }
@@ -2486,6 +2489,7 @@ const copyrightOwnerPath="/__private/copyright-countersign";
 const copyrightInvitationSubject=po=>"[SANDBOX TEST] Sign copyright agreement — "+po;
 const copyrightCountersignSubject=po=>"[SANDBOX TEST] Countersign copyright agreement — "+po;
 const copyrightProjectDeliverySubject=po=>"[SANDBOX TEST] Project delivery ready — "+po;
+const projectDownloadVerifiedSubject=po=>"[SANDBOX TEST] Project download verified — "+po;
 const copyrightEmailId=/^[a-f0-9-]{36}$/i;
 
 function sandboxCopyrightSigningEnabled(env){
@@ -2526,13 +2530,16 @@ async function recordCopyrightSigningDelivery(env,event,eventId){
   const invitation=event?.subject===copyrightInvitationSubject(po);
   const ownerNotice=event?.subject===copyrightCountersignSubject(po);
   const projectDelivery=event?.subject===copyrightProjectDeliverySubject(po);
-  if(!invitation&&!ownerNotice&&!projectDelivery)return null;
-  const recipient=ownerNotice?env.JOURNEY_ALLOWED_OWNER_EMAIL:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL;
+  const downloadNotice=event?.subject===projectDownloadVerifiedSubject(po);
+  if(!invitation&&!ownerNotice&&!projectDelivery&&!downloadNotice)return null;
+  const recipient=ownerNotice||downloadNotice?env.JOURNEY_ALLOWED_OWNER_EMAIL:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL;
   if(!Array.isArray(event.to)||event.to.length!==1||clean(event.to[0]).toLowerCase()!==recipient?.toLowerCase()||
      !copyrightEmailId.test(event.email_id||""))return 200;
-  const table=projectDelivery?"journey_sandbox_project_closeout":"journey_sandbox_copyright_signing";
-  const messageColumn=projectDelivery?"notice_id":invitation?"invite_message_id":"countersign_message_id";
-  const deliveryColumn=projectDelivery?"notice_delivered_at":invitation?"invite_delivered_at":"countersign_delivered_at";
+  const table=downloadNotice?"journey_sandbox_delivery_download_evidence":
+    projectDelivery?"journey_sandbox_project_closeout":"journey_sandbox_copyright_signing";
+  const messageColumn=downloadNotice?"owner_notice_id":projectDelivery?"notice_id":invitation?"invite_message_id":"countersign_message_id";
+  const deliveryColumn=downloadNotice?"owner_notice_delivered_at":projectDelivery?"notice_delivered_at":
+    invitation?"invite_delivered_at":"countersign_delivered_at";
   const db=env.JOURNEY_DB;
   const row=await db.prepare("SELECT s.order_id,s.revision FROM "+table+" s JOIN journey_orders o "+
     "ON o.id=s.order_id WHERE o.purchase_order=? AND s."+messageColumn+"=?").bind(po,event.email_id).first();
@@ -2540,7 +2547,8 @@ async function recordCopyrightSigningDelivery(env,event,eventId){
   const stamp=new Date().toISOString();
   await db.batch([
     db.prepare("INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
-    "VALUES('resend',?,?,?,?, 'verified')").bind(eventId,stamp,projectDelivery?"sandbox.project-delivery.email.delivered":invitation?"sandbox.copyright-invite.email.delivered":
+      "VALUES('resend',?,?,?,?, 'verified')").bind(eventId,stamp,downloadNotice?"sandbox.project-download-verified.email.delivered":
+        projectDelivery?"sandbox.project-delivery.email.delivered":invitation?"sandbox.copyright-invite.email.delivered":
         "sandbox.copyright-countersign.email.delivered",row.order_id),
     db.prepare("UPDATE "+table+" SET "+deliveryColumn+"=COALESCE("+deliveryColumn+",?) "+
       "WHERE order_id=? AND revision=? AND "+messageColumn+"=?").bind(stamp,row.order_id,row.revision,event.email_id)
@@ -2629,6 +2637,10 @@ function sandboxCloseoutRecord(db,orderId,revision){
   return db.prepare("SELECT * FROM journey_sandbox_project_closeout WHERE order_id=? AND revision=?")
     .bind(orderId,revision).first();
 }
+function sandboxDownloadEvidence(db,orderId,revision){
+  return db.prepare("SELECT * FROM journey_sandbox_delivery_download_evidence WHERE order_id=? AND revision=?")
+    .bind(orderId,revision).first();
+}
 async function sandboxCloseoutArchive(env,record){
   const stored=await env.JOURNEY_PRIVATE_AGREEMENTS.get(record.archive_ref);
   if(!stored||stored.size<22||stored.size>5100000)return null;
@@ -2644,7 +2656,7 @@ async function syncSandboxDeliveryTask(env,draft,orderId,closeout){
   if(!env.ASANA_PAT||!/^\d+$/.test(parent)||!/^\d+$/.test(assignee||""))return null;
   const path="https://app.asana.com/api/1.0/tasks/"+parent+"/subtasks";
   const title="[SANDBOX TEST] Confirm project delivery | "+po;
-  const notes="The sandbox delivery package is ready. Confirm receipt and complete the project on the internal website. "+
+  const notes="The fictional client opened the encrypted delivery package. Confirm delivery and complete the project on the internal website. "+
     sandboxSigningUrl("owner",po);
   const db=env.JOURNEY_DB;
   let task=await findAsanaTask(env,new URL(path),title,notes,assignee);
@@ -2678,25 +2690,34 @@ async function releaseSandboxProject(env,draft,orderId,signed,closeout){
     if(evidence?.document_sha256!==signed.final_sha256||evidence.private_document_ref!==signed.final_ref)return false;
     const agreement=await readAndHashAgreement(env,evidence);
     if(!agreement)return false;
-    const artifact=encoder.encode("Scruffy Butt Digital Designs\nFictional sandbox deliverable for "+po+"\n");
+    const artifact=sandboxDeliveryGraphic(po);
+    const receiptCode=randomToken();
     const artifactSha256=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",artifact)));
     const manifest=encoder.encode(JSON.stringify({purchaseOrder:po,revision,sandbox:true,files:[
       {name:"signed-copyright-agreement.pdf",sha256:signed.final_sha256},
-      {name:"sandbox-project-delivery.txt",sha256:artifactSha256}
+      {name:"Graphics/sandbox-project-graphic.svg",sha256:artifactSha256}
     ]},null,2)+"\n");
-    const archive=buildSandboxDeliveryArchive([["signed-copyright-agreement.pdf",agreement],
-      ["sandbox-project-delivery.txt",artifact],["manifest.json",manifest]]);
+    const archive=await buildSandboxDeliveryArchive([["signed-copyright-agreement.pdf",agreement],
+      ["Graphics/sandbox-project-graphic.svg",artifact],["manifest.json",manifest],
+      ["download-receipt.txt",encoder.encode(receiptCode+"\n")]],po);
     const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",archive)));
     const ref="sandbox/"+po+"/revision-"+revision+"/delivery/"+digest+".zip";
     await env.JOURNEY_PRIVATE_AGREEMENTS.put(ref,archive,{httpMetadata:{contentType:"application/zip"},
       customMetadata:{sha256:digest,purchaseOrder:po}});
-    await db.prepare("INSERT OR IGNORE INTO journey_sandbox_project_closeout "+
-      "(order_id,revision,agreement_sha256,archive_sha256,archive_ref,prepared_at) VALUES (?,?,?,?,?,?)")
-      .bind(orderId,revision,signed.final_sha256,digest,ref,new Date().toISOString()).run();
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO journey_sandbox_project_closeout "+
+        "(order_id,revision,agreement_sha256,archive_sha256,archive_ref,prepared_at) VALUES (?,?,?,?,?,?)")
+        .bind(orderId,revision,signed.final_sha256,digest,ref,new Date().toISOString()),
+      db.prepare("INSERT OR IGNORE INTO journey_sandbox_delivery_download_evidence "+
+        "(order_id,revision,archive_sha256,receipt_sha256) SELECT order_id,revision,archive_sha256,? "+
+        "FROM journey_sandbox_project_closeout WHERE order_id=? AND revision=? AND archive_sha256=?")
+        .bind(await sha(receiptCode),orderId,revision,digest)
+    ]);
     closeout=await sandboxCloseoutRecord(db,orderId,revision);
   }
   if(closeout.agreement_sha256!==signed.final_sha256||!await sandboxCloseoutArchive(env,closeout))return false;
-  if(!await syncSandboxDeliveryTask(env,draft,orderId,closeout))return false;
+  const transfer=await sandboxDownloadEvidence(db,orderId,revision);
+  if(transfer?.archive_sha256!==closeout.archive_sha256)return false;
   if(closeout.notice_id)return true;
   const url=sandboxSigningUrl("client",po);
   const notice=await emailViaResend(env,env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL,copyrightProjectDeliverySubject(po),
@@ -2711,6 +2732,20 @@ async function releaseSandboxProject(env,draft,orderId,signed,closeout){
       "AND EXISTS (SELECT 1 FROM journey_sandbox_project_closeout WHERE order_id=? AND revision=? AND notice_id=?)")
       .bind(stamp,orderId,orderId,revision,notice)
   ]);
+  return true;
+}
+
+async function notifySandboxVerifiedDownload(env,draft,orderId,closeout,transfer){
+  if(!transfer?.opened_at||!await syncSandboxDeliveryTask(env,draft,orderId,closeout))return false;
+  if(transfer.owner_notice_id)return true;
+  const po=draft.purchaseOrder;
+  const message=await emailViaResend(env,env.JOURNEY_ALLOWED_OWNER_EMAIL,projectDownloadVerifiedSubject(po),
+    '<p>The fictional client opened the protected archive. <a href="'+escapeHtml(sandboxSigningUrl("owner",po))+
+    '">Review and confirm delivery</a>.</p>',"sandbox-project-download-verified-"+po+"-"+draft.revision,true);
+  if(!copyrightEmailId.test(message||""))return false;
+  await env.JOURNEY_DB.prepare("UPDATE journey_sandbox_delivery_download_evidence SET owner_notice_id=? "+
+    "WHERE order_id=? AND revision=? AND owner_notice_id IS NULL")
+    .bind(message,orderId,draft.revision).run();
   return true;
 }
 
@@ -2759,6 +2794,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
     .bind(order.id,revision).first();
   let row=await select();
   const closeout=row?.final_ref?await sandboxCloseoutRecord(db,order.id,revision):null;
+  const transfer=closeout?await sandboxDownloadEvidence(db,order.id,revision):null;
   const now=new Date(), stamp=now.toISOString(), owner=role==="owner";
   const url=new URL(request.url);
   if(row&&(row.draft_sha256!==draftHash||row.client_email!==client))return invalid(409,request,env);
@@ -2767,9 +2803,11 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   const scope="copyright-signing:"+role+":"+po+":"+draftHash;
   const format=url.searchParams.get("format");
   if(format!==null){
-    if(request.method==="GET"&&format==="delivery"&&closeout?.notice_id&&(owner||deliveryAccess)){
+    if(request.method==="GET"&&format==="delivery"&&closeout?.notice_id&&transfer?.archive_sha256===closeout.archive_sha256&&(owner||deliveryAccess)){
       const archive=await sandboxCloseoutArchive(env,closeout);
       if(!archive)return invalid(503,request,env);
+      if(!owner)await db.prepare("UPDATE journey_sandbox_delivery_download_evidence SET served_at=COALESCE(served_at,?) "+
+        "WHERE order_id=? AND revision=? AND archive_sha256=?").bind(stamp,order.id,revision,closeout.archive_sha256).run();
       return new Response(archive,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/zip",
         "Content-Disposition":'attachment; filename="'+po+'-sandbox-delivery.zip"'}});
     }
@@ -2810,7 +2848,18 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
       }else if(owner&&form.action==="release"&&row?.final_ref&&row.asana_completed){
         if(!await releaseSandboxProject(env,draft,order.id,row,closeout))
           return problem("The package release is pending. Reload and retry the delivery handoff.",503);
-      }else if(owner&&form.action==="confirm-delivery"&&closeout?.notice_delivered_at){
+      }else if(!owner&&form.action==="verify-download"&&deliveryAccess&&transfer?.served_at){
+        const receipt=clean(form.receipt);
+        if(!/^[A-Za-z0-9_-]{43}$/.test(receipt)||await sha(receipt)!==transfer.receipt_sha256)
+          return problem("Enter the receipt code inside download-receipt.txt in the unlocked ZIP.",400);
+        await db.prepare("UPDATE journey_sandbox_delivery_download_evidence SET opened_at=?,opened_by=? "+
+          "WHERE order_id=? AND revision=? AND archive_sha256=? AND served_at IS NOT NULL AND opened_at IS NULL")
+          .bind(stamp,actor,order.id,revision,closeout.archive_sha256).run();
+        await notifySandboxVerifiedDownload(env,draft,order.id,closeout,await sandboxDownloadEvidence(db,order.id,revision)).catch(()=>{});
+      }else if(owner&&form.action==="retry-download-notice"&&transfer?.opened_at){
+        if(!await notifySandboxVerifiedDownload(env,draft,order.id,closeout,transfer))
+          return problem("Download was verified. Retry the owner notification handoff.",503);
+      }else if(owner&&form.action==="confirm-delivery"&&closeout?.notice_delivered_at&&transfer?.opened_at&&transfer.owner_notice_id){
         if(!await confirmSandboxProjectDelivery(env,draft,order.id,closeout,actor))
           return problem("Reload to check the saved delivery confirmation and retry the Asana handoff.",503);
       }else if(owner&&form.action==="notify"&&row?.client_signature){
@@ -2845,13 +2894,16 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
     row?.client_signature?null:"sign";
   if(owner&&row?.final_ref&&row.asana_completed){
     if(!closeout?.notice_id)action="release";
-    else if(closeout.notice_delivered_at&&!closeout.asana_completed)action="confirm-delivery";
+    else if(transfer?.opened_at&&!transfer.owner_notice_id)action="retry-download-notice";
+    else if(closeout.notice_delivered_at&&transfer?.owner_notice_id&&!closeout.asana_completed)action="confirm-delivery";
   }
+  if(!owner&&deliveryAccess&&!transfer?.opened_at)action="verify-download";
   const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
   if(!csrf)return invalid(503,request,env);
   const nonce=crypto.randomUUID().replace(/-/g,"");
   return new Response(renderCopyrightSigningPage({role,purchaseOrder:po,nonce,csrf,action,state,
     deliveryAvailable:owner?!!closeout?.notice_id:deliveryAccess,deliveryNotified:!!closeout?.notice_delivered_at,
+    downloadServed:!!transfer?.served_at,downloadVerified:!!transfer?.opened_at,
     deliveryConfirmed:!!closeout?.confirmed_at,deliveryAsanaCompleted:!!closeout?.asana_completed,
     invitationDelivered:!!row?.invite_delivered_at,ownerNoticeDelivered:!!row?.countersign_delivered_at}),{headers:{
     ...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",

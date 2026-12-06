@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import zip from "./vendor/zip-core.worker.mjs";
 import worker from "./sandbox-tracking-preview.mjs";
 
 const origin = "https://journey-sandbox.scruffybuttdigitaldesigns.com",
@@ -33,6 +34,7 @@ for (const filename of [
   "0013_sandbox_copyright_approval_versions",
   "0014_sandbox_copyright_signing",
   "0015_sandbox_project_closeout",
+  "0016_sandbox_delivery_download_evidence",
 ]) {
   db.exec(
     readFileSync(
@@ -147,6 +149,7 @@ const clientEmail = "fictional-client@example.test";
 const inviteId = "71111111-0111-4111-8111-111111111111";
 const ownerNoticeId = "72222222-0222-4222-8222-222222222222";
 const deliveryNoticeId = "73333333-0333-4333-8333-333333333333";
+const downloadNoticeId = "74444444-0444-4444-8444-444444444444";
 const signingNotices = [];
 let countersignTask, deliveryTask;
 const completedTasks=[];
@@ -162,6 +165,10 @@ globalThis.fetch = async (url, options) => {
     if (notice.subject==="[SANDBOX TEST] Project delivery ready — "+po){
       signingNotices.push(notice);
       return Response.json({id:deliveryNoticeId});
+    }
+    if (notice.subject==="[SANDBOX TEST] Project download verified — "+po){
+      signingNotices.push(notice);
+      return Response.json({id:downloadNoticeId});
     }
     if (notice.subject.includes("copyright agreement")) {
       signingNotices.push(notice);
@@ -622,19 +629,26 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal(delivered.status,200);
   assert.equal(delivered.headers.get("Content-Type"),"application/zip");
   const archive=Buffer.from(await delivered.arrayBuffer());
+  const reader=new zip.ZipReader(new zip.Uint8ArrayReader(archive),{useWebWorkers:false});
+  const zipFiles=await reader.getEntries();
+  assert.ok(zipFiles.every(file=>file.encrypted));
+  await assert.rejects(zipFiles[0].getData(new zip.Uint8ArrayWriter(),{password:"wrong-password"}),/password/i);
   const entries=new Map();
-  for(let offset=0;archive.readUInt32LE(offset)===0x04034b50;){
-    const size=archive.readUInt32LE(offset+18);
-    const nameLength=archive.readUInt16LE(offset+26);
-    const name=archive.toString("ascii",offset+30,offset+30+nameLength);
-    offset+=30+nameLength;
-    entries.set(name,archive.subarray(offset,offset+size));
-    offset+=size;
-  }
+  for(const file of zipFiles)entries.set(file.filename,Buffer.from(await file.getData(new zip.Uint8ArrayWriter(),{password:po})));
+  await reader.close();
   assert.deepEqual(entries.get("signed-copyright-agreement.pdf"),finalCopy);
   const manifest=JSON.parse(entries.get("manifest.json"));
   assert.equal(manifest.purchaseOrder,po);
   for(const file of manifest.files)assert.equal(file.sha256,fixture(entries.get(file.name)));
+  assert.equal(deliveryTask,undefined);
+  const downloadCsrf=await signingCsrf(clientPath,"verify-download",clientHeaders);
+  const receipt=entries.get("download-receipt.txt").toString().trim();
+  assert.equal((await signingPost(clientPath,clientHeaders,{action:"verify-download",csrf:downloadCsrf,receipt:"bad"})).status,400);
+  assert.equal((await signingPost(clientPath,clientHeaders,{action:"verify-download",csrf:downloadCsrf,receipt})).status,200);
+  assert.equal(db.prepare("SELECT receipt_sha256 FROM journey_sandbox_delivery_download_evidence").get().receipt_sha256,fixture(receipt));
+  assert.equal(deliveryTask.gid,"2020");
+  assert.deepEqual(signingNotices[3].to,[email]);
+  assert.equal((await deliveredSigningNotice(downloadNoticeId,email,signingNotices[3].subject,"msg_fictionalDownloadNotice")).status,200);
   assert.equal((await signingPost(ownerSigningPath,clientHeaders,{action:"confirm-delivery",csrf:clientCsrf})).status,403);
   const confirmCsrf=await signingCsrf(ownerSigningPath,"confirm-delivery");
   const confirmAction={action:"confirm-delivery",csrf:confirmCsrf};

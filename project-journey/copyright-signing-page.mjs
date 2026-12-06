@@ -62,6 +62,11 @@ function bindSigningPage(action, csrf) {
       body.consent = form.elements["consent"].checked;
       body.strokes = strokes;
     }
+    if(action === "verify-download") {
+      const form = document.querySelector("form");
+      if(!form.reportValidity())return;
+      body.receipt=form.elements["receipt"].value.trim();
+    }
     button.disabled = true;
     status.textContent = "Saving…";
     try {
@@ -84,7 +89,7 @@ function bindSigningPage(action, csrf) {
 }
 
 export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, action, state, invitationDelivered, ownerNoticeDelivered,
-  deliveryAvailable, deliveryNotified, deliveryConfirmed, deliveryAsanaCompleted}) {
+  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted}) {
   const owner = role === "owner";
   const showSignature = action === "sign";
   const route = owner ? "copyright-countersign" : "copyright-sign";
@@ -102,16 +107,22 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
   const label = {
     invite:"Send sandbox signing invitation", sign:owner?"Save countersignature":"Save client signature",
     notify:"Retry countersign notifications", file:"Retry filing and Asana update",
-    release:"Release sandbox delivery package", "confirm-delivery":deliveryConfirmed?"Retry Asana closeout":"Confirm delivery and complete project"
+    release:"Release sandbox delivery package", "confirm-delivery":deliveryConfirmed?"Retry Asana closeout":"Confirm delivery and complete project",
+    "verify-download":"Verify opened delivery ZIP", "retry-download-notice":"Retry owner completion notice"
   };
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sandbox copyright signing</title>
     <style>body{max-width:46rem;margin:2rem auto;padding:0 1rem;background:#18121b;color:#fff;font:1rem/1.6 system-ui,sans-serif}a{color:#ffb8df}canvas{background:white;width:100%;aspect-ratio:32/9;display:block;touch-action:none}button,input{font:inherit}button{min-height:44px;margin:.5rem 0}fieldset{min-width:0}input[type=text]{display:block;max-width:100%;padding:.3rem}</style>
     </head><body><main><h1>Copyright Transfer Agreement</h1><p>Sandbox · ${purchaseOrder}</p>
     <p>${statuses[state]}</p><p><a href="${url}&amp;format=copy" target="_blank" rel="noopener">Open PDF signing copy</a></p>
-    ${deliveryAvailable ? `<h2>Project delivery</h2><p><a href="${url}&amp;format=delivery">Download sandbox delivery ZIP</a></p>` : ""}
+    ${deliveryAvailable ? `<h2>Project delivery</h2><p><a href="${url}&amp;format=delivery">Download encrypted sandbox delivery ZIP</a></p>` : ""}
+    ${action === "verify-download" ? `<p>Unlock the ZIP with your purchase order number. Open download-receipt.txt and enter the code below.</p>
+      <form><label>Download receipt code<input name="receipt" type="text" required maxlength="43" autocomplete="off" spellcheck="false"></label></form>` : ""}
     ${owner && deliveryAvailable && !deliveryNotified ? "<p>Resend accepted the delivery notice. Waiting for delivery confirmation.</p>" : ""}
-    ${owner && deliveryNotified && !deliveryConfirmed ? "<p>Resend confirmed the email arrived. Confirm delivery after you verify the package was received.</p>" : ""}
+    ${owner && deliveryNotified && !downloadVerified ? (downloadServed?
+      "<p>The ZIP was sent to the client’s browser. Waiting for proof it was opened.</p>":
+      "<p>Resend confirmed the email arrived. Waiting for the client to open the encrypted ZIP.</p>") : ""}
+    ${downloadVerified ? "<p>The client verified they opened the encrypted ZIP.</p>" : ""}
     ${deliveryConfirmed ? (deliveryAsanaCompleted ? "<p>Delivery confirmed. The project and Asana closeout are complete.</p>" :
       "<p>Delivery confirmed. The Asana closeout is pending.</p>") : ""}
     ${owner && state === "clientSigned" ? '<p>Saving your signature also files the completed PDF.</p>'+
