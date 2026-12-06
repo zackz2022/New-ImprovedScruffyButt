@@ -1,5 +1,6 @@
 import catalog from "./catalog.json" with { type: "json" };
 import { priceCheckout } from "./pricing.js";
+import { reviewReasons, savePendingReview } from "./custom-orders/pricing-review.mjs";
 
 const paypalBase = "https://api-m.sandbox.paypal.com";
 const money = cents => (cents / 100).toFixed(2);
@@ -269,6 +270,21 @@ export default {
         calculated = priceCheckout(catalog, body?.items);
       } catch (error) {
         throw new CheckoutError(error.message);
+      }
+      const reasons = reviewReasons(catalog, calculated.selections);
+      if (reasons.length) {
+        validateRequestId(body.request_id);
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+          return reply({ error: "A valid email is required for pricing review.", reviewRequired: true }, 409);
+        if (!env.PRICING_REVIEW_DB)
+          return reply({ error: "Pricing review is temporarily unavailable. No payment has been collected.", reviewRequired: true }, 503);
+        const review = await savePendingReview(env.PRICING_REVIEW_DB, {
+          submissionKey: "checkout:" + body.request_id, clientEmail: email, calculated, reasons
+        });
+        // Fail closed until authenticated approval and customer confirmation are implemented.
+        return reply({ reviewRequired: true, reviewId: review.reviewId, status: review.status,
+          message: "Your cart is awaiting pricing review. No payment has been collected." }, 202);
       }
       return reply(await startCheckout(env, body, calculated));
     } catch (error) {
