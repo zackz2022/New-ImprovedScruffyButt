@@ -29,6 +29,7 @@ for (const filename of [
   "0010_verified_invoice_gratuity",
   "0011_sandbox_asana_payment_handoffs",
   "0012_sandbox_copyright_approvals",
+  "0013_sandbox_copyright_approval_versions",
 ]) {
   db.exec(
     readFileSync(
@@ -421,20 +422,28 @@ assert.equal((await approveCopyright(draftCsrf,"null")).status,403);
 assert.equal((await approveCopyright("bogus")).status,403);
 assert.deepEqual(await (await approveCopyright(draftCsrf)).json(),{approved:true,revision:1});
 assert.deepEqual(await (await approveCopyright(draftCsrf)).json(),{approved:true,revision:1});
-const approved = db.prepare("SELECT draft_sha256,draft_json,approved_by FROM journey_sandbox_copyright_approvals WHERE order_id=1").get();
+const approved = db.prepare("SELECT draft_sha256,draft_json,approved_by FROM journey_sandbox_copyright_approval_versions WHERE order_id=1").get();
 assert.equal(approved.approved_by,email);
 assert.equal(approved.draft_sha256,fixture(approved.draft_json));
 assert.equal(JSON.parse(approved.draft_json).paymentEvidenceSha256,sealed.provider_id);
 assert.equal(JSON.parse(approved.draft_json).asanaTaskGid,asaParent);
-assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_sandbox_copyright_approvals").get().count,1);
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_sandbox_copyright_approval_versions").get().count,1);
 assert.match(await (await copyrightReview()).text(),/Owner approval recorded for revision 1/);
+const priorDraft=JSON.stringify({...JSON.parse(approved.draft_json),
+  templateSha256:"ef7e30720688559d37132971ebb68928e9fccd57ae0631c55091deb7eba975e0"});
+db.prepare("INSERT INTO journey_sandbox_copyright_approvals VALUES (1,1,?,?,?,?,?)")
+  .run(iid,fixture(priorDraft),priorDraft,email,dt(1));
+db.prepare("DELETE FROM journey_sandbox_copyright_approval_versions WHERE order_id=1").run();
+assert.match(await (await copyrightReview()).text(),/Review and approve the corrected PDF/);
+assert.deepEqual(await (await approveCopyright(draftCsrf)).json(),{approved:true,revision:1});
+assert.equal(db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approvals WHERE order_id=1").get().draft_sha256,fixture(priorDraft));
 const originalQuote=db.prepare("SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=1").get().snapshot_json;
 const staleQuote=JSON.parse(originalQuote);
 staleQuote.lines[0].name="Changed scope";
 db.prepare("UPDATE journey_sandbox_invoice_reviews SET snapshot_json=? WHERE order_id=1").run(JSON.stringify(staleQuote));
 assert.match(await (await copyrightReview()).text(),/A new revision is required/);
 assert.equal((await approveCopyright(draftCsrf)).status,403);
-assert.equal(db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approvals WHERE order_id=1").get().draft_sha256,approved.draft_sha256);
+assert.equal(db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approval_versions WHERE order_id=1").get().draft_sha256,approved.draft_sha256);
 db.prepare("UPDATE journey_sandbox_invoice_reviews SET snapshot_json=? WHERE order_id=1").run(originalQuote);
 assert.ok(outbound.every(([host]) => ["api-m.sandbox.paypal.com", "app.asana.com"].includes(host)));
 

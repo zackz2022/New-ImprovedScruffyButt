@@ -2429,8 +2429,8 @@ async function ownerAgreementReview(request,env) {
 
 const sandboxCopyrightPdfAssets=Object.freeze({
   "preview-template":{
-    key:"sandbox/templates/copyright-transfer-ef7e3072.pdf", size:1217453, type:"application/pdf",
-    algorithm:"SHA-256", digest:"ef7e30720688559d37132971ebb68928e9fccd57ae0631c55091deb7eba975e0"
+    key:"sandbox/templates/copyright-transfer-c23a2a52.pdf", size:1225554, type:"application/pdf",
+    algorithm:"SHA-256", digest:"c23a2a52517692ff6a7018836ded7b878d3d63d3d79b1e1b694a05e356537327"
   },
   "preview-engine":{
     key:"sandbox/templates/pdf-lib-1.17.1.min.js", size:525099, type:"text/javascript; charset=utf-8",
@@ -2499,41 +2499,51 @@ async function sandboxCopyrightReview(request,env,order,release){
     const values=draft.values;
     const pdfFields={purchase_order:po,revision:values.revision,customer_name:values.customerName,
       request_date:values.initialRequestDate,requested_services:[...values.approvedServices,...values.addons].join(" · ")};
-    const snapshot=JSON.stringify({schema:"sandbox-copyright-draft-v1",purchaseOrder:po,revision:invoice.revision,
+    const draftRecord={schema:"sandbox-copyright-draft-v1",purchaseOrder:po,revision:invoice.revision,
       invoiceId:invoice.invoice_id,paymentEvidenceSha256:evidenceHash,asanaTaskGid:handoff.asana_task_gid,
-      templateSha256:sandboxCopyrightPdfAssets["preview-template"].digest,fields:pdfFields});
+      templateSha256:sandboxCopyrightPdfAssets["preview-template"].digest,fields:pdfFields};
+    const snapshot=JSON.stringify(draftRecord);
     const draftHash=await sha(snapshot);
+    // The previous approval can be superseded only when the PDF layout is the sole change.
+    const previousLayoutHash=await sha(JSON.stringify({...draftRecord,
+      templateSha256:"ef7e30720688559d37132971ebb68928e9fccd57ae0631c55091deb7eba975e0"}));
     const scope="copyright-draft-approval:"+po+":"+draftHash;
-    const getApproval=()=>db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approvals WHERE order_id=? AND revision=?")
+    const getApproval=()=>db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approval_versions WHERE order_id=? AND revision=?")
       .bind(order.id,invoice.revision).first();
+    const earlierApproval=await db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approvals WHERE order_id=? AND revision=?")
+      .bind(order.id,invoice.revision).first();
+    const incompatibleApproval=earlierApproval&&earlierApproval.draft_sha256!==previousLayoutHash;
     if(request.method==="POST"){
       if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
       const form=await readJson(request,512);
       if(!form||Object.keys(form).length!==2||form.decision!=="approve"||typeof form.csrf!=="string")
         return invalid(400,request,env);
       if(!await sandboxOwnerFormToken(request,env,form.csrf,scope))return invalid(403,request,env);
+      if(incompatibleApproval)return invalid(409,request,env);
       // The caller has already verified this exact Access assertion.
       const owner=jwtJson(request.headers.get("Cf-Access-Jwt-Assertion").split(".")[1]).email.toLowerCase();
       await db.prepare(
-        "INSERT OR IGNORE INTO journey_sandbox_copyright_approvals(order_id,revision,invoice_id,draft_sha256,draft_json,approved_by,approved_at) "+
+        "INSERT OR IGNORE INTO journey_sandbox_copyright_approval_versions(order_id,revision,invoice_id,draft_sha256,draft_json,approved_by,approved_at) "+
         "SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM journey_sandbox_invoice_reviews "+
-        "WHERE order_id=? AND purchase_order=? AND snapshot_json=?)"
+        "WHERE order_id=? AND purchase_order=? AND snapshot_json=?) AND NOT EXISTS ("+
+        "SELECT 1 FROM journey_sandbox_copyright_approvals WHERE order_id=? AND revision=? AND draft_sha256<>?)"
       ).bind(order.id,invoice.revision,invoice.invoice_id,draftHash,snapshot,owner,new Date().toISOString(),
-        order.id,po,row.snapshot_json).run();
+        order.id,po,row.snapshot_json,order.id,invoice.revision,previousLayoutHash).run();
       if((await getApproval())?.draft_sha256!==draftHash)return invalid(409,request,env);
       return response({approved:true,revision:invoice.revision},200,request,env);
     }
     const approval=await getApproval();
     let approvalMarkup;
-    if(approval){
-      approvalMarkup=approval.draft_sha256===draftHash
-        ?"<p>Owner approval recorded for revision "+safe(invoice.revision)+". The client signature is pending.</p>"
-        :"<p>This draft differs from the approved copy. A new revision is required before continuing.</p>";
+    if(incompatibleApproval||(approval&&approval.draft_sha256!==draftHash)){
+      approvalMarkup="<p>This draft differs from the approved copy. A new revision is required before continuing.</p>";
+    }else if(approval){
+      approvalMarkup="<p>Owner approval recorded for revision "+safe(invoice.revision)+". The client signature is pending.</p>";
     }else{
       const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
       if(!csrf)return invalid(503,request,env);
       approvalMarkup='<button type="button" id="copyright-draft-approve" data-csrf="'+safe(csrf)+'">'+
         'Approve sandbox draft for client signing</button><p id="copyright-approval-status" role="status"></p>';
+      if(earlierApproval)approvalMarkup="<p>The fillable fields were realigned. Review and approve the corrected PDF to continue.</p>"+approvalMarkup;
     }
     review='<h2>Draft for owner review</h2><dl>'+fields+'</dl>'+
       '<p>Confirm the covered work, rights holder, rights granted and excluded assets before approving a signing copy.</p>'+

@@ -85,6 +85,10 @@ export async function buildCopyrightPreviewPdf(library, template, fields, signat
     const field = form.getTextField(name);
     field.setText(String(value));
     field.updateAppearances(font);
+    if (name === "requested_services") {
+      field.setFontSize(10);
+      field.updateAppearances(font);
+    }
   }
 
   for (const [name, value] of Object.entries(fields)) if (value) fill(name, value);
