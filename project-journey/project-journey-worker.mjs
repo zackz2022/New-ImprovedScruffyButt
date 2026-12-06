@@ -2487,7 +2487,7 @@ function sandboxCopyrightSigningEnabled(env){
     env.JOURNEY_ENABLE_ASANA==="false"&&!!env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD&&
     env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD!==env.JOURNEY_ACCESS_AUD&&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email||"")&&
-    ![env.JOURNEY_ALLOWED_OWNER_EMAIL,env.JOURNEY_SECOND_OWNER_EMAIL].some(owner=>owner?.toLowerCase()===email.toLowerCase());
+    !!env.JOURNEY_ALLOWED_OWNER_EMAIL&&env.JOURNEY_ALLOWED_OWNER_EMAIL.toLowerCase()!==email.toLowerCase();
 }
 
 function readCopyrightSignature(form){
@@ -2816,9 +2816,14 @@ async function sandboxCopyrightSigningRoute(request,env,url){
      !["GET","POST"].includes(request.method)||!/^SBDD-20\d{2}-\d{7}$/.test(po||"")||
      po!==env.JOURNEY_SANDBOX_COPYRIGHT_PO)return invalid(404,request,env);
   const owner=url.pathname===copyrightOwnerPath;
-  const authenticated=owner?await validOwnerAccessJwt(request,env):await validJourneyAccessJwt(request,env,
-    env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD,[env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL]);
-  if(!authenticated)return invalid(403,request,env);
+  const authenticated=await validJourneyAccessJwt(request,env,
+    owner?env.JOURNEY_ACCESS_AUD:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD,
+    [owner?env.JOURNEY_ALLOWED_OWNER_EMAIL:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL]);
+  if(!authenticated){
+    const message=owner?"Sign in with the primary owner account to open this sandbox signing page.":
+      "Sign in with the designated test client account to open this sandbox signing page.";
+    return response({error:message},403,request,env);
+  }
   const order=await env.JOURNEY_DB.prepare("SELECT id,purchase_order,client_name,client_email,service,requested_date,requested_work,created_at "+
     "FROM journey_orders WHERE purchase_order=? AND client_email=?").bind(po,sandboxFixtureEmail).first();
   if(!order)return invalid(404,request,env);

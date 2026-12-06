@@ -502,6 +502,7 @@ Object.assign(env,{
   JOURNEY_SANDBOX_COPYRIGHT_PO:po,
   JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD:"sandbox-client-signing",
   JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL:clientEmail,
+  JOURNEY_SECOND_OWNER_EMAIL:clientEmail,
 });
 const getSigning=(path,headers=ownerHeaders)=>request(path,{headers});
 const signingCsrf=async (path,action,headers)=>{
@@ -514,6 +515,13 @@ const signingCsrf=async (path,action,headers)=>{
 const signingPost=(path,headers,body)=>request(path,{method:"POST",headers,body:JSON.stringify(body)});
 assert.equal((await getSigning(clientPath,ownerHeaders)).status,403);
 assert.equal((await getSigning(ownerSigningPath,clientHeaders)).status,403);
+const backupOwnerClaim=[encode({alg:"RS256",kid:"test-key"}),encode({
+  iss:issuer,aud:"sandbox-owner",email:clientEmail,exp:Math.floor(now/1000)+240,
+})].join(".");
+const backupOwnerHeaders={...ownerHeaders,"Cf-Access-Jwt-Assertion":
+  backupOwnerClaim+"."+sign("RSA-SHA256",Buffer.from(backupOwnerClaim),privateKey).toString("base64url")};
+assert.equal((await getSigning(ownerSigningPath,backupOwnerHeaders)).status,403);
+assert.equal((await getSigning(copyright,backupOwnerHeaders)).status,200);
 assert.equal((await getSigning(clientPath,clientHeaders)).status,403);
 assert.equal((await getSigning(clientPath.replace(po,"SBDD-2026-0000099"),clientHeaders)).status,404);
 const inviteCsrf=await signingCsrf(ownerSigningPath,"invite");
@@ -582,6 +590,7 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   delete env.JOURNEY_PRIVATE_AGREEMENTS;
 }
 delete env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING;
+delete env.JOURNEY_SECOND_OWNER_EMAIL;
 
 const paidInvoice = providerInvoice;
 providerInvoice = { ...paypalBase, status: "SCHEDULED", amount: usd("915.00"), detail: { ...paidInvoice.detail, invoice_date: "2026-12-06" } };
