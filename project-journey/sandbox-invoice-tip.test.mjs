@@ -35,6 +35,7 @@ for (const filename of [
   "0014_sandbox_copyright_signing",
   "0015_sandbox_project_closeout",
   "0016_sandbox_delivery_download_evidence",
+  "0017_sandbox_paid_financial_records",
 ]) {
   db.exec(
     readFileSync(
@@ -666,6 +667,19 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,confirmAction)).status,200);
   assert.equal(db.prepare("SELECT stage FROM journey_orders WHERE id=1").get().stage,"completed");
   assert.deepEqual(completedTasks,["1010",asaReview,"2020",asaParent]);
+  const finance=db.prepare("SELECT * FROM journey_sandbox_paid_financial_records").get();
+  assert.equal(finance.invoice_id,iid);
+  assert.equal(finance.evidence_sha256,sealed.provider_id);
+  const paymentArtifacts=JSON.parse(finance.artifacts_json);
+  for(const document of ["paid-invoice","receipt"]){
+    const response=await getSigning(ownerSigningPath+"&format="+document);
+    assert.equal(response.status,200);
+    const bytes=Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
+    assert.equal(paymentArtifacts[document].sha256,fixture(bytes));
+    assert.equal((await getSigning(clientPath+"&format="+document,clientHeaders)).status,404);
+  }
+  assert.equal(paymentArtifacts["paypal-source"].sha256,fixture(files.get(paymentArtifacts["paypal-source"].ref)));
   assert.equal(db.prepare("SELECT archive_sha256 FROM journey_sandbox_project_closeout").get().archive_sha256,fixture(archive));
   assert.match(await (await getSigning(ownerSigningPath)).text(),/project and Asana closeout are complete/);
   const tracker=await request("/__private/project-tracking/lookup",{

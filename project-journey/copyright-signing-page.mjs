@@ -89,7 +89,7 @@ function bindSigningPage(action, csrf) {
 }
 
 export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, action, state, invitationDelivered, ownerNoticeDelivered,
-  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted}) {
+  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted, paidRecordsAvailable}) {
   const owner = role === "owner";
   const showSignature = action === "sign";
   const route = owner ? "copyright-countersign" : "copyright-sign";
@@ -125,6 +125,8 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
     ${downloadVerified ? "<p>The client verified they opened the encrypted ZIP.</p>" : ""}
     ${deliveryConfirmed ? (deliveryAsanaCompleted ? "<p>Delivery confirmed. The project and Asana closeout are complete.</p>" :
       "<p>Delivery confirmed. The Asana closeout is pending.</p>") : ""}
+    ${paidRecordsAvailable ? `<h2>Filed payment records</h2><p><a href="${url}&amp;format=paid-invoice">Download paid invoice copy</a> ·
+      <a href="${url}&amp;format=receipt">Download payment receipt</a></p>` : ""}
     ${owner && state === "clientSigned" ? '<p>Saving your signature also files the completed PDF.</p>'+
       (ownerNoticeDelivered ? '<p>Resend confirmed delivery of the countersign notice.</p>' : "") : ""}
     ${showSignature ? `<form><fieldset><legend>Hand-drawn signature</legend>

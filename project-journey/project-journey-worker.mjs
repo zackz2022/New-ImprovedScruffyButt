@@ -3,6 +3,7 @@ import { buildCopyrightPreviewPdf, renderCopyrightSignaturePreview } from "./cop
 import { renderCopyrightSigningPage } from "./copyright-signing-page.mjs";
 import { buildSandboxDeliveryArchive, sandboxDeliveryGraphic } from "./sandbox-delivery-archive.mjs";
 import signingPdfLibrary from "./vendor/pdf-lib.worker.mjs";
+import { buildSandboxPaidRecords } from "./sandbox-paid-records.mjs";
 import { matchPayPalInvoiceAmounts, paypalUsdCents as nativeCents, verifyNativePaidInvoice } from "./native-payment-proof.mjs";
 
 // Native project webhook receiver security helpers. No legacy lead references.
@@ -2797,6 +2798,52 @@ async function confirmSandboxProjectDelivery(env,draft,orderId,closeout,actor){
   return true;
 }
 
+function sandboxPaidRecords(db,orderId,revision){
+  return db.prepare("SELECT invoice_id,evidence_sha256,artifacts_json FROM journey_sandbox_paid_financial_records "+
+    "WHERE order_id=? AND revision=?").bind(orderId,revision).first();
+}
+
+async function fileSandboxPaidRecords(env,order,draft,existing){
+  if(existing)return existing.invoice_id===draft.invoiceId&&existing.evidence_sha256===draft.paymentEvidenceSha256;
+  const db=env.JOURNEY_DB;
+  const release=await sandboxSection4Status(env,draft.purchaseOrder);
+  if(!release.available||release.invoice.invoice_id!==draft.invoiceId||release.evidenceHash!==draft.paymentEvidenceSha256)return false;
+  const token=await paypalAuth(env,{forWebhook:false});
+  const provider=await sandboxProviderInvoice(draft.invoiceId,{Authorization:"Bearer "+token},order,release.invoice.expected_cents);
+  const proof=nativePaymentEvidence(provider,{invoice_id:draft.invoiceId,purchase_order:draft.purchaseOrder,expected_cents:release.invoice.expected_cents});
+  if(!proof||!(await sandboxSection4Status(env,draft.purchaseOrder,proof)).available)return false;
+  const {results:ledger}=await db.prepare("SELECT transaction_id,amount_cents,received_at,verified_at FROM journey_verified_payment_ledger "+
+    "WHERE provider='paypal' AND order_id=? AND invoice_id=? AND verification_source='paypal-invoice-verified' ORDER BY transaction_id")
+    .bind(order.id,draft.invoiceId).all();
+  if(ledger.length!==proof.entries.length||proof.entries.some(entry=>!ledger.some(tx=>tx.transaction_id===entry.transactionId&&
+      tx.amount_cents===entry.amountCents&&tx.received_at===entry.receivedAt)))return false;
+  const quote=await db.prepare("SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?")
+    .bind(order.id,draft.purchaseOrder).first();
+  const snapshot=JSON.parse(quote?.snapshot_json||"null");
+  if(snapshot?.totalCents!==proof.amountCents||!Array.isArray(snapshot.lines))return false;
+  const {invoice,receipt}=await buildSandboxPaidRecords({provider,proof,verifiedAt:release.invoice.settled_at,lines:snapshot.lines});
+  const artifacts={};
+  const source=encoder.encode(JSON.stringify(provider));
+  const prefix="sandbox/"+draft.purchaseOrder+"/revision-"+draft.revision+"/invoices/";
+  for(const [kind,bytes,type,extension] of [
+    ["paid-invoice",invoice,"application/pdf","pdf"],["receipt",receipt,"application/pdf","pdf"],
+    ["paypal-source",source,"application/json","json"]
+  ]){
+    const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
+    const ref=prefix+kind+"-"+digest+"."+extension;
+    await env.JOURNEY_PRIVATE_AGREEMENTS.put(ref,bytes,{httpMetadata:{contentType:type},
+      customMetadata:{sha256:digest,invoiceId:draft.invoiceId}});
+    const stored=await env.JOURNEY_PRIVATE_AGREEMENTS.get(ref);
+    if(stored?.size!==bytes.length||
+       hex(new Uint8Array(await crypto.subtle.digest("SHA-256",await stored.arrayBuffer())))!==digest)return false;
+    artifacts[kind]={ref,sha256:digest};
+  }
+  await db.prepare("INSERT OR IGNORE INTO journey_sandbox_paid_financial_records "+
+    "(order_id,revision,invoice_id,evidence_sha256,artifacts_json,recorded_at) VALUES (?,?,?,?,?,?)")
+    .bind(order.id,draft.revision,draft.invoiceId,draft.paymentEvidenceSha256,JSON.stringify(artifacts),new Date().toISOString()).run();
+  return true;
+}
+
 async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,role){
   const db=env.JOURNEY_DB, po=draft.purchaseOrder, revision=draft.revision;
   const client=env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL.toLowerCase();
@@ -2808,12 +2855,22 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   const transfer=closeout?await sandboxDownloadEvidence(db,order.id,revision):null;
   const now=new Date(), stamp=now.toISOString(), owner=role==="owner";
   const url=new URL(request.url);
+  const finance=owner&&row?.final_ref?await sandboxPaidRecords(db,order.id,revision):null;
   if(row&&(row.draft_sha256!==draftHash||row.client_email!==client))return invalid(409,request,env);
   const deliveryAccess=!!closeout?.notice_id&&Date.parse(closeout.prepared_at)+7*86400000>now.getTime();
   if(!owner&&!deliveryAccess&&(!row||!row.invite_message_id||row.expires_at<=stamp))return invalid(403,request,env);
   const scope="copyright-signing:"+role+":"+po+":"+draftHash;
   const format=url.searchParams.get("format");
   if(format!==null){
+    if(request.method==="GET"&&owner&&finance&&["paid-invoice","receipt"].includes(format)){
+      if(finance.invoice_id!==draft.invoiceId||finance.evidence_sha256!==draft.paymentEvidenceSha256)
+        return invalid(409,request,env);
+      const file=JSON.parse(finance.artifacts_json)[format];
+      const bytes=await readAndHashAgreement(env,{private_document_ref:file.ref,document_sha256:file.sha256});
+      if(!bytes)return invalid(503,request,env);
+      return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/pdf",
+        "Content-Disposition":'attachment; filename="'+po+'-'+format+'.pdf"'}});
+    }
     if(request.method==="GET"&&format==="delivery"&&closeout?.notice_id&&transfer?.archive_sha256===closeout.archive_sha256&&(owner||deliveryAccess)){
       const archive=await sandboxCloseoutArchive(env,closeout);
       if(!archive)return invalid(503,request,env);
@@ -2871,6 +2928,8 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
         if(!await notifySandboxVerifiedDownload(env,draft,order.id,closeout,transfer))
           return problem("Download was verified. Retry the owner notification handoff.",503);
       }else if(owner&&form.action==="confirm-delivery"&&closeout?.notice_delivered_at&&transfer?.opened_at&&transfer.owner_notice_id){
+        if(!await fileSandboxPaidRecords(env,order,draft,finance))
+          return problem("The paid invoice and receipt need payment verification before filing.",409);
         if(!await confirmSandboxProjectDelivery(env,draft,order.id,closeout,actor))
           return problem("Reload to check the saved delivery confirmation and retry the Asana handoff.",503);
       }else if(owner&&form.action==="notify"&&row?.client_signature){
@@ -2915,6 +2974,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   return new Response(renderCopyrightSigningPage({role,purchaseOrder:po,nonce,csrf,action,state,
     deliveryAvailable:!!transfer&&(owner?!!closeout?.notice_id:deliveryAccess),deliveryNotified:!!transfer&&!!closeout?.notice_delivered_at,
     downloadServed:!!transfer?.served_at,downloadVerified:!!transfer?.opened_at,
+    paidRecordsAvailable:!!finance,
     deliveryConfirmed:!!closeout?.confirmed_at,deliveryAsanaCompleted:!!closeout?.asana_completed,
     invitationDelivered:!!row?.invite_delivered_at,ownerNoticeDelivered:!!row?.countersign_delivered_at}),{headers:{
     ...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
