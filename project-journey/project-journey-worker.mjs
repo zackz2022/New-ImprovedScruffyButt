@@ -879,12 +879,12 @@ async function sandboxSection4Status(env,po,freshProof) {
   const evidence=await db.prepare("SELECT provider_id FROM journey_events WHERE event_id=? AND order_id=? AND event_type='sandbox-section-4-evidence-sealed'")
     .bind(evidenceId,order.id).first();
   if(evidence?.provider_id!==digest)return {available:false,reason:"evidence-review"};
-  return {available:true,reason:"available",invoice};
+  return {available:true,reason:"available",invoice,evidenceHash:digest};
 }
 
 function sandboxAsanaPaidHandoff(db,orderId,invoice){
   return db.prepare(
-    "SELECT 1 FROM sandbox_paypal_asana_links a JOIN journey_orders o "+
+    "SELECT a.asana_task_gid FROM sandbox_paypal_asana_links a JOIN journey_orders o "+
     "ON o.purchase_order=a.purchase_order AND o.asana_task_gid=a.asana_task_gid "+
     "WHERE o.id=? AND a.paypal_final_invoice_id=? AND a.final_balance_expected_cents=? "+
     "AND a.final_status='verified_paid'"
@@ -2461,12 +2461,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 `;
-async function sandboxCopyrightReview(request,env,order,invoice){
+async function sandboxCopyrightReview(request,env,order,release){
+  const {invoice,evidenceHash}=release;
   const db=env.JOURNEY_DB, po=order.purchase_order;
   const handoff=await sandboxAsanaPaidHandoff(db,order.id,invoice);
-  const format=new URL(request.url).searchParams.get("format");
+  const url=new URL(request.url), format=url.searchParams.get("format");
   if(format!==null){
-    if(!handoff||!Object.hasOwn(sandboxCopyrightPdfAssets,format))return invalid(404,request,env);
+    if(request.method!=="GET"||!handoff||!Object.hasOwn(sandboxCopyrightPdfAssets,format))return invalid(404,request,env);
     const asset=sandboxCopyrightPdfAssets[format];
     const object=await env.JOURNEY_PRIVATE_AGREEMENTS?.get(asset.key);
     if(object?.size!==asset.size)return invalid(503,request,env);
@@ -2477,6 +2478,7 @@ async function sandboxCopyrightReview(request,env,order,invoice){
     const body=format==="preview-engine"?new Blob([sandboxCopyrightPdfEngineLicense,bytes]):bytes;
     return new Response(body,{headers:{...commonHeaders,"Content-Type":asset.type,"Vary":"Cookie"}});
   }
+  if(request.method==="POST"&&!handoff)return invalid(409,request,env);
   const safe=value=>escapeHtml(String(value));
   const heading="Copyright Transfer Agreement";
   const signingNonce=crypto.randomUUID().replace(/-/g,"");
@@ -2495,13 +2497,55 @@ async function sandboxCopyrightReview(request,env,order,invoice){
       return '<dt>'+safe(label)+'</dt><dd>'+safe((Array.isArray(value)?value.join(", "):value)||"—")+'</dd>';
     }).join("");
     const values=draft.values;
+    const pdfFields={purchase_order:po,revision:values.revision,customer_name:values.customerName,
+      request_date:values.initialRequestDate,requested_services:[...values.approvedServices,...values.addons].join(" · ")};
+    const snapshot=JSON.stringify({schema:"sandbox-copyright-draft-v1",purchaseOrder:po,revision:invoice.revision,
+      invoiceId:invoice.invoice_id,paymentEvidenceSha256:evidenceHash,asanaTaskGid:handoff.asana_task_gid,
+      templateSha256:sandboxCopyrightPdfAssets["preview-template"].digest,fields:pdfFields});
+    const draftHash=await sha(snapshot);
+    const scope="copyright-draft-approval:"+po+":"+draftHash;
+    const getApproval=()=>db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approvals WHERE order_id=? AND revision=?")
+      .bind(order.id,invoice.revision).first();
+    if(request.method==="POST"){
+      if(request.headers.get("Origin")!==url.origin||request.headers.get("Content-Type")?.split(";")[0]!=="application/x-www-form-urlencoded"||
+         Number(request.headers.get("Content-Length")||0)>512)return invalid(403,request,env);
+      const body=await request.text();
+      if(body.length>512)return invalid(400,request,env);
+      const form=new URLSearchParams(body);
+      if(form.size!==2||form.get("decision")!=="approve"||
+         !await sandboxOwnerFormToken(request,env,form.get("csrf"),scope))return invalid(403,request,env);
+      // The caller has already verified this exact Access assertion.
+      const owner=jwtJson(request.headers.get("Cf-Access-Jwt-Assertion").split(".")[1]).email.toLowerCase();
+      await db.prepare(
+        "INSERT OR IGNORE INTO journey_sandbox_copyright_approvals(order_id,revision,invoice_id,draft_sha256,draft_json,approved_by,approved_at) "+
+        "SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM journey_sandbox_invoice_reviews "+
+        "WHERE order_id=? AND purchase_order=? AND snapshot_json=?)"
+      ).bind(order.id,invoice.revision,invoice.invoice_id,draftHash,snapshot,owner,new Date().toISOString(),
+        order.id,po,row.snapshot_json).run();
+      if((await getApproval())?.draft_sha256!==draftHash)return invalid(409,request,env);
+      return Response.redirect(url.origin+"/__private/agreement-form?kind=section_4&po="+encodeURIComponent(po),303);
+    }
+    const approval=await getApproval();
+    let approvalMarkup;
+    if(approval){
+      approvalMarkup=approval.draft_sha256===draftHash
+        ?"<p>Owner approval recorded for revision "+safe(invoice.revision)+". The client signature is pending.</p>"
+        :"<p>This draft differs from the approved copy. A new revision is required before continuing.</p>";
+    }else{
+      const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
+      if(!csrf)return invalid(503,request,env);
+      approvalMarkup='<form method="post">'+
+        '<input type="hidden" name="csrf" value="'+safe(csrf)+'">'+
+        '<button type="submit" name="decision" value="approve">Approve sandbox draft for client signing</button>'+
+        '</form>';
+    }
     review='<h2>Draft for owner review</h2><dl>'+fields+'</dl>'+
       '<p>Confirm the covered work, rights holder, rights granted and excluded assets before approving a signing copy.</p>'+
       '<p>Signing and filing require the approved copyright transfer document.</p>'+
+      approvalMarkup+
       renderCopyrightSignaturePreview(signingNonce,{
         purchaseOrder:po, templateUrl:"/__private/agreement-form?kind=section_4&po="+encodeURIComponent(po)+"&format=preview-template",
-        fields:{purchase_order:po,revision:values.revision,customer_name:values.customerName,
-          request_date:values.initialRequestDate,requested_services:[...values.approvedServices,...values.addons].join(" · ")}
+        fields:pdfFields
       });
   }
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8">'+
@@ -2510,17 +2554,18 @@ async function sandboxCopyrightReview(request,env,order,invoice){
     '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">All Agreement Forms</a></p>'+
     '<h1>'+heading+'</h1>'+review+'</main></body></html>',{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
-    "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'"}});
+    "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';form-action 'self';frame-ancestors 'none'"}});
 }
 
 async function ownerAgreementFormPage(request,env){
   const url=new URL(request.url);
-  if(request.method!=="GET"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
+  if(!["GET","POST"].includes(request.method)||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||!env.JOURNEY_DB)return invalid(404,request,env);
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const po=url.searchParams.get("po")||"",kind=url.searchParams.get("kind")||"";
   if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||
      !["sections_1_3","nda","section_4","liability_waiver"].includes(kind))return invalid(400,request,env);
+  if(request.method==="POST"&&kind!=="section_4")return invalid(404,request,env);
   const release=kind==="section_4"?await sandboxSection4Status(env,po):null;
   if(release&&!release.available)return invalid(404,request,env);
   const safe=value=>escapeHtml(String(value??""));
@@ -2528,7 +2573,7 @@ async function ownerAgreementFormPage(request,env){
     "SELECT id,purchase_order,client_name,client_email,service,requested_date,requested_work,created_at FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
   if(!order)return invalid(404,request,env);
-  if(release)return sandboxCopyrightReview(request,env,order,release.invoice);
+  if(release)return sandboxCopyrightReview(request,env,order,release);
   const result=await env.JOURNEY_DB.prepare(
     "SELECT revision,verification_state FROM journey_agreement_evidence WHERE order_id=? AND agreement_kind=? ORDER BY revision DESC LIMIT 1"
   ).bind(order.id,kind).first();

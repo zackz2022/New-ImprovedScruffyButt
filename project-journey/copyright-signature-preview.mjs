@@ -115,7 +115,7 @@ export function copyrightPdfPreview(section, values, buildPdf) {
   let template;
   let previewUrl;
 
-  return async () => {
+  return async (includeUnsigned = false) => {
     const current = ++generation;
     view.hidden = link.hidden = true;
     view.removeAttribute("href");
@@ -130,7 +130,7 @@ export function copyrightPdfPreview(section, values, buildPdf) {
         return date ? [{ role: panel.dataset.signaturePreview, date,
           image: panel.querySelector("canvas").toDataURL("image/png") }] : [];
       });
-      if (!signatures.length) return;
+      if (!signatures.length && !includeUnsigned) return;
       output.textContent = "Preparing your PDF preview…";
       if (!globalThis.PDFLib) throw Error("PDF engine unavailable");
       if (!template) {
@@ -145,7 +145,9 @@ export function copyrightPdfPreview(section, values, buildPdf) {
       link.href = previewUrl;
       link.download = "copyright-transfer-" + values.purchaseOrder + "-preview.pdf";
       view.hidden = link.hidden = false;
-      output.textContent = "Your PDF preview is ready. The sandbox keeps the drawing in this browser.";
+      output.textContent = signatures.length
+        ? "Your PDF preview is ready. The sandbox keeps the drawing in this browser."
+        : "Your unsigned draft PDF is ready for review.";
     } catch {
       if (current === generation) output.textContent = "Couldn’t prepare the PDF preview. Apply the signature again to retry.";
     }
@@ -158,6 +160,7 @@ export function renderCopyrightSignaturePreview(nonce, values) {
   const libraryUrl = values.templateUrl.replace("format=preview-template", "format=preview-engine").replace(/&/g, "&amp;");
   return `<section id="copyright-pdf-preview"><h2>Hand-drawn signature preview</h2>
     <p>Draw with a finger, stylus, or mouse. Apply a signature to add its date and prepare the PDF preview.</p>
+    <button type="button" data-pdf-unsigned>Prepare unsigned draft PDF</button>
     ${panels.map(([id, name]) => `<fieldset data-signature-preview="${id}"><legend>${name}</legend>
       <canvas width="640" height="180" aria-label="${name} signature drawing area"></canvas>
       <label for="${id}-signature-date">Signature date</label>
@@ -173,6 +176,7 @@ export function renderCopyrightSignaturePreview(nonce, values) {
     <script nonce="${nonce}">
       const section = document.getElementById("copyright-pdf-preview");
       const update = (${copyrightPdfPreview})(section, ${data}, (${buildCopyrightPreviewPdf}));
+      section.querySelector("[data-pdf-unsigned]").addEventListener("click", () => update(true));
       section.querySelectorAll("[data-signature-preview]").forEach(panel => (${bindCopyrightSignaturePreview})(panel, undefined, update));
     </script>`;
 }
