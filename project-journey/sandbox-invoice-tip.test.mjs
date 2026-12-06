@@ -3,6 +3,7 @@ import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import zip from "./vendor/zip-core.worker.mjs";
+import pdf from "./vendor/pdf-lib.worker.mjs";
 import { openSandboxDeliveryArchive } from "./sandbox-delivery-archive.mjs";
 import worker from "./sandbox-tracking-preview.mjs";
 
@@ -37,6 +38,7 @@ for (const filename of [
   "0015_sandbox_project_closeout",
   "0016_sandbox_delivery_download_evidence",
   "0017_sandbox_paid_financial_records",
+  "0018_sandbox_signed_intake_agreements",
 ]) {
   db.exec(
     readFileSync(
@@ -626,6 +628,34 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
       "VALUES (1,1,?,?,?,?,?,?)").run(final.final_sha256,fixture("old unencrypted ZIP"),"sandbox/legacy.zip",
         dt(60),"75555555-0555-4555-8555-555555555555",dt(45));
   }
+  const intakePage=await (await getSigning(ownerSigningPath)).text();
+  assert.match(intakePage,/File signed agreements/);
+  assert.doesNotMatch(intakePage,/Release sandbox delivery package/);
+  const intakeCsrf=intakePage.match(/format=file-intake-agreements","([0-9.abcdef]+)"/)?.[1];
+  assert.ok(intakeCsrf);
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,{action:"release",csrf:intakeCsrf})).status,409);
+  const intakeForm=new FormData();
+  intakeForm.set("csrf",intakeCsrf);
+  intakeForm.set("attestation","reviewed");
+  const makeFixturePdf=async title=>{
+    const doc=await pdf.PDFDocument.create();
+    doc.addPage().drawText(title);
+    return new Blob([await doc.save()],{type:"application/pdf"});
+  };
+  const customerPdf=await makeFixturePdf("Fictional Customer Agreement");
+  const liabilityPdf=await makeFixturePdf("Fictional Liability Acknowledgment");
+  intakeForm.set("customer-agreement",customerPdf,"signed-customer-test.pdf");
+  intakeForm.set("liability-acknowledgment",liabilityPdf,"signed-liability-test.pdf");
+  const intakeUpload=(headers,body=intakeForm)=>request(ownerSigningPath+"&format=file-intake-agreements",{
+    method:"POST",headers:{Origin:origin,"Cf-Access-Jwt-Assertion":headers["Cf-Access-Jwt-Assertion"]},body});
+  assert.equal((await intakeUpload(clientHeaders)).status,403);
+  assert.equal((await intakeUpload(ownerSigningHeaders)).status,200);
+  assert.equal((await intakeUpload(ownerSigningHeaders)).status,200);
+  const initial=db.prepare("SELECT * FROM journey_sandbox_signed_intake_agreements").get();
+  assert.equal(initial.customer_agreement_sha256,fixture(Buffer.from(await customerPdf.arrayBuffer())));
+  assert.equal(initial.liability_acknowledgment_sha256,fixture(Buffer.from(await liabilityPdf.arrayBuffer())));
+  assert.equal((await getSigning(clientPath+"&format=customer-agreement",clientHeaders)).status,404);
+  assert.equal((await getSigning(ownerSigningPath+"&format=customer-agreement",ownerSigningHeaders)).status,200);
   assert.equal((await getSigning(clientPath+"&format=delivery",clientHeaders)).status,404);
   const releaseCsrf=await signingCsrf(ownerSigningPath,"release");
   const releaseAction={action:"release",csrf:releaseCsrf};
@@ -646,7 +676,7 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   const engine=await getSigning(clientPath+"&format=delivery-engine",clientHeaders);
   assert.equal(engine.status,200);
   assert.deepEqual(Buffer.from(await engine.arrayBuffer()),zipEngine);
-  assert.equal((await getSigning(ownerSigningPath+"&format=delivery-engine",ownerSigningHeaders)).status,404);
+  assert.equal((await getSigning(ownerSigningPath+"&format=delivery-engine",ownerSigningHeaders)).status,200);
   const opened=await openSandboxDeliveryArchive(zip,archive,po,po);
   await assert.rejects(openSandboxDeliveryArchive(zip,archive,"wrong-password",po),/password/i);
   await assert.rejects(openSandboxDeliveryArchive(zip,archive,po,"SBDD-2026-0000099"),/manifest/i);

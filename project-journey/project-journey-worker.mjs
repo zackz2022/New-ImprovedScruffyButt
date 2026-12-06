@@ -2844,6 +2844,68 @@ async function fileSandboxPaidRecords(env,order,draft,existing){
   return true;
 }
 
+const signedIntakeKinds=["customer-agreement","liability-acknowledgment"];
+function sandboxSignedIntakeAgreements(db,orderId,revision){
+  return db.prepare("SELECT * FROM journey_sandbox_signed_intake_agreements WHERE order_id=? AND revision=?")
+    .bind(orderId,revision).first();
+}
+async function verifySandboxSignedIntakeAgreements(env,filing){
+  if(!filing)return false;
+  const files=await Promise.all(signedIntakeKinds.map(kind=>{
+    const key=kind.replaceAll("-","_");
+    return readAndHashAgreement(env,{private_document_ref:filing[key+"_ref"],document_sha256:filing[key+"_sha256"]});
+  }));
+  return files.every(Boolean);
+}
+async function fileSandboxSignedIntakeAgreements(request,env,order,draft,actor,scope){
+  const problem=(message,status=400)=>response({message},status,request,env);
+  if(request.headers.get("Origin")!==new URL(request.url).origin)return invalid(403,request,env);
+  if(!request.headers.get("Content-Type")?.toLowerCase().startsWith("multipart/form-data;")||
+     Number(request.headers.get("Content-Length")||0)>10100000)
+    return problem("Choose two PDF files, up to 5 MB each.",413);
+  const form=await request.formData().catch(()=>null);
+  if(!form||!await sandboxOwnerFormToken(request,env,form.get("csrf"),scope))
+    return invalid(403,request,env);
+  if(form.get("attestation")!=="reviewed"||
+     [...form.keys()].length!==4||signedIntakeKinds.some(kind=>form.getAll(kind).length!==1))
+    return problem("Select both PDFs and confirm you reviewed the signatures.");
+  const files=[];
+  for(const kind of signedIntakeKinds){
+    const document=form.get(kind);
+    if(!(document instanceof File)||!document.name.toLowerCase().endsWith(".pdf")||
+       document.size<8||document.size>5000000||
+       !["","application/pdf","application/octet-stream"].includes(document.type))
+      return problem("Choose two separate PDF files, up to 5 MB each.");
+    const bytes=new Uint8Array(await document.arrayBuffer());
+    if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")
+      return problem("One selected file is not a readable PDF.");
+    try{await signingPdfLibrary.PDFDocument.load(bytes,{updateMetadata:false});}
+    catch{return problem("One selected PDF is locked or cannot be read.");}
+    const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
+    const ref="sandbox/"+draft.purchaseOrder+"/revision-"+draft.revision+"/agreements/"+kind+"/"+digest+".pdf";
+    files.push({bytes,digest,ref});
+  }
+  if(files[0].digest===files[1].digest)return problem("Choose a different PDF for each agreement.");
+  const db=env.JOURNEY_DB;
+  const matches=(saved)=>saved?.customer_agreement_sha256===files[0].digest&&
+    saved?.liability_acknowledgment_sha256===files[1].digest;
+  const previous=await sandboxSignedIntakeAgreements(db,order.id,draft.revision);
+  if(previous)return matches(previous)?response({saved:true},200,request,env):
+    problem("This PO revision already has a filed pair. Review the existing copies first.",409);
+  for(const file of files){
+    await env.JOURNEY_PRIVATE_AGREEMENTS.put(file.ref,file.bytes,{httpMetadata:{contentType:"application/pdf"},
+      customMetadata:{sha256:file.digest,purchaseOrder:draft.purchaseOrder}});
+    if(!await readAndHashAgreement(env,{private_document_ref:file.ref,document_sha256:file.digest}))
+      return problem("Cloudflare could not verify the stored PDF. Please retry.",503);
+  }
+  await db.prepare("INSERT OR IGNORE INTO journey_sandbox_signed_intake_agreements(order_id,revision,customer_agreement_ref,"+
+    "customer_agreement_sha256,liability_acknowledgment_ref,liability_acknowledgment_sha256,attested_by,attested_at) "+
+    "VALUES (?,?,?,?,?,?,?,?)").bind(order.id,draft.revision,files[0].ref,files[0].digest,files[1].ref,files[1].digest,
+      actor,new Date().toISOString()).run();
+  return matches(await sandboxSignedIntakeAgreements(db,order.id,draft.revision))?response({saved:true},200,request,env):
+    problem("A different signed pair was filed while this upload was running.",409);
+}
+
 async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,role){
   const db=env.JOURNEY_DB, po=draft.purchaseOrder, revision=draft.revision;
   const client=env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL.toLowerCase();
@@ -2856,13 +2918,27 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   const now=new Date(), stamp=now.toISOString(), owner=role==="owner";
   const url=new URL(request.url);
   const finance=owner&&row?.final_ref?await sandboxPaidRecords(db,order.id,revision):null;
+  const intake=await sandboxSignedIntakeAgreements(db,order.id,revision);
   if(row&&(row.draft_sha256!==draftHash||row.client_email!==client))return invalid(409,request,env);
-  const deliveryAccess=!!closeout?.notice_id&&Date.parse(closeout.prepared_at)+7*86400000>now.getTime();
+  const deliveryAccess=!!closeout?.notice_id&&(!!intake||!!closeout.confirmed_at)&&
+    Date.parse(closeout.prepared_at)+7*86400000>now.getTime();
   if(!owner&&!deliveryAccess&&(!row||!row.invite_message_id||row.expires_at<=stamp))return invalid(403,request,env);
   const scope="copyright-signing:"+role+":"+po+":"+draftHash;
   const format=url.searchParams.get("format");
   if(format!==null){
-    if(request.method==="GET"&&format==="delivery-engine"&&!owner&&deliveryAccess&&transfer?.archive_sha256===closeout.archive_sha256){
+    if(format==="file-intake-agreements"){
+      if(!owner||request.method!=="POST")return invalid(403,request,env);
+      return fileSandboxSignedIntakeAgreements(request,env,order,draft,actor,scope);
+    }
+    if(request.method==="GET"&&owner&&intake&&signedIntakeKinds.includes(format)){
+      const key=format.replaceAll("-","_");
+      const bytes=await readAndHashAgreement(env,{private_document_ref:intake[key+"_ref"],document_sha256:intake[key+"_sha256"]});
+      if(!bytes)return invalid(503,request,env);
+      return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/pdf",
+        "Content-Disposition":'attachment; filename="'+po+'-'+format+'.pdf"'}});
+    }
+    if(request.method==="GET"&&format==="delivery-engine"&&
+       (owner||(deliveryAccess&&transfer?.archive_sha256===closeout.archive_sha256))){
       const asset=await env.JOURNEY_PRIVATE_AGREEMENTS?.get("sandbox/templates/zip-core-2.8.15-a4ead19d.mjs");
       if(!asset||asset.size>70000)return invalid(503,request,env);
       const bytes=await asset.arrayBuffer();
@@ -2922,6 +2998,8 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
             .bind(message,order.id,revision,row.invited_at).run();
         }
       }else if(owner&&form.action==="release"&&row?.final_ref&&row.asana_completed){
+        if(!await verifySandboxSignedIntakeAgreements(env,intake))
+          return problem("File the signed Customer Agreement and signed Liability Acknowledgment before releasing delivery.");
         if(!await releaseSandboxProject(env,draft,order.id,row,closeout))
           return problem("The package release is pending. Reload and retry the delivery handoff.",503);
       }else if(!owner&&form.action==="verify-download"&&deliveryAccess&&transfer?.served_at){
@@ -2936,6 +3014,8 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
         if(!await notifySandboxVerifiedDownload(env,draft,order.id,closeout,transfer))
           return problem("Download was verified. Retry the owner notification handoff.",503);
       }else if(owner&&form.action==="confirm-delivery"&&closeout?.notice_delivered_at&&transfer?.opened_at&&transfer.owner_notice_id){
+        if(!await verifySandboxSignedIntakeAgreements(env,intake))
+          return problem("File the signed Customer Agreement and signed Liability Acknowledgment before completing delivery.");
         if(!await fileSandboxPaidRecords(env,order,draft,finance))
           return problem("The paid invoice and receipt need payment verification before filing.",409);
         if(!await confirmSandboxProjectDelivery(env,draft,order.id,closeout,actor))
@@ -2971,9 +3051,9 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
     row?.client_signature?(row.countersign_message_id?"sign":"notify"):state==="invited"?null:"invite"):
     row?.client_signature?null:"sign";
   if(owner&&row?.final_ref&&row.asana_completed){
-    if(!closeout?.notice_id||(!transfer&&!closeout.confirmed_at))action="release";
+    if(!closeout?.notice_id||(!transfer&&!closeout.confirmed_at))action=intake?"release":null;
     else if(transfer?.opened_at&&!transfer.owner_notice_id)action="retry-download-notice";
-    else if(closeout.notice_delivered_at&&transfer?.owner_notice_id&&!closeout.asana_completed)action="confirm-delivery";
+    else if(closeout.notice_delivered_at&&transfer?.owner_notice_id&&!closeout.asana_completed&&intake)action="confirm-delivery";
   }
   if(!owner&&deliveryAccess&&!transfer?.opened_at)action="verify-download";
   const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
@@ -2982,7 +3062,8 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   return new Response(renderCopyrightSigningPage({role,purchaseOrder:po,nonce,csrf,action,state,
     deliveryAvailable:!!transfer&&(owner?!!closeout?.notice_id:deliveryAccess),deliveryNotified:!!transfer&&!!closeout?.notice_delivered_at,
     downloadServed:!!transfer?.served_at,downloadVerified:!!transfer?.opened_at,
-    paidRecordsAvailable:!!finance,
+    paidRecordsAvailable:!!finance,intakeFiled:!!intake,
+    deliveredBeforeIntake:!!closeout?.notice_id&&(!intake||intake.attested_at>closeout.prepared_at),
     deliveryConfirmed:!!closeout?.confirmed_at,deliveryAsanaCompleted:!!closeout?.asana_completed,
     invitationDelivered:!!row?.invite_delivered_at,ownerNoticeDelivered:!!row?.countersign_delivered_at}),{headers:{
     ...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",

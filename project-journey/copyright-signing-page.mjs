@@ -58,7 +58,7 @@ function bindSigningPage(action, csrf) {
   button.addEventListener("click", async () => {
     const body = {action, csrf};
     if (canvas) {
-      const form = document.querySelector("form");
+      const form = document.querySelector("[data-signature-form]");
       if (!form.reportValidity()) return;
       body.name = form.elements["signer-name"].value.trim();
       body.consent = form.elements["consent"].checked;
@@ -132,8 +132,79 @@ function bindDeliveryUnlock(zip,openArchive,purchaseOrder,archiveUrl){
   });
 }
 
+function bindSignedIntakeFiling(url,csrf){
+  const form=document.querySelector("[data-intake-filing]");
+  const button=form.querySelector("button");
+  const status=document.querySelector("[data-intake-status]");
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const data=new FormData(form);
+    data.set("csrf",csrf);
+    button.disabled=true;
+    status.textContent="Filing the signed PDFs…";
+    try{
+      const response=await fetch(url,{method:"POST",body:data,credentials:"same-origin",redirect:"error"});
+      if(!response.ok){
+        const result=await response.json().catch(()=>({}));
+        status.textContent=result.message||"The files could not be filed. Check your owner session and retry.";
+        return;
+      }
+      location.reload();
+    }catch{status.textContent="The files could not be filed. Check your owner session and retry.";}
+    finally{button.disabled=false;}
+  });
+}
+
+function bindSignedAgreementZip(zip){
+  const form=document.querySelector("[data-intake-filing]");
+  const button=document.querySelector("[data-read-intake-zip]");
+  const status=document.querySelector("[data-zip-intake-status]");
+  button.addEventListener("click",async ()=>{
+    const archive=document.querySelector("[data-intake-zip]").files[0];
+    const password=document.querySelector("[data-intake-zip-password]").value;
+    if(!archive||archive.size>10000000){
+      status.textContent="Choose a ZIP file up to 10 MB.";
+      return;
+    }
+    button.disabled=true;
+    status.textContent="Reading the ZIP in this browser…";
+    let reader;
+    try{
+      reader=new zip.ZipReader(new zip.BlobReader(archive),{useWebWorkers:false});
+      const entries=(await reader.getEntries()).filter(entry=>!entry.directory&&/\.pdf$/i.test(entry.filename));
+      const roles=[
+        ["customer-agreement",/customer[ _.-]*agreement/i],
+        ["liability-acknowledgment",/liability.*(?:acknowledg|waiver|consent)/i]
+      ];
+      const selected=[];
+      for(const [kind,pattern] of roles){
+        const matches=entries.filter(entry=>pattern.test(entry.filename.split(/[\\/]/).at(-1)));
+        if(matches.length!==1||matches[0].uncompressedSize>5000000){
+          status.textContent="The ZIP needs one identifiable Customer Agreement PDF and one Liability Acknowledgment PDF. If it contains several versions, choose the signed PDFs individually.";
+          return;
+        }
+        const entry=matches[0];
+        const bytes=await entry.getData(new zip.Uint8ArrayWriter(),{password,checkSignature:true});
+        const transfer=new DataTransfer();
+        transfer.items.add(new File([bytes],entry.filename.split(/[\\/]/).at(-1),{type:"application/pdf"}));
+        selected.push([kind,transfer.files]);
+      }
+      for(const [kind,files] of selected)form.elements[kind].files=files;
+      form.elements["attestation"].checked=false;
+      document.querySelector("[data-intake-zip-password]").value="";
+      status.textContent="Both PDFs were selected. Review the signatures, then click File signed agreements.";
+    }catch{
+      status.textContent="The ZIP could not be opened. Check the ZIP password and try again.";
+    }finally{
+      if(reader)await reader.close().catch(()=>{});
+      button.disabled=false;
+    }
+  });
+}
+
 export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, action, state, invitationDelivered, ownerNoticeDelivered,
-  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted, paidRecordsAvailable}) {
+  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted, paidRecordsAvailable,
+  intakeFiled, deliveredBeforeIntake}) {
   const owner = role === "owner";
   const showSignature = action === "sign";
   const route = owner ? "copyright-countersign" : "copyright-sign";
@@ -160,7 +231,7 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
     </head><body><main><h1>Copyright Transfer Agreement</h1><p>Sandbox · ${purchaseOrder}</p>
     <p>${statuses[state]}</p><p><a href="${url}&amp;format=copy" target="_blank" rel="noopener">Open PDF signing copy</a></p>
     ${deliveryAvailable ? `<h2>Project delivery</h2><p><a href="${url}&amp;format=delivery">Download encrypted sandbox delivery ZIP</a></p>` : ""}
-    ${!owner&&deliveryAvailable ? `<form data-unlock-form><label>Purchase order number
+    ${deliveryAvailable ? `<form data-unlock-form><label>Purchase order number
       <input data-archive-password type="password" required maxlength="17" autocomplete="off"></label>
       <button>Unlock files in browser</button></form>
       <p data-unlock-status role="status"></p><ul data-unlocked-files></ul>
@@ -179,9 +250,32 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
       "<p>Delivery confirmed. The Asana closeout is pending.</p>") : ""}
     ${paidRecordsAvailable ? `<h2>Filed payment records</h2><p><a href="${url}&amp;format=paid-invoice">Download paid invoice copy</a> ·
       <a href="${url}&amp;format=receipt">Download payment receipt</a></p>` : ""}
+    ${owner ? `<h2>Signed project agreements</h2>
+      ${deliveredBeforeIntake?"<p>The earlier sandbox release went out before both agreements were filed.</p>":""}
+      ${intakeFiled ? `<p><a href="${url}&amp;format=customer-agreement">Download signed Customer Agreement</a> ·
+        <a href="${url}&amp;format=liability-acknowledgment">Download signed Liability Acknowledgment</a></p>` :
+        `<p>File the two signed PDFs before releasing the project.</p>
+        <details><summary>Select the PDFs from a ZIP</summary>
+          <p><label>Agreement ZIP <input data-intake-zip type="file" accept=".zip,application/zip"></label></p>
+          <p><label>ZIP password, if needed <input data-intake-zip-password type="password" autocomplete="off"></label></p>
+          <button type="button" data-read-intake-zip>Read agreement ZIP</button>
+          <p data-zip-intake-status role="status"></p>
+        </details>
+        <form data-intake-filing method="post">
+          <p><label>Signed Customer Agreement <input name="customer-agreement" type="file" accept=".pdf,application/pdf" required></label></p>
+          <p><label>Signed Liability Acknowledgment <input name="liability-acknowledgment" type="file" accept=".pdf,application/pdf" required></label></p>
+          <p><label><input name="attestation" type="checkbox" value="reviewed" required> I reviewed the signatures and confirmed both PDFs belong to this purchase order.</label></p>
+          <button>File signed agreements</button></form>
+          <p data-intake-status role="status"></p>
+          <script nonce="${nonce}">(${bindSignedIntakeFiling})(${JSON.stringify(url+"&format=file-intake-agreements")},${JSON.stringify(csrf)});</script>
+          <script type="module" nonce="${nonce}">
+            import zip from ${JSON.stringify(url+"&format=delivery-engine")};
+            (${bindSignedAgreementZip})(zip);
+          </script>`}
+      ` : ""}
     ${owner && state === "clientSigned" ? '<p>Saving your signature also files the completed PDF.</p>'+
       (ownerNoticeDelivered ? '<p>Resend confirmed delivery of the countersign notice.</p>' : "") : ""}
-    ${showSignature ? `<form><fieldset><legend>Hand-drawn signature</legend>
+    ${showSignature ? `<form data-signature-form><fieldset><legend>Hand-drawn signature</legend>
       <label>Printed legal name<input name="signer-name" type="text" maxlength="100" autocomplete="name" required></label>
       <p><label><input name="consent" type="checkbox" required> I reviewed this agreement and consent to signing it electronically.</label></p>
       <canvas width="640" height="180" aria-label="Draw your signature"></canvas>
