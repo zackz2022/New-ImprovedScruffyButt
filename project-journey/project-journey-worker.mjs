@@ -13,9 +13,9 @@ async function providerJson(request,max=131072){
   try{const obj=JSON.parse(new TextDecoder().decode(b));return obj&&typeof obj==="object"&&!Array.isArray(obj)?{obj,bytes:new Uint8Array(b)}:null;}
   catch{return null;}
 }
-async function paypalAuth(env){
+async function paypalAuth(env,{forWebhook=true}={}){
   if(env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||!env.JOURNEY_PAYPAL_CLIENT_ID||
-    !env.JOURNEY_PAYPAL_CLIENT_SECRET||!env.JOURNEY_PAYPAL_WEBHOOK_ID)throw Error("PayPal not configured");
+    !env.JOURNEY_PAYPAL_CLIENT_SECRET||(forWebhook&&!env.JOURNEY_PAYPAL_WEBHOOK_ID))throw Error("PayPal not configured");
   const r=await fetch("https://api-m.sandbox.paypal.com/v1/oauth2/token",{
     method:"POST",headers:{"Authorization":"Basic "+btoa(env.JOURNEY_PAYPAL_CLIENT_ID+":"+env.JOURNEY_PAYPAL_CLIENT_SECRET),
       "Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials",
@@ -1584,6 +1584,49 @@ async function ownerAgreementFormsIndex(request,env){
     "Vary":"Cookie"}});
 }
 
+async function ownerPayPalInvoiceSummary(env,order,invoices) {
+  const activeInvoices=invoices.filter((invoice,index)=>
+    paymentInvoiceId.test(invoice.invoice_id) &&
+    invoices.findIndex(candidate=>candidate.phase===invoice.phase)===index);
+  if(!activeInvoices.length||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox")return "";
+  const usd=cents=>cents===null?"Unavailable":"USD "+(cents/100).toFixed(2);
+  let token;
+  try{token=await paypalAuth(env,{forWebhook:false});}
+  catch{return "<p>PayPal Sandbox totals are temporarily unavailable.</p>";}
+  const statuses=new Set([
+    "DRAFT","SCHEDULED","SENT","UNPAID","PAYMENT_PENDING","PARTIALLY_PAID","PAID",
+    "MARKED_AS_PAID","CANCELLED","REFUNDED","PARTIALLY_REFUNDED","MARKED_AS_REFUNDED"
+  ]);
+  const summaries=await Promise.all(activeInvoices.map(async registered=>{
+    const heading="<h4>"+(registered.phase==="upfront"?"Upfront":"Final")+" invoice</h4>";
+    try{
+      const reply=await fetch("https://api-m.sandbox.paypal.com/v2/invoicing/invoices/"+registered.invoice_id,{
+        headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(8000)
+      });
+      if(!reply.ok)throw Error("PayPal invoice unavailable");
+      const invoice=await reply.json();
+      if(invoice.id!==registered.invoice_id||invoice.detail?.reference!==order.purchase_order)
+        return heading+"<p>PayPal invoice reference needs owner review.</p>";
+      const total=nativeCents(invoice.amount);
+      const due=nativeCents(invoice.due_amount);
+      const paid=nativeCents(invoice.payments?.paid_amount);
+      const transactions=invoice.payments?.transactions;
+      const manual=invoice.status==="MARKED_AS_PAID"||
+        (Array.isArray(transactions)&&transactions.some(transaction=>transaction?.type==="EXTERNAL"));
+      const status=statuses.has(invoice.status)?invoice.status.replaceAll("_"," "):"Unknown";
+      return heading+"<dl><dt>PayPal status</dt><dd>"+status+
+        "</dd><dt>Approved amount</dt><dd>"+usd(registered.expected_cents)+
+        "</dd><dt>PayPal invoice total</dt><dd>"+usd(total)+
+        "</dd><dt>PayPal amount paid</dt><dd>"+usd(paid)+
+        "</dd><dt>PayPal amount due</dt><dd>"+usd(due)+"</dd></dl>"+
+        (total===null?"<p>PayPal did not report a comparable USD total.</p>":total!==registered.expected_cents?
+          "<p>PayPal total differs from the approved amount. Reconcile the invoice in owner review before proceeding.</p>":"")+
+        (manual?"<p>PayPal shows an owner-recorded payment. Sandbox checkout verification is separate.</p>":"");
+    }catch{return heading+"<p>PayPal Sandbox totals are temporarily unavailable.</p>";}
+  }));
+  return "<section><h3>Current PayPal Sandbox invoice</h3>"+summaries.join("")+"</section>";
+}
+
 async function ownerInvoiceReviewPage(request,env) {
   const url=new URL(request.url);
   if(request.method!=="GET" || url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com" ||
@@ -1604,8 +1647,9 @@ async function ownerInvoiceReviewPage(request,env) {
           "SELECT revision,phase,quote_id,currency,expected_cents,approved_lines_json,owner_approved_at FROM journey_approved_invoice_quotes WHERE order_id=? ORDER BY revision,phase"
         ).bind(order.id).all();
         const invoices=await env.JOURNEY_DB.prepare(
-          "SELECT revision,phase,invoice_id,settled_at FROM journey_payment_invoices WHERE order_id=?"
+          "SELECT revision,phase,invoice_id,expected_cents,settled_at FROM journey_payment_invoices WHERE order_id=? ORDER BY revision DESC"
         ).bind(order.id).all();
+        const paypalSummary=await ownerPayPalInvoiceSummary(env,order,invoices.results||[]);
         const qrows=(quotes.results||[]).map(q=>{
           let approval="Quote requires review";
           try {
@@ -1796,7 +1840,7 @@ async function ownerInvoiceReviewPage(request,env) {
         result="<h2>PO "+safe(po)+"</h2><p><b>Customer:</b> "+safe(order.client_name)+
           " / "+safe(order.client_email)+"</p><p>"+safe(order.service)+" / "+safe(order.stage)+
           "</p><h3>Requested services</h3>"+requested+
-          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+formPlan+agreementPanel+noFileTest+uploadPanel+readiness+approval;
+          (qrows||"<p>No approved quotes exist for this PO.</p>")+historical+paypalSummary+formPlan+agreementPanel+noFileTest+uploadPanel+readiness+approval;
       }
     }
   }
