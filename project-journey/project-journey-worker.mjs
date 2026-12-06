@@ -794,6 +794,7 @@ function sandboxInvoiceDeliveryKey(env){
   if(!/^[a-z0-9-]{1,32}$/.test(run))throw Error("Invalid sandbox invoice delivery run");
   return invoiceDeliveryFixtureKey+":"+run;
 }
+const sandboxFullRehearsal=env=>env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN?.startsWith("full-")===true;
 async function sandboxApprovalFixture(env,delivery=false) {
   const fingerprint=await sha(delivery?sandboxInvoiceDeliveryKey(env):"sbdd-project-journey-asana-smoke-v1");
   const order=await loadJourneyOrder(env.JOURNEY_DB,fingerprint);
@@ -919,33 +920,40 @@ async function ownerCreateSandboxDeliveryFixture(request,env,url) {
      !env.JOURNEY_DB)return invalid(404,request,env);
   const db=env.JOURNEY_DB;
   const fixtureKey=sandboxInvoiceDeliveryKey(env);
+  const full=sandboxFullRehearsal(env);
   const scope="invoice-delivery-fixture:"+fixtureKey;
   const existing=await sandboxApprovalFixture(env,true);
   if(request.method==="GET"){
     const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
     if(!csrf)return invalid(503,request,env);
-    return response({purchaseOrder:existing?.purchase_order||null,ready:existing?.stage==="invoice",csrf},200,request,env);
+    return response({purchaseOrder:existing?.purchase_order||null,ready:existing?.stage==="invoice",...(full?{full:true}:{}),csrf},200,request,env);
   }
   if(request.method!=="POST")return providerResponse(405);
   if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
   const form=await readJson(request,200);
   if(!form||Object.keys(form).length!==1||!await sandboxOwnerFormToken(request,env,form.csrf,scope))
     return invalid(403,request,env);
-  const source=await sandboxApprovalFixture(env);
-  if(!source?.purchase_order)return invalid(409,request,env);
-  const sourceDraft=await db.prepare(
-    "SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
-  ).bind(source.id,source.purchase_order).first();
-  if(!sourceDraft)return invalid(409,request,env);
+  let sourceDraft;
+  if(!full){
+    const source=await sandboxApprovalFixture(env);
+    if(!source?.purchase_order)return invalid(409,request,env);
+    sourceDraft=await db.prepare(
+      "SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
+    ).bind(source.id,source.purchase_order).first();
+    if(!sourceDraft)return invalid(409,request,env);
+  }
   const now=new Date().toISOString();
   const fingerprint=await sha(fixtureKey);
   await db.prepare(
     "INSERT OR IGNORE INTO journey_orders(submission_key,client_name,client_email,client_email_normalized,"+
     "service,description,created_at,updated_at,requested_work) VALUES(?,?,?,?,?,?,?,?,?)"
   ).bind(fingerprint,invoiceDeliveryFixtureName,sandboxFixtureEmail,sandboxFixtureEmail,
-    "Sandbox final invoice delivery","Rehearsal using the previously approved fictional invoice scope.",now,now,"[]").run();
+    full?"Fictional website design":"Sandbox final invoice delivery",
+    full?"Fictional request to rehearse Project Journey from Stage 1.":"Rehearsal using the previously approved fictional invoice scope.",
+    now,now,"[]").run();
   const order=await ensureJourneyPurchaseOrder(db,await sandboxApprovalFixture(env,true));
   if(!order?.purchase_order)return invalid(503,request,env);
+  if(full)return response({purchaseOrder:order.purchase_order,ready:order.stage==="invoice",full:true},200,request,env);
   await db.batch([
     db.prepare("INSERT OR IGNORE INTO journey_sandbox_invoice_reviews(order_id,purchase_order,snapshot_json,created_at) VALUES(?,?,?,?)")
       .bind(order.id,order.purchase_order,sourceDraft.snapshot_json,now),
@@ -965,20 +973,31 @@ async function ownerSandboxApproval(request,env,url) {
   if(!env.JOURNEY_DB||env.JOURNEY_ENABLE_AGREEMENT_DRAFTS!=="true"||
      env.JOURNEY_ENABLE_OUTBOUND!=="false"||env.JOURNEY_ENABLE_ASANA!=="false"||
      env.JOURNEY_ENABLE_WEBHOOKS!=="false")return invalid(404,request,env);
+  const full=url.searchParams.get("run")==="delivery";
+  if(full&&(!sandboxFullRehearsal(env)||!resendSmokeEnabled(request,env)))return invalid(404,request,env);
+  const scope=full?"agreement-approval:"+sandboxInvoiceDeliveryKey(env):"agreement-approval";
   const db=env.JOURNEY_DB;
-  const order=await sandboxApprovalFixture(env);
-  if(!order?.purchase_order||!["agreement","design"].includes(order.stage))return invalid(404,request,env);
+  const order=await sandboxApprovalFixture(env,full);
+  const allowedStages=full?["request","agreement","design","invoice"]:["agreement","design"];
+  if(!order?.purchase_order||!allowedStages.includes(order.stage))return invalid(404,request,env);
   const {draft_count}=await db.prepare(
     "SELECT COUNT(DISTINCT template_id) AS draft_count FROM journey_agreement_drafts "+
     "WHERE order_id=? AND revision=1 AND template_id IN ('customer-agreement','liability-acknowledgment')"
   ).bind(order.id).first();
   const milestones=await sandboxMilestones(db,order.id);
+  const startNeeded=full&&(order.stage==="request"||
+    (order.stage==="agreement"&&(draft_count!==2||!milestones.has("agreement-drafts-prepared"))));
   const next=sandboxApprovalSteps.find(([event])=>!milestones.has(event));
   if(request.method==="POST"){
     if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
     const form=await readJson(request,400);
-    if(!form||!await sandboxOwnerFormToken(request,env,form.csrf,"agreement-approval"))
+    if(!form||!await sandboxOwnerFormToken(request,env,form.csrf,scope))
       return invalid(403,request,env);
+    if(full&&form.step==="start-agreement"){
+      if(!startNeeded)return response({stage:order.stage},200,request,env);
+      const started=await startJourneyProject(db,order,new Date().toISOString(),true);
+      return started?response({stage:started.stage},200,request,env):invalid(409,request,env);
+    }
     const step=sandboxApprovalSteps.find(([event])=>event===form.step);
     if(!step)return invalid(400,request,env);
     if(milestones.has(step[0]))return response({stage:order.stage},200,request,env);
@@ -995,11 +1014,12 @@ async function ownerSandboxApproval(request,env,url) {
     return response({stage:step===sandboxApprovalSteps.at(-1)?"design":"agreement"},200,request,env);
   }
   if(request.method!=="GET")return providerResponse(405);
-  const csrf=await sandboxOwnerFormToken(request,env,undefined,"agreement-approval");
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
   if(!csrf)return invalid(503,request,env);
   return response({purchaseOrder:order.purchase_order,stage:order.stage,
     steps:sandboxApprovalSteps.map(([event,label])=>({label,done:milestones.has(event)})),
-    next:next&&draft_count===2&&milestones.has("agreement-drafts-prepared")&&order.stage==="agreement"?
+    next:startNeeded?{step:"start-agreement",label:"Start agreement review"}:
+      next&&draft_count===2&&milestones.has("agreement-drafts-prepared")&&order.stage==="agreement"?
       {step:next[0],label:next[1]}:null,csrf},200,request,env);
 }
 
@@ -1007,8 +1027,11 @@ async function ownerSandboxInvoiceReview(request,env,url) {
   if(!env.JOURNEY_DB||env.JOURNEY_ENABLE_OUTBOUND!=="false"||
      env.JOURNEY_ENABLE_ASANA!=="false"||env.JOURNEY_ENABLE_WEBHOOKS!=="false"||
      env.JOURNEY_ENABLE_INVOICE_DRAFTS!=="false")return invalid(404,request,env);
+  const full=url.searchParams.get("run")==="delivery";
+  if(full&&(!sandboxFullRehearsal(env)||!resendSmokeEnabled(request,env)))return invalid(404,request,env);
+  const scope=full?"invoice-review:"+sandboxInvoiceDeliveryKey(env):"invoice-review";
   const db=env.JOURNEY_DB;
-  const order=await sandboxApprovalFixture(env);
+  const order=await sandboxApprovalFixture(env,full);
   if(!order?.purchase_order)return invalid(404,request,env);
   const milestones=await sandboxMilestones(db,order.id);
   const saved=await db.prepare(
@@ -1026,7 +1049,7 @@ async function ownerSandboxInvoiceReview(request,env,url) {
     if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
     const input=await readJson(request,200);
     if(!input||Object.keys(input).length!==1||
-       !await sandboxOwnerFormToken(request,env,input.csrf,"invoice-review"))
+       !await sandboxOwnerFormToken(request,env,input.csrf,scope))
       return invalid(403,request,env);
     if(saved&&order.stage==="invoice")return response({stage:"invoice"},200,request,env);
     if(!ready||saved)return invalid(409,request,env);
@@ -1048,7 +1071,7 @@ async function ownerSandboxInvoiceReview(request,env,url) {
     return response({stage:"invoice"},200,request,env);
   }
   if(request.method!=="GET")return providerResponse(405);
-  const csrf=await sandboxOwnerFormToken(request,env,undefined,"invoice-review");
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
   if(!csrf)return invalid(503,request,env);
   return response({purchaseOrder:order.purchase_order,stage:order.stage,ready:ready&&!saved,
     draft:saved?JSON.parse(saved.snapshot_json):ready?snapshot:null,saved:!!saved,csrf},200,request,env);
@@ -1272,7 +1295,7 @@ async function ownerSandboxPayPalTest(request,env,url) {
       expectedCents:snapshot.totalCents,lines:snapshot.lines};
     const draft=paypalDraftFromApprovedQuote({order,approvedQuote});
     const now=new Date().toISOString();
-    draft.payload.detail.invoice_date=now.slice(0,10);
+    // Let PayPal set today's invoice date. A UTC date can be tomorrow for the seller.
     const retrying=input.action==="retry";
     if(retrying)draft.payload.detail.invoice_number="SBX-"+po;
     // An initial attempt and a single retry are claimed separately. A retry
@@ -1306,8 +1329,8 @@ async function ownerSandboxPayPalTest(request,env,url) {
     if(invoice.status==="DRAFT"){
       const issueDate=invoice.detail?.invoice_date;
       const issueDay=typeof issueDate==="string"&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|T)/.test(issueDate)?issueDate.slice(0,10):null;
-      if(!issueDay||issueDay>new Date().toISOString().slice(0,10))
-        throw new SandboxPayPalError("checking the invoice date",undefined,issueDay?"FUTURE_INVOICE_DATE":"MISSING_INVOICE_DATE");
+      if(issueDate!==undefined&&(!issueDay||issueDay>new Date().toISOString().slice(0,10)))
+        throw new SandboxPayPalError("checking the invoice date",undefined,issueDay?"FUTURE_INVOICE_DATE":"INVALID_INVOICE_DATE");
       const published=await sandboxPayPalRequest(sandboxInvoicingUrl+"/"+payment.invoice_id+"/send",{
         method:"POST",headers,body:JSON.stringify({send_to_invoicer:false,send_to_recipient:false})
       },"preparing the payment link");
@@ -1322,8 +1345,12 @@ async function ownerSandboxPayPalTest(request,env,url) {
       ).bind(order.id,payment.invoice_id).first();
       link=sandboxPayerLink(evidence?.sandbox_payer_url);
     }
-    if(!link||!["SENT","UNPAID","PAID","PARTIALLY_PAID","PAYMENT_PENDING"].includes(invoice.status))
-      return response({invoiceId:payment.invoice_id,status:"awaiting-paypal"},202,request,env);
+    if(!link||!["SENT","UNPAID","PAID","PARTIALLY_PAID","PAYMENT_PENDING"].includes(invoice.status)){
+      const providerStatus=["DRAFT","SCHEDULED","SENT","UNPAID","CANCELLED","REFUNDED"].includes(invoice.status)?invoice.status:null;
+      const issueDate=invoice.detail?.invoice_date;
+      const invoiceDate=typeof issueDate==="string"&&/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(issueDate)?issueDate.slice(0,10):null;
+      return response({invoiceId:payment.invoice_id,status:"awaiting-paypal",providerStatus,invoiceDate},202,request,env);
+    }
     if(deliveryRun){
       const delivery=await sandboxInvoiceDelivery(env,order,payment,invoice,link);
       if(delivery!=="delivered")return response({status:delivery,invoiceId:payment.invoice_id},200,request,env);

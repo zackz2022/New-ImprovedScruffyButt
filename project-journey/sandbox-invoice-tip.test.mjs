@@ -16,6 +16,8 @@ const now = Date.now(),
 const db = new DatabaseSync(":memory:");
 db.exec(`
 CREATE TABLE journey_orders(id INTEGER PRIMARY KEY,purchase_order TEXT UNIQUE,submission_key TEXT UNIQUE,client_name TEXT,client_email TEXT,client_email_normalized TEXT,service TEXT,description TEXT,requested_date TEXT,requested_work TEXT,created_at TEXT,updated_at TEXT,stage TEXT DEFAULT 'request',asana_task_gid TEXT,owner_email_id TEXT);
+CREATE TABLE journey_request_form_inputs(order_id INTEGER PRIMARY KEY,phone TEXT,nda_requested INTEGER);
+CREATE TABLE journey_agreement_drafts(order_id INTEGER,revision INTEGER,template_id TEXT,design_id TEXT,values_json TEXT,prepared_at TEXT,PRIMARY KEY(order_id,revision,template_id));
 CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER PRIMARY KEY,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
 CREATE TABLE journey_invoice_delivery_evidence(invoice_id TEXT PRIMARY KEY,order_id INTEGER,resend_email_id TEXT,sent_at TEXT,delivered_at TEXT,resend_event_id TEXT,sandbox_payer_url TEXT);
 CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,happened_at TEXT);
@@ -377,6 +379,18 @@ assert.match(draft, /id="client-signature-date" type="date" readonly/);
 assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
 assert.ok(outbound.every(([host]) => ["api-m.sandbox.paypal.com", "app.asana.com"].includes(host)));
 
+const paidInvoice = providerInvoice;
+providerInvoice = { ...paypalBase, status: "SCHEDULED", amount: usd("915.00"), detail: { ...paidInvoice.detail, invoice_date: "2026-12-06" } };
+const publication = await request(payPath, {
+  method: "POST", headers: ownerHeaders, body: JSON.stringify({ action: "publish", csrf }),
+});
+assert.equal(publication.status, 202);
+assert.deepEqual(await publication.json(), {
+  invoiceId: iid, status: "awaiting-paypal", providerStatus: "SCHEDULED", invoiceDate: "2026-12-06",
+});
+assert.ok(!outbound.some(([, path]) => path.endsWith("/send")));
+providerInvoice = paidInvoice;
+
 const fixturePath = "/__private/project-tracking/delivery-fixture";
 const legacy = await (await request(fixturePath, { headers: ownerHeaders })).json();
 assert.equal(legacy.purchaseOrder, po);
@@ -404,6 +418,42 @@ assert.equal(staleVerify.status, 403);
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_ledger").get().count, 1);
 delete env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN;
 assert.equal((await (await request(fixturePath, { headers: ownerHeaders })).json()).purchaseOrder, po);
+
+env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN = "full-chart-rehearsal";
+env.JOURNEY_ENABLE_AGREEMENT_DRAFTS = "true";
+const newFixture = await (await request(fixturePath, { headers: ownerHeaders })).json();
+const fullRun = await (await prepare(newFixture.csrf)).json();
+assert.equal(fullRun.full, true);
+assert.equal(fullRun.ready, false);
+assert.notEqual(fullRun.purchaseOrder, newRun.purchaseOrder);
+const approvalPath = "/__private/project-tracking/approval?run=delivery";
+const invoiceReviewPath = "/__private/project-tracking/invoice-review?run=delivery";
+const read = async path => (await request(path, { headers: ownerHeaders })).json();
+const write = async (path, data) => request(path, {
+  method: "POST", headers: ownerHeaders, body: JSON.stringify(data),
+});
+const lookup = async () => (await write("/__private/project-tracking/lookup", { purchaseOrder: fullRun.purchaseOrder })).json();
+assert.equal((await lookup()).stage, "request");
+assert.equal((await request(payPath, { headers: ownerHeaders })).status, 409);
+assert.equal((await read(invoiceReviewPath)).ready, false);
+const start = await read(approvalPath);
+assert.equal(start.stage, "request");
+assert.equal(start.next.step, "start-agreement");
+assert.equal((await write(approvalPath, { csrf: start.csrf, step: start.next.step })).status, 200);
+assert.equal((await lookup()).stage, "agreement");
+for (const expected of ["sandbox-owner-agreement-signed","sandbox-client-agreement-signed","sandbox-agreement-approved"]) {
+  const step = await read(approvalPath);
+  assert.equal(step.next.step, expected);
+  assert.equal((await write(approvalPath, { csrf: step.csrf, step: expected })).status, 200);
+}
+assert.equal((await lookup()).stage, "design");
+const review = await read(invoiceReviewPath);
+assert.equal(review.ready, true);
+assert.equal((await write(invoiceReviewPath, { csrf: review.csrf })).status, 200);
+assert.equal((await lookup()).stage, "invoice");
+assert.equal((await read(payPath)).invoiceId, null);
+assert.equal((await prepare(newFixture.csrf).then(r=>r.json())).ready, true);
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_ledger").get().count, 1);
 console.log(
   "Signed delivery, verified checkout with gratuity, one gross ledger entry, and the Section 4 gate passed.",
 );
