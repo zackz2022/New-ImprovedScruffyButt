@@ -2507,13 +2507,11 @@ async function sandboxCopyrightReview(request,env,order,release){
     const getApproval=()=>db.prepare("SELECT draft_sha256 FROM journey_sandbox_copyright_approvals WHERE order_id=? AND revision=?")
       .bind(order.id,invoice.revision).first();
     if(request.method==="POST"){
-      if(request.headers.get("Origin")!==url.origin||request.headers.get("Content-Type")?.split(";")[0]!=="application/x-www-form-urlencoded"||
-         Number(request.headers.get("Content-Length")||0)>512)return invalid(403,request,env);
-      const body=await request.text();
-      if(body.length>512)return invalid(400,request,env);
-      const form=new URLSearchParams(body);
-      if(form.size!==2||form.get("decision")!=="approve"||
-         !await sandboxOwnerFormToken(request,env,form.get("csrf"),scope))return invalid(403,request,env);
+      if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+      const form=await readJson(request,512);
+      if(!form||Object.keys(form).length!==2||form.decision!=="approve"||typeof form.csrf!=="string")
+        return invalid(400,request,env);
+      if(!await sandboxOwnerFormToken(request,env,form.csrf,scope))return invalid(403,request,env);
       // The caller has already verified this exact Access assertion.
       const owner=jwtJson(request.headers.get("Cf-Access-Jwt-Assertion").split(".")[1]).email.toLowerCase();
       await db.prepare(
@@ -2523,7 +2521,7 @@ async function sandboxCopyrightReview(request,env,order,release){
       ).bind(order.id,invoice.revision,invoice.invoice_id,draftHash,snapshot,owner,new Date().toISOString(),
         order.id,po,row.snapshot_json).run();
       if((await getApproval())?.draft_sha256!==draftHash)return invalid(409,request,env);
-      return Response.redirect(url.origin+"/__private/agreement-form?kind=section_4&po="+encodeURIComponent(po),303);
+      return response({approved:true,revision:invoice.revision},200,request,env);
     }
     const approval=await getApproval();
     let approvalMarkup;
@@ -2534,10 +2532,8 @@ async function sandboxCopyrightReview(request,env,order,release){
     }else{
       const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
       if(!csrf)return invalid(503,request,env);
-      approvalMarkup='<form method="post">'+
-        '<input type="hidden" name="csrf" value="'+safe(csrf)+'">'+
-        '<button type="submit" name="decision" value="approve">Approve sandbox draft for client signing</button>'+
-        '</form>';
+      approvalMarkup='<button type="button" id="copyright-draft-approve" data-csrf="'+safe(csrf)+'">'+
+        'Approve sandbox draft for client signing</button><p id="copyright-approval-status" role="status"></p>';
     }
     review='<h2>Draft for owner review</h2><dl>'+fields+'</dl>'+
       '<p>Confirm the covered work, rights holder, rights granted and excluded assets before approving a signing copy.</p>'+
@@ -2554,7 +2550,7 @@ async function sandboxCopyrightReview(request,env,order,release){
     '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">All Agreement Forms</a></p>'+
     '<h1>'+heading+'</h1>'+review+'</main></body></html>',{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
-    "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';form-action 'self';frame-ancestors 'none'"}});
+    "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'"}});
 }
 
 async function ownerAgreementFormPage(request,env){

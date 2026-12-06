@@ -154,6 +154,34 @@ export function copyrightPdfPreview(section, values, buildPdf) {
   };
 }
 
+export function bindCopyrightDraftApproval(button, status, url) {
+  button.addEventListener("click", async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    status.textContent = "Saving owner approval…";
+    try {
+      const reply = await fetch(url, {
+        method: "POST", mode: "cors", credentials: "same-origin", redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "approve", csrf: button.dataset.csrf })
+      });
+      if (reply.status === 403 || reply.status === 409) {
+        status.textContent = "The draft or session changed. Refresh the page and review the current revision.";
+        return;
+      }
+      if (!reply.ok) throw Error("Approval unavailable");
+      const result = await reply.json();
+      if (result.approved !== true || !Number.isSafeInteger(result.revision)) throw Error("Approval was not confirmed");
+      button.hidden = true;
+      status.textContent = "Owner approval recorded for revision " + result.revision + ". The client signature is pending.";
+    } catch {
+      status.textContent = "Couldn’t confirm the approval. Try again or reload the page to check whether it was saved.";
+    } finally {
+      button.disabled = button.hidden;
+    }
+  });
+}
+
 export function renderCopyrightSignaturePreview(nonce, values) {
   const panels = [["owner", "Owner or authorized rights holder"], ["client", "Client"]];
   const data = JSON.stringify(values).replace(/</g, "\\u003c");
@@ -178,5 +206,7 @@ export function renderCopyrightSignaturePreview(nonce, values) {
       const update = (${copyrightPdfPreview})(section, ${data}, (${buildCopyrightPreviewPdf}));
       section.querySelector("[data-pdf-unsigned]").addEventListener("click", () => update(true));
       section.querySelectorAll("[data-signature-preview]").forEach(panel => (${bindCopyrightSignaturePreview})(panel, undefined, update));
+      const approve = document.getElementById("copyright-draft-approve");
+      if (approve) (${bindCopyrightDraftApproval})(approve, document.getElementById("copyright-approval-status"), location.href);
     </script>`;
 }

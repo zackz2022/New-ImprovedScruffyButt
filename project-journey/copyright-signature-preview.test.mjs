@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindCopyrightSignaturePreview, copyrightPdfPreview } from "./copyright-signature-preview.mjs";
+import { bindCopyrightDraftApproval, bindCopyrightSignaturePreview, copyrightPdfPreview } from "./copyright-signature-preview.mjs";
 
 function makePanel(currentDate) {
   const fields = new Map();
@@ -89,4 +89,30 @@ test("applied drawings enable preview and download of the same PDF", async t => 
   await render();
   assert.equal(view.hidden, true);
   assert.equal(download.href, undefined);
+});
+
+test("draft approval sends same-origin JSON and shows the result without leaving the page", async t => {
+  let click;
+  const button = { disabled: false, hidden: false, dataset: { csrf: "test-token" },
+    addEventListener: (_name, handler) => { click = handler; } };
+  const status = {};
+  const address = "https://example.test/__private/agreement-form?kind=section_4&po=SBDD-2026-0000024";
+  let reject = true;
+  t.mock.method(globalThis,"fetch",async (url,options) => {
+    assert.equal(url,address);
+    assert.equal(options.mode,"cors");
+    assert.equal(options.credentials,"same-origin");
+    assert.equal(options.redirect,"error");
+    assert.equal(options.headers["Content-Type"],"application/json");
+    assert.deepEqual(JSON.parse(options.body),{decision:"approve",csrf:"test-token"});
+    return reject ? new Response(null,{status:403}) : Response.json({approved:true,revision:1});
+  });
+  bindCopyrightDraftApproval(button,status,address);
+  await click();
+  assert.equal(button.disabled,false);
+  assert.match(status.textContent,/Refresh the page/);
+  reject=false;
+  await click();
+  assert.equal(button.hidden,true);
+  assert.match(status.textContent,/Owner approval recorded for revision 1/);
 });

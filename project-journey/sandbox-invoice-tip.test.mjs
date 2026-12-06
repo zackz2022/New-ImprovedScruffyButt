@@ -409,17 +409,18 @@ assert.equal((await request(copyright + "&format=unrecognized", { headers: owner
 assert.match(draft, /Approve sandbox draft for client signing/);
 assert.match(draft, /Prepare unsigned draft PDF/);
 assert.doesNotMatch(draft, /Unapproved extras|signer-ack/);
-const draftCsrf = draft.match(/name="csrf" value="([0-9.a-f]+)"/)?.[1];
+const draftCsrf = draft.match(/data-csrf="([0-9.a-f]+)"/)?.[1];
 assert.ok(draftCsrf);
 const approveCopyright = (token, originHeader = origin, owner = jwt) => request(copyright, {
-  method:"POST",headers:{Origin:originHeader,"Content-Type":"application/x-www-form-urlencoded",
-    "Cf-Access-Jwt-Assertion":owner},body:new URLSearchParams({decision:"approve",csrf:token})
+  method:"POST",headers:{Origin:originHeader,"Content-Type":"application/json",
+    "Cf-Access-Jwt-Assertion":owner},body:JSON.stringify({decision:"approve",csrf:token})
 });
 assert.equal((await approveCopyright(draftCsrf,origin,"missing-session")).status,403);
 assert.equal((await approveCopyright(draftCsrf,"https://example.invalid")).status,403);
+assert.equal((await approveCopyright(draftCsrf,"null")).status,403);
 assert.equal((await approveCopyright("bogus")).status,403);
-assert.equal((await approveCopyright(draftCsrf)).status,303);
-assert.equal((await approveCopyright(draftCsrf)).status,303);
+assert.deepEqual(await (await approveCopyright(draftCsrf)).json(),{approved:true,revision:1});
+assert.deepEqual(await (await approveCopyright(draftCsrf)).json(),{approved:true,revision:1});
 const approved = db.prepare("SELECT draft_sha256,draft_json,approved_by FROM journey_sandbox_copyright_approvals WHERE order_id=1").get();
 assert.equal(approved.approved_by,email);
 assert.equal(approved.draft_sha256,fixture(approved.draft_json));
