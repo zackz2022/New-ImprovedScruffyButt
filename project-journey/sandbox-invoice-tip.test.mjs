@@ -615,6 +615,13 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal(filed.document_sha256,fixture(finalCopy));
   assert.equal(filed.private_document_ref,final.final_ref);
   assert.match(await (await getSigning(ownerSigningPath)).text(),/Both signatures are saved/);
+  if(process.env.SANDBOX_COPYRIGHT_TEST_LEGACY_RELEASE){
+    db.prepare("UPDATE journey_orders SET stage='delivery' WHERE id=1").run();
+    db.prepare("INSERT INTO journey_sandbox_project_closeout "+
+      "(order_id,revision,agreement_sha256,archive_sha256,archive_ref,prepared_at,notice_id,notice_delivered_at) "+
+      "VALUES (1,1,?,?,?,?,?,?)").run(final.final_sha256,fixture("old unencrypted ZIP"),"sandbox/legacy.zip",
+        dt(60),"75555555-0555-4555-8555-555555555555",dt(45));
+  }
   assert.equal((await getSigning(clientPath+"&format=delivery",clientHeaders)).status,404);
   const releaseCsrf=await signingCsrf(ownerSigningPath,"release");
   const releaseAction={action:"release",csrf:releaseCsrf};
@@ -646,6 +653,9 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal((await signingPost(clientPath,clientHeaders,{action:"verify-download",csrf:downloadCsrf,receipt:"bad"})).status,400);
   assert.equal((await signingPost(clientPath,clientHeaders,{action:"verify-download",csrf:downloadCsrf,receipt})).status,200);
   assert.equal(db.prepare("SELECT receipt_sha256 FROM journey_sandbox_delivery_download_evidence").get().receipt_sha256,fixture(receipt));
+  if(process.env.SANDBOX_COPYRIGHT_TEST_LEGACY_RELEASE)
+    assert.equal(db.prepare("SELECT prior_archive_sha256 FROM journey_sandbox_delivery_download_evidence").get().prior_archive_sha256,
+      fixture("old unencrypted ZIP"));
   assert.equal(deliveryTask.gid,"2020");
   assert.deepEqual(signingNotices[3].to,[email]);
   assert.equal((await deliveredSigningNotice(downloadNoticeId,email,signingNotices[3].subject,"msg_fictionalDownloadNotice")).status,200);

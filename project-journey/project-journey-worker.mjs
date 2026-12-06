@@ -2684,7 +2684,8 @@ async function syncSandboxDeliveryTask(env,draft,orderId,closeout){
 
 async function releaseSandboxProject(env,draft,orderId,signed,closeout){
   const db=env.JOURNEY_DB, {purchaseOrder:po,revision}=draft;
-  if(!closeout){
+  if(!closeout||!await sandboxDownloadEvidence(db,orderId,revision)){
+    if(closeout?.confirmed_at)return false;
     const evidence=await db.prepare("SELECT document_sha256,private_document_ref FROM journey_agreement_evidence "+
       "WHERE order_id=? AND revision=? AND agreement_kind='section_4'").bind(orderId,revision).first();
     if(evidence?.document_sha256!==signed.final_sha256||evidence.private_document_ref!==signed.final_ref)return false;
@@ -2704,14 +2705,24 @@ async function releaseSandboxProject(env,draft,orderId,signed,closeout){
     const ref="sandbox/"+po+"/revision-"+revision+"/delivery/"+digest+".zip";
     await env.JOURNEY_PRIVATE_AGREEMENTS.put(ref,archive,{httpMetadata:{contentType:"application/zip"},
       customMetadata:{sha256:digest,purchaseOrder:po}});
-    await db.batch([
+    const preparedAt=new Date().toISOString();
+    const record=closeout?
+      db.prepare("UPDATE journey_sandbox_project_closeout SET archive_sha256=?,archive_ref=?,prepared_at=?,"+
+        "notice_id=NULL,notice_delivered_at=NULL WHERE order_id=? AND revision=? AND archive_sha256=? "+
+        "AND confirmed_at IS NULL AND NOT EXISTS (SELECT 1 FROM journey_sandbox_delivery_download_evidence "+
+        "WHERE order_id=? AND revision=?)")
+        .bind(digest,ref,preparedAt,orderId,revision,closeout.archive_sha256,orderId,revision):
       db.prepare("INSERT OR IGNORE INTO journey_sandbox_project_closeout "+
         "(order_id,revision,agreement_sha256,archive_sha256,archive_ref,prepared_at) VALUES (?,?,?,?,?,?)")
-        .bind(orderId,revision,signed.final_sha256,digest,ref,new Date().toISOString()),
+        .bind(orderId,revision,signed.final_sha256,digest,ref,preparedAt);
+    await db.batch([
+      record,
       db.prepare("INSERT OR IGNORE INTO journey_sandbox_delivery_download_evidence "+
-        "(order_id,revision,archive_sha256,receipt_sha256) SELECT order_id,revision,archive_sha256,? "+
+        "(order_id,revision,archive_sha256,receipt_sha256,prior_archive_ref,prior_archive_sha256,prior_notice_id,prior_notice_delivered_at) "+
+        "SELECT order_id,revision,archive_sha256,?,?,?,?,? "+
         "FROM journey_sandbox_project_closeout WHERE order_id=? AND revision=? AND archive_sha256=?")
-        .bind(await sha(receiptCode),orderId,revision,digest)
+        .bind(await sha(receiptCode),closeout?.archive_ref??null,closeout?.archive_sha256??null,
+          closeout?.notice_id??null,closeout?.notice_delivered_at??null,orderId,revision,digest)
     ]);
     closeout=await sandboxCloseoutRecord(db,orderId,revision);
   }
@@ -2722,7 +2733,7 @@ async function releaseSandboxProject(env,draft,orderId,signed,closeout){
   const url=sandboxSigningUrl("client",po);
   const notice=await emailViaResend(env,env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL,copyrightProjectDeliverySubject(po),
     '<p>Your fictional delivery package is available. <a href="'+escapeHtml(url)+'">Open private sandbox delivery</a>.</p>',
-    "sandbox-project-delivery-"+po+"-"+revision,true);
+    "sandbox-project-delivery-encrypted-"+po+"-"+revision,true);
   if(!copyrightEmailId.test(notice||""))return false;
   const stamp=new Date().toISOString();
   await db.batch([
@@ -2893,7 +2904,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
     row?.client_signature?(row.countersign_message_id?"sign":"notify"):state==="invited"?null:"invite"):
     row?.client_signature?null:"sign";
   if(owner&&row?.final_ref&&row.asana_completed){
-    if(!closeout?.notice_id)action="release";
+    if(!closeout?.notice_id||(!transfer&&!closeout.confirmed_at))action="release";
     else if(transfer?.opened_at&&!transfer.owner_notice_id)action="retry-download-notice";
     else if(closeout.notice_delivered_at&&transfer?.owner_notice_id&&!closeout.asana_completed)action="confirm-delivery";
   }
@@ -2902,7 +2913,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   if(!csrf)return invalid(503,request,env);
   const nonce=crypto.randomUUID().replace(/-/g,"");
   return new Response(renderCopyrightSigningPage({role,purchaseOrder:po,nonce,csrf,action,state,
-    deliveryAvailable:owner?!!closeout?.notice_id:deliveryAccess,deliveryNotified:!!closeout?.notice_delivered_at,
+    deliveryAvailable:!!transfer&&(owner?!!closeout?.notice_id:deliveryAccess),deliveryNotified:!!transfer&&!!closeout?.notice_delivered_at,
     downloadServed:!!transfer?.served_at,downloadVerified:!!transfer?.opened_at,
     deliveryConfirmed:!!closeout?.confirmed_at,deliveryAsanaCompleted:!!closeout?.asana_completed,
     invitationDelivered:!!row?.invite_delivered_at,ownerNoticeDelivered:!!row?.countersign_delivered_at}),{headers:{
