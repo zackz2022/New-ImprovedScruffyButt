@@ -785,8 +785,14 @@ const sandboxApprovalSteps=[
 ];
 const invoiceDeliveryFixtureName="Fictional Project Journey delivery test";
 const invoiceDeliveryFixtureKey="sbdd-project-journey-invoice-delivery-smoke-v1";
+function sandboxInvoiceDeliveryKey(env){
+  const run=env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN;
+  if(run===undefined||run==="")return invoiceDeliveryFixtureKey;
+  if(!/^[a-z0-9-]{1,32}$/.test(run))throw Error("Invalid sandbox invoice delivery run");
+  return invoiceDeliveryFixtureKey+":"+run;
+}
 async function sandboxApprovalFixture(env,delivery=false) {
-  const fingerprint=await sha(delivery?invoiceDeliveryFixtureKey:"sbdd-project-journey-asana-smoke-v1");
+  const fingerprint=await sha(delivery?sandboxInvoiceDeliveryKey(env):"sbdd-project-journey-asana-smoke-v1");
   const order=await loadJourneyOrder(env.JOURNEY_DB,fingerprint);
   const name=delivery?invoiceDeliveryFixtureName:"Fictional Project Journey test";
   return order?.client_email===sandboxFixtureEmail&&order.client_name===name?order:null;
@@ -839,7 +845,8 @@ async function ownerCreateSandboxDeliveryFixture(request,env,url) {
   if(!resendSmokeEnabled(request,env)||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
      !env.JOURNEY_DB)return invalid(404,request,env);
   const db=env.JOURNEY_DB;
-  const scope="invoice-delivery-fixture";
+  const fixtureKey=sandboxInvoiceDeliveryKey(env);
+  const scope="invoice-delivery-fixture:"+fixtureKey;
   const existing=await sandboxApprovalFixture(env,true);
   if(request.method==="GET"){
     const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
@@ -858,7 +865,7 @@ async function ownerCreateSandboxDeliveryFixture(request,env,url) {
   ).bind(source.id,source.purchase_order).first();
   if(!sourceDraft)return invalid(409,request,env);
   const now=new Date().toISOString();
-  const fingerprint=await sha(invoiceDeliveryFixtureKey);
+  const fingerprint=await sha(fixtureKey);
   await db.prepare(
     "INSERT OR IGNORE INTO journey_orders(submission_key,client_name,client_email,client_email_normalized,"+
     "service,description,created_at,updated_at,requested_work) VALUES(?,?,?,?,?,?,?,?,?)"
@@ -1124,6 +1131,7 @@ async function ownerSandboxPayPalTest(request,env,url) {
      env.JOURNEY_ENABLE_INVOICE_DRAFTS!=="false")return invalid(404,request,env);
   const deliveryRun=url.searchParams.get("run")==="delivery";
   if(deliveryRun&&!resendSmokeEnabled(request,env))return invalid(404,request,env);
+  const scope=deliveryRun?"paypal-test:"+sandboxInvoiceDeliveryKey(env):"paypal-test";
   const db=env.JOURNEY_DB,order=await sandboxApprovalFixture(env,deliveryRun);
   if(order?.stage!=="invoice")return invalid(409,request,env);
   const review=await db.prepare(
@@ -1141,7 +1149,7 @@ async function ownerSandboxPayPalTest(request,env,url) {
   const retryId="sandbox-paypal-retry-"+po;
   if(request.method==="GET"){
     const attempt=await db.prepare("SELECT 1 FROM journey_events WHERE event_id=?").bind(actionId).first();
-    const csrf=await sandboxOwnerFormToken(request,env,undefined,"paypal-test");
+    const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
     if(!csrf)return invalid(503,request,env);
     const delivery=deliveryRun&&payment?await db.prepare(
       "SELECT delivered_at FROM journey_invoice_delivery_evidence WHERE order_id=? AND invoice_id=?"
@@ -1153,7 +1161,7 @@ async function ownerSandboxPayPalTest(request,env,url) {
   if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
   const input=await readJson(request,300);
   if(!input||Object.keys(input).length!==2||!["publish","verify","recover","retry"].includes(input.action)||
-     !await sandboxOwnerFormToken(request,env,input.csrf,"paypal-test"))
+     !await sandboxOwnerFormToken(request,env,input.csrf,scope))
     return invalid(403,request,env);
   if(input.action==="verify"&&!payment)return invalid(409,request,env);
   if(deliveryRun&&input.action==="verify"){

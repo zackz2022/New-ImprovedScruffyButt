@@ -15,8 +15,8 @@ const now = Date.now(),
   dt = (age) => new Date(now - age * 1000).toISOString();
 const db = new DatabaseSync(":memory:");
 db.exec(`
-CREATE TABLE journey_orders(id INTEGER PRIMARY KEY,purchase_order TEXT,submission_key TEXT,client_name TEXT,client_email TEXT,service TEXT,description TEXT,requested_date TEXT,requested_work TEXT,created_at TEXT,stage TEXT,asana_task_gid TEXT,owner_email_id TEXT);
-CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
+CREATE TABLE journey_orders(id INTEGER PRIMARY KEY,purchase_order TEXT UNIQUE,submission_key TEXT UNIQUE,client_name TEXT,client_email TEXT,client_email_normalized TEXT,service TEXT,description TEXT,requested_date TEXT,requested_work TEXT,created_at TEXT,updated_at TEXT,stage TEXT DEFAULT 'request',asana_task_gid TEXT,owner_email_id TEXT);
+CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER PRIMARY KEY,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
 CREATE TABLE journey_invoice_delivery_evidence(invoice_id TEXT PRIMARY KEY,order_id INTEGER,resend_email_id TEXT,sent_at TEXT,delivered_at TEXT,resend_event_id TEXT,sandbox_payer_url TEXT);
 CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,happened_at TEXT);
 CREATE TABLE sandbox_paypal_asana_links(purchase_order TEXT PRIMARY KEY,asana_task_gid TEXT,paypal_final_invoice_id TEXT,final_balance_expected_cents INTEGER,final_status TEXT);
@@ -335,6 +335,34 @@ assert.match(draft, /id="owner-signature-date" type="date" readonly/);
 assert.match(draft, /id="client-signature-date" type="date" readonly/);
 assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
 assert.ok(outbound.every(([host]) => host === "api-m.sandbox.paypal.com"));
+
+const fixturePath = "/__private/project-tracking/delivery-fixture";
+const legacy = await (await request(fixturePath, { headers: ownerHeaders })).json();
+assert.equal(legacy.purchaseOrder, po);
+db.prepare("INSERT INTO journey_orders (id,purchase_order,submission_key,client_name,client_email) VALUES (22,?,?,?,?)")
+  .run("SBDD-2026-0000022", fixture("sbdd-project-journey-asana-smoke-v1"), "Fictional Project Journey test", recipient);
+db.prepare("INSERT INTO journey_sandbox_invoice_reviews SELECT 22, 'SBDD-2026-0000022', snapshot_json, created_at FROM journey_sandbox_invoice_reviews WHERE order_id=1")
+  .run();
+env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN = "countersign-rehearsal";
+const fresh = await (await request(fixturePath, { headers: ownerHeaders })).json();
+assert.equal(fresh.purchaseOrder, null);
+const prepare = (csrf) => request(fixturePath, {
+  method: "POST", headers: ownerHeaders, body: JSON.stringify({ csrf }),
+});
+assert.equal((await prepare(legacy.csrf)).status, 403);
+const newRun = await (await prepare(fresh.csrf)).json();
+assert.match(newRun.purchaseOrder, /^SBDD-\d{4}-\d{7}$/);
+assert.notEqual(newRun.purchaseOrder, po);
+assert.deepEqual(await (await prepare(fresh.csrf)).json(), newRun);
+const currentPayment = await (await request(payPath, { headers: ownerHeaders })).json();
+assert.equal(currentPayment.invoiceId, null);
+const staleVerify = await request(payPath, {
+  method: "POST", headers: ownerHeaders, body: JSON.stringify({ action: "verify", csrf }),
+});
+assert.equal(staleVerify.status, 403);
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_ledger").get().count, 1);
+delete env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN;
+assert.equal((await (await request(fixturePath, { headers: ownerHeaders })).json()).purchaseOrder, po);
 console.log(
   "Signed delivery, verified checkout with gratuity, one gross ledger entry, and the Section 4 gate passed.",
 );
