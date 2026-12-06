@@ -1,3 +1,5 @@
+import { prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
+
 // Native project webhook receiver security helpers. No legacy lead references.
 // Event notification is not payment evidence; settlement requires an independent
 // authenticated PayPal sandbox invoice lookup tied to a registered PO and amount.
@@ -75,14 +77,16 @@ function nativeVerifiedPaymentEntries(invoice,pending){
   if(!refs)return null;
   const entries=[];
   for(const tx of invoice.payments.transactions){
-    const paidDate=tx.date||tx.payment_date||"";
+    const paidDate=tx.payment_date_time||tx.date||tx.payment_date||"";
     const timestamp=Date.parse(paidDate);
     const cents=nativeCents(tx.amount);
-    if(typeof paidDate!=="string"||!/^20\d{2}-\d{2}-\d{2}T/.test(paidDate)||
+    if(typeof paidDate!=="string"||!/^20\d{2}-\d{2}-\d{2}(?:$|T)/.test(paidDate)||
        !Number.isFinite(timestamp)||timestamp>Date.now()+300000||!cents||
        !refs.includes(tx.payment_id))return null;
+    const iso=new Date(timestamp).toISOString();
+    if(paidDate.length===10&&iso.slice(0,10)!==paidDate)return null;
     entries.push({provider:"paypal",transactionId:tx.payment_id,
-      amountCents:cents,method:"PayPal",receivedAt:new Date(timestamp).toISOString()});
+      amountCents:cents,method:"PayPal",receivedAt:paidDate.length===10?paidDate:iso});
   }
   return entries.length===refs.length?entries:null;
 }
@@ -239,21 +243,111 @@ async function nativeResendSignature(request,bytes,secret){
   }
   return false;
 }
+const resendSandboxHost="journey-sandbox.scruffybuttdigitaldesigns.com";
+const resendSmokeRecipient="delivered@resend.dev";
+function resendSmokeRun(env){
+  const run=env.JOURNEY_RESEND_SMOKE_RUN||"";
+  return /^[a-z0-9-]{1,32}$/.test(run)?run:"";
+}
+function resendSmokeSubject(env){
+  const run=resendSmokeRun(env);
+  return "Scruffy Project Journey sandbox delivery test"+(run?" ["+run+"]":"");
+}
+function resendSmokeEventType(env){
+  const run=resendSmokeRun(env);
+  return "sandbox.email.delivered"+(run?":"+run:"");
+}
+function resendSmokeEnabled(request,env){
+  return new URL(request.url).hostname===resendSandboxHost&&
+    env.JOURNEY_ENABLE_RESEND_SMOKE==="true"&&env.JOURNEY_ENABLE_PRIVATE_TEST==="true"&&
+    env.JOURNEY_ENABLE_INTAKE==="false"&&env.JOURNEY_ENABLE_ASANA==="false"&&
+    env.JOURNEY_ENABLE_OUTBOUND==="false"&&env.JOURNEY_ENABLE_WEBHOOKS==="false";
+}
+const sandboxStartProjectEvent="sandbox.start-project.email.delivered";
+const sandboxInvoiceDeliveredEvent="sandbox.invoice.email.delivered";
+const sandboxInvoiceSubjectPrefix="[SANDBOX TEST] Final invoice — ";
+const sandboxFixtureEmail="project-journey-test@example.invalid";
+function sandboxStartProjectEnabled(env){
+  return env.JOURNEY_ENABLE_START_PROJECT_SMOKE==="true"&&
+    /^SBDD-\d{4}-\d{7,}$/.test(env.JOURNEY_START_PROJECT_SMOKE_PO||"");
+}
+function startProjectSubject(po,simulate=false){
+  return (simulate?"[SANDBOX TEST] ":"")+"New project request – Start Project – "+po;
+}
 async function nativeResendWebhook(request,env){
   if(request.method!=="POST")return providerResponse(405);
-  if(env.JOURNEY_ENABLE_WEBHOOKS!=="true"||!env.JOURNEY_DB||
+  const smoke=resendSmokeEnabled(request,env);
+  if((env.JOURNEY_ENABLE_WEBHOOKS!=="true"&&!smoke)||!env.JOURNEY_DB||
      !env.JOURNEY_RESEND_WEBHOOK_SECRET)return providerResponse(503);
   const data=await providerJson(request,262144);
   if(!data)return providerResponse(400);
   try{
     if(!await nativeResendSignature(request,data.bytes,env.JOURNEY_RESEND_WEBHOOK_SECRET))return providerResponse(401);
     const type=data.obj.type||"",id=request.headers.get("svix-id")||"";
+    if(smoke){
+      const event=data.obj.data;
+      if(type!=="email.delivered"||!Array.isArray(event?.to)||
+         event.to.length!==1||event.to[0]!==resendSmokeRecipient)return providerResponse(200);
+      if(typeof event.subject==="string"&&event.subject.startsWith(sandboxInvoiceSubjectPrefix)){
+        const po=event.subject.slice(sandboxInvoiceSubjectPrefix.length);
+        const delivered=Date.parse(data.obj.created_at);
+        if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||!/^[a-f0-9-]{36}$/i.test(event.email_id||"")||
+           !Number.isFinite(delivered)||delivered>Date.now()+300000)return providerResponse(200);
+        const db=env.JOURNEY_DB;
+        const delivery=await db.prepare(
+          "SELECT d.order_id,d.invoice_id,d.sent_at,d.delivered_at FROM journey_invoice_delivery_evidence d "+
+          "JOIN journey_payment_invoices i ON i.invoice_id=d.invoice_id AND i.order_id=d.order_id "+
+          "WHERE d.resend_email_id=? AND i.purchase_order=? AND i.phase='final'"
+        ).bind(event.email_id,po).first();
+        if(!delivery)return providerResponse(503);
+        const sent=Date.parse(delivery.sent_at);
+        if(delivery.delivered_at||!Number.isFinite(sent)||delivered<sent)return providerResponse(200);
+        await db.batch([
+          db.prepare(
+            "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
+            "VALUES('resend',?,?,?,?,'verified')"
+          ).bind(id,new Date().toISOString(),sandboxInvoiceDeliveredEvent,delivery.order_id),
+          db.prepare(
+            "UPDATE journey_invoice_delivery_evidence SET delivered_at=?,resend_event_id=? "+
+            "WHERE invoice_id=? AND resend_email_id=? AND delivered_at IS NULL"
+          ).bind(new Date(delivered).toISOString(),id,delivery.invoice_id,event.email_id)
+        ]);
+        return providerResponse(200);
+      }
+      let orderId=null,eventType=resendSmokeEventType(env);
+      if(sandboxStartProjectEnabled(env)&&
+         event.subject===startProjectSubject(env.JOURNEY_START_PROJECT_SMOKE_PO,true)){
+        const order=await env.JOURNEY_DB.prepare(
+          "SELECT id,asana_task_gid,owner_email_id FROM journey_orders WHERE purchase_order=? AND client_email=?"
+        ).bind(env.JOURNEY_START_PROJECT_SMOKE_PO,sandboxFixtureEmail).first();
+        if(!order?.asana_task_gid)return providerResponse(200);
+        // Resend may deliver before the send response has been filed.
+        if(!order.owner_email_id)return providerResponse(503);
+        if(event.email_id!==order.owner_email_id)return providerResponse(200);
+        orderId=order.id;
+        eventType=sandboxStartProjectEvent;
+      }else if(event.subject!==resendSmokeSubject(env))return providerResponse(200);
+      await env.JOURNEY_DB.prepare(
+        "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
+        "VALUES('resend',?,?,?,?,'verified')"
+      ).bind(id,new Date().toISOString(),eventType,orderId).run();
+      return providerResponse(200);
+    }
     if(!["email.delivered","email.bounced","email.failed","email.received"].includes(type))return providerResponse(200);
-    // Do not store email bodies or identify an order solely from untrusted event metadata.
+    // Link status events only to the provider ID stored by the outbound send.
+    // Incoming replies still require separate identity and document review.
+    let orderId=null;
+    const emailId=data.obj.data?.email_id;
+    if(type!=="email.received"&&typeof emailId==="string"&&/^[a-f0-9-]{36}$/i.test(emailId)){
+      const matches=await env.JOURNEY_DB.prepare(
+        "SELECT id FROM journey_orders WHERE owner_email_id=? LIMIT 2"
+      ).bind(emailId).all();
+      if(matches.results?.length===1)orderId=matches.results[0].id;
+    }
     await env.JOURNEY_DB.prepare(
-      "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,outcome) "+
-      "VALUES('resend',?,?,?,'review')"
-    ).bind(id,new Date().toISOString(),type).run();
+      "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
+      "VALUES('resend',?,?,?,?,?)"
+    ).bind(id,new Date().toISOString(),type,orderId,orderId===null?"review":"verified").run();
     return providerResponse(200);
   }catch{return providerResponse(503);}
 }
@@ -332,8 +426,14 @@ async function turnstile(token,request,env) {
     return true;
   } catch {return false;}
 }
-async function emailViaResend(env,to,subject,html,idempotencyKey) {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM || env.JOURNEY_ENABLE_OUTBOUND !== "true") throw Error("Email disabled");
+async function emailViaResend(env,to,subject,html,idempotencyKey,smoke=false) {
+  const sandboxDelivery=smoke&&to===resendSmokeRecipient&&
+    (subject===resendSmokeSubject(env)||(sandboxStartProjectEnabled(env)&&
+      subject===startProjectSubject(env.JOURNEY_START_PROJECT_SMOKE_PO,true))||
+      (subject.startsWith(sandboxInvoiceSubjectPrefix)&&
+        /^SBDD-20\d{2}-\d{7}$/.test(subject.slice(sandboxInvoiceSubjectPrefix.length))));
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM || (!sandboxDelivery&&env.JOURNEY_ENABLE_OUTBOUND!=="true"))
+    throw Error("Email disabled");
   const resp=await fetch("https://api.resend.com/emails",{
     method:"POST",headers:{
       "Authorization":"Bearer "+env.RESEND_API_KEY,
@@ -343,7 +443,18 @@ async function emailViaResend(env,to,subject,html,idempotencyKey) {
     body:JSON.stringify({from:env.RESEND_FROM,to:[to],subject,html}),
     signal:AbortSignal.timeout(10000)
   });
-  if (!resp.ok) throw Error("Email provider failed");
+  if (!resp.ok) {
+    const error=Error("Email provider failed");
+    error.providerStatus=resp.status;
+    if(smoke){
+      const details=await resp.json().catch(()=>null);
+      const known=new Set(["validation_error","invalid_api_key","restricted_api_key",
+        "invalid_from_address","invalid_to_address","rate_limit_exceeded","invalid_idempotent_request",
+        "concurrent_idempotent_requests","missing_required_field"]);
+      if(known.has(details?.name))error.providerCode=details.name;
+    }
+    throw error;
+  }
   const body=await resp.json();
   return body.id||null;
 }
@@ -367,30 +478,84 @@ async function limitAccess(db,request,lookup,env,seconds=60) {
   ).bind(until,time,hash,time).run();
   return updated.meta?.changes===1;
 }
-async function sendOwnerNotification(env,order) {
-  if (!env.JOURNEY_OWNER_EMAIL) throw Error("Owner recipient unavailable");
-  const subject="New project request – Start Project – "+order.purchase_order;
-  const html="<p>A new customer request was received.</p><p><strong>Purchase order:</strong> "+
-    escapeHtml(order.purchase_order)+"<br><strong>Client:</strong>"+escapeHtml(order.client_name)+
-    "</p><p>Open your private Asana workspace to review this request and select Start Project.</p>";
-  return emailViaResend(env,env.JOURNEY_OWNER_EMAIL,subject,html,
-    "journey-owner-"+order.purchase_order);
+function privateAgreementReviewUrl(env,po){
+  const origin=env.JOURNEY_OWNER_WORKSPACE_ORIGIN;
+  if(typeof origin!=="string"||!/^https:\/\/[a-z0-9.-]+$/i.test(origin))return null;
+  return origin+"/__private/agreement-forms?po="+encodeURIComponent(po);
+}
+async function sendOwnerNotification(env,order,simulate=false) {
+  const to=simulate?resendSmokeRecipient:env.JOURNEY_OWNER_EMAIL;
+  if(!to)throw Error("Owner recipient unavailable");
+  const subject=startProjectSubject(order.purchase_order,simulate);
+  const review=privateAgreementReviewUrl(env,order.purchase_order);
+  const html=(simulate?"<p>Fictional sandbox request.</p>":"<p>A new project request was received.</p>")+
+    "<p><strong>Purchase order:</strong> "+escapeHtml(order.purchase_order)+"</p>"+
+    (review?'<p><a href="'+escapeHtml(review)+'">Open private agreement review</a></p>':
+      "<p>Open your private Asana workspace for the next step.</p>");
+  return emailViaResend(env,to,subject,html,
+    "journey-owner-"+(simulate?"sandbox-":"")+order.purchase_order,simulate);
+}
+function asanaOrderTaskName(order){
+  return (order.sandboxFixture?"[SANDBOX TEST] ":"")+"New Project | "+order.purchase_order;
 }
 async function createAsanaTask(env,order) {
   if (!env.ASANA_PAT || !env.ASANA_INTAKE_PROJECT_GID) throw Error("Asana disabled");
   const task={
-    name:"New Project | "+order.purchase_order,
-    notes:"PO "+order.purchase_order+"; status New Project. Use private order workspace for request details; Start Project only after review. Resend owner notice is tracked separately.",
-    projects:[env.ASANA_INTAKE_PROJECT_GID]
+    name:asanaOrderTaskName(order),
+    notes:order.sandboxFixture?"Fictional sandbox test for PO "+order.purchase_order+
+      ". Verify that retries do not create another task. No customer action.":
+      "PO "+order.purchase_order+"; project started in Cloudflare. Review and sign Sections 1–3 in the private order workspace. Resend owner notice is tracked separately."
   };
+  if(order.agreementDraftsPreparedAt){
+    task.notes+=" Agreement drafts prepared: "+order.agreementDraftsPreparedAt+".";
+    const review=privateAgreementReviewUrl(env,order.purchase_order);
+    if(review)task.notes+=" Private agreement review: "+review;
+  }
+  if(order.sandboxFixture){
+    task.workspace=env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID;
+    task.memberships=[{project:env.ASANA_INTAKE_PROJECT_GID,section:env.JOURNEY_ASANA_SMOKE_SECTION_GID}];
+  }else task.projects=[env.ASANA_INTAKE_PROJECT_GID];
   const resp=await fetch("https://app.asana.com/api/1.0/tasks",{
     method:"POST",headers:{"Authorization":"Bearer "+env.ASANA_PAT,"Content-Type":"application/json"},
     body:JSON.stringify({data:task}),signal:AbortSignal.timeout(10000)
   });
-  if (!resp.ok) throw Error("Asana task creation failed");
+  if(!resp.ok){
+    const error=Error("Asana task creation failed");
+    error.providerStatus=resp.status;
+    throw error;
+  }
   const body=await resp.json();
   if (!/^\d+$/.test(body.data?.gid||"")) throw Error("Asana returned invalid task");
   return body.data.gid;
+}
+// A previous Asana POST may have succeeded even when its response was lost.
+async function reconcileAsanaTask(env,order) {
+  const project=env.ASANA_INTAKE_PROJECT_GID;
+  if(!/^\d+$/.test(project||""))return null;
+  const url=new URL("https://app.asana.com/api/1.0/projects/"+project+"/tasks");
+  url.searchParams.set("limit","100");
+  url.searchParams.set("opt_fields","gid,name");
+  const expected=asanaOrderTaskName(order);
+  let gid=null;
+  for(let page=0;page<5;page++){
+    const resp=await fetch(url,{
+      headers:{"Authorization":"Bearer "+env.ASANA_PAT},signal:AbortSignal.timeout(5000)
+    });
+    if(!resp.ok)throw Error("Asana reconciliation unavailable");
+    const body=await resp.json();
+    if(!Array.isArray(body.data))throw Error("Invalid Asana reconciliation response");
+    for(const task of body.data){
+      if(task.name!==expected||!/^\d+$/.test(task.gid||""))continue;
+      if(gid&&gid!==task.gid)throw Error("More than one Asana task matches this PO");
+      gid=task.gid;
+    }
+    if(!body.next_page)return gid;
+    const offset=body.next_page.offset;
+    if(typeof offset!=="string"||!offset||offset===url.searchParams.get("offset"))
+      throw Error("Invalid Asana page");
+    url.searchParams.set("offset",offset);
+  }
+  throw Error("Asana project review is incomplete");
 }
 function normalizeRequestedWork(services) {
   if(!Array.isArray(services)||!services.length||services.length>30)throw Error("Invalid services");
@@ -423,6 +588,88 @@ function verifyWorkSummary(work,service,description){
   if(service!==summary||!description.startsWith(lines.join("\n")))
     throw Error("Unmatched service summary");
 }
+function loadJourneyOrder(db,fingerprint){
+  return db.prepare(
+    "SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,created_at,stage,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?"
+  ).bind(fingerprint).first();
+}
+async function ensureJourneyPurchaseOrder(db,order){
+  if(!order||order.purchase_order)return order;
+  // Recovery after an interrupted insert uses the stored ID and creation year.
+  const year=new Date(order.created_at).getUTCFullYear();
+  if(!Number.isInteger(year)||year<2000||year>9999||!Number.isSafeInteger(order.id)||order.id<1)return null;
+  const po="SBDD-"+year+"-"+String(order.id).padStart(7,"0");
+  await db.prepare("UPDATE journey_orders SET purchase_order=? WHERE id=? AND purchase_order IS NULL")
+    .bind(po,order.id).run();
+  const saved=await db.prepare("SELECT purchase_order FROM journey_orders WHERE id=?").bind(order.id).first();
+  return saved?.purchase_order?{...order,purchase_order:saved.purchase_order}:null;
+}
+async function startJourneyProject(db,order,startedAt,draftsEnabled=false){
+  if(!order?.purchase_order||!stages.has(order.stage))return null;
+  if(order.stage==="request"){
+    await db.batch([
+      db.prepare(
+        "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) "+
+        "SELECT ?,id,'project-started',? FROM journey_orders WHERE id=? AND purchase_order=? AND stage='request'"
+      ).bind("project-start-"+order.purchase_order,startedAt,order.id,order.purchase_order),
+      db.prepare(
+        "UPDATE journey_orders SET stage='agreement',updated_at=? WHERE id=? AND purchase_order=? AND stage='request'"
+      ).bind(startedAt,order.id,order.purchase_order)
+    ]);
+    const saved=await db.prepare("SELECT stage FROM journey_orders WHERE id=? AND purchase_order=?")
+      .bind(order.id,order.purchase_order).first();
+    if(!saved||!stages.has(saved.stage)||saved.stage==="request")return null;
+    order={...order,stage:saved.stage};
+  }
+  if(draftsEnabled&&order.stage==="agreement"){
+    await prepareInitialAgreementDrafts(db,order);
+    const event=await db.prepare(
+      "SELECT happened_at FROM journey_events WHERE order_id=? AND event_type='agreement-drafts-prepared' LIMIT 1"
+    ).bind(order.id).first();
+    if(event)order={...order,agreementDraftsPreparedAt:event.happened_at};
+  }
+  return order;
+}
+async function ensureJourneyAsanaTask(env,order,timestamp){
+  let asanaTask=order.asana_task_gid;
+  if(!env.ASANA_PAT||asanaTask)return asanaTask;
+  const db=env.JOURNEY_DB;
+  // A replay can reconcile an accepted attempt, but can never issue a second POST.
+  const eventId="asana-init-"+order.purchase_order;
+  const lock=await db.prepare("INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)")
+    .bind(eventId,order.id,"asana-create-attempted",timestamp).run();
+  try {
+    let gid=lock.meta?.changes===1
+      ? await createAsanaTask(env,order)
+      : await reconcileAsanaTask(env,order);
+    // Repair just the authorized sandbox PO after a complete Asana lookup.
+    if(!gid&&lock.meta?.changes!==1&&order.sandboxFixture&&
+       env.JOURNEY_ASANA_SMOKE_REPAIR_PO===order.purchase_order){
+      const attempt=await db.prepare("SELECT happened_at FROM journey_events WHERE event_id=?").bind(eventId).first();
+      if(attempt&&Date.parse(timestamp)-Date.parse(attempt.happened_at)>=60000){
+        const repairId="asana-smoke-repair-"+order.purchase_order;
+        const repair=await db.prepare(
+          "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)"
+        ).bind(repairId,order.id,"asana-smoke-repair-attempted",timestamp).run();
+        if(repair.meta?.changes===1){
+          try{gid=await createAsanaTask(env,order);}
+          catch(error){
+            const outcome=Number.isInteger(error.providerStatus)?"HTTP "+error.providerStatus:"result uncertain";
+            await db.prepare("UPDATE journey_events SET provider_id=? WHERE event_id=?").bind(outcome,repairId).run();
+          }
+        }
+      }
+    }
+    if(gid){
+      await db.prepare("UPDATE journey_orders SET asana_task_gid=? WHERE id=? AND asana_task_gid IS NULL")
+        .bind(gid,order.id).run();
+      const saved=await db.prepare("SELECT asana_task_gid FROM journey_orders WHERE id=?").bind(order.id).first();
+      asanaTask=saved?.asana_task_gid;
+    }
+  } catch { /* Keep the attempt available for private owner review. */ }
+  return asanaTask;
+}
+
 async function intake(request,env) {
   if (env.JOURNEY_ENABLE_INTAKE!=="true" || !env.JOURNEY_DB) return invalid(503,request,env);
   const data=await readJson(request,16384);
@@ -430,6 +677,12 @@ async function intake(request,env) {
   const name=clean(data.name), email=clean(data.email).toLowerCase();
   const service=clean(data.service), description=clean(data.description), date=clean(data.requestedDate);
   const key=clean(data.submissionKey);
+  const draftsEnabled=env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true";
+  const phone=clean(data.phone)||null;
+  if((data.phone!==undefined&&typeof data.phone!=="string")||
+     (phone&&(!/^[+0-9().\s#xext-]{3,40}$/i.test(phone)||!/[0-9]/.test(phone)))||
+     (data.ndaRequested!==undefined&&typeof data.ndaRequested!=="boolean"))return invalid(400,request,env);
+  const nda=data.ndaRequested===undefined?null:(data.ndaRequested?1:0);
   let work;
   try{work=normalizeRequestedWork(data.services);verifyWorkSummary(work,service,description);}
   catch{return invalid(400,request,env);}
@@ -443,41 +696,42 @@ async function intake(request,env) {
   const fingerprint=await sha(key+"|"+email);
   const workJson=JSON.stringify(work);
   const db=env.JOURNEY_DB;
-  let order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?").bind(fingerprint).first();
+  const loadOrder=()=>loadJourneyOrder(db,fingerprint);
+  const storeInputs=()=>db.prepare(
+    "INSERT OR IGNORE INTO journey_request_form_inputs(order_id,phone,nda_requested) "+
+    "SELECT id,?,? FROM journey_orders WHERE submission_key=? AND client_name=? AND client_email=? "+
+    "AND service=? AND description=? AND requested_work=? AND COALESCE(requested_date,'')=? "+
+    "AND NOT EXISTS(SELECT 1 FROM journey_agreement_drafts WHERE order_id=journey_orders.id)"
+  ).bind(phone,nda,fingerprint,name,email,service,description,workJson,date);
+  let order=await loadOrder();
   if (!order) {
-    // SQLite id allocator, never delete records or recycle IDs.
-    await db.prepare(
+    // Save the request and choices together before assigning a PO.
+    const save=db.prepare(
       "INSERT OR IGNORE INTO journey_orders (submission_key,client_name,client_email,client_email_normalized,service,description,requested_date,created_at,updated_at,requested_work) VALUES (?,?,?,?,?,?,?,?,?,?)"
-    ).bind(fingerprint,name,email,email,service,description,date||null,timestamp,timestamp,workJson).run();
-    const row=await db.prepare(
-      "SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE submission_key=?"
-    ).bind(fingerprint).first();
-    if (!row) return invalid(503,request,env);
-    if (!row.purchase_order) {
-      const po="SBDD-"+new Date(timestamp).getUTCFullYear()+"-"+String(row.id).padStart(7,"0");
-      await db.prepare(
-        "UPDATE journey_orders SET purchase_order=? WHERE id=? AND purchase_order IS NULL"
-      ).bind(po,row.id).run();
-    }
-    order=await db.prepare("SELECT id,purchase_order,client_name,client_email,service,description,requested_date,requested_work,asana_task_gid,owner_email_id FROM journey_orders WHERE id=?").bind(row.id).first();
+    ).bind(fingerprint,name,email,email,service,description,date||null,timestamp,timestamp,workJson);
+    if(draftsEnabled)await db.batch([save,storeInputs()]);
+    else await save.run();
+    order=await loadOrder();
   }
-  if (!order.purchase_order) return invalid(503,request,env);
+  if (!order) return invalid(503,request,env);
   if (order.requested_work!==workJson || order.client_name!==name || order.client_email!==email || order.service!==service || order.description!==description || (order.requested_date||"")!==date) return invalid(409,request,env);
+  if(draftsEnabled){
+    const saved=await db.prepare("SELECT phone,nda_requested FROM journey_request_form_inputs WHERE order_id=?")
+      .bind(order.id).first();
+    if((saved?.phone??null)!==phone||(saved?.nda_requested??null)!==nda)return invalid(409,request,env);
+  }
+  if (!order.purchase_order) {
+    order=await ensureJourneyPurchaseOrder(db,order);
+    if (!order?.purchase_order) return invalid(503,request,env);
+  }
+  order=await startJourneyProject(db,order,timestamp,draftsEnabled);
+  if(!order)return invalid(503,request,env);
   // IMPORTANT: Provisioning is opt-in sandbox only. No live sending until tests pass.
   // The Asana/email sync is never assumed complete based on this response.
-  if (env.JOURNEY_ENABLE_ASANA==="true" && env.ASANA_PAT && !order.asana_task_gid) {
-    // Avoid accidental replay after uncertain network result: one external attempt per PO.
-    const eventId="asana-init-"+order.purchase_order;
-    const lock=await db.prepare("INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)")
-      .bind(eventId,order.id,"asana-create-attempted",timestamp).run();
-    if (lock.meta?.changes===1) {
-      try {
-        const gid=await createAsanaTask(env,order);
-        await db.prepare("UPDATE journey_orders SET asana_task_gid=? WHERE id=?").bind(gid,order.id).run();
-      } catch { /* Recorded attempt needs owner reconciliation before retry. */ }
-    }
-  }
-  if (env.JOURNEY_ENABLE_OUTBOUND==="true" && env.RESEND_API_KEY && !order.owner_email_id) {
+  const asanaTask=env.JOURNEY_ENABLE_ASANA==="true"
+    ? await ensureJourneyAsanaTask(env,order,timestamp):order.asana_task_gid;
+  // Start Project is actionable only when the PO's Asana task is linked in D1.
+  if (asanaTask && env.JOURNEY_ENABLE_OUTBOUND==="true" && env.RESEND_API_KEY && !order.owner_email_id) {
     const eventId="owner-email-"+order.purchase_order;
     const lock=await db.prepare("INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)")
       .bind(eventId,order.id,"owner-email-attempted",timestamp).run();
@@ -542,6 +796,578 @@ async function status(request,env) {
   return response({purchaseOrder:order.purchase_order,stage:order.stage},200,request,env);
 }
 
+const sandboxApprovalSteps=[
+  ["sandbox-owner-agreement-signed","Simulate owner signature","The business reviews the agreement and signs first."],
+  ["sandbox-client-agreement-signed","Simulate client signatures","The client agrees to the project terms and signs the agreement and liability acknowledgment."],
+  ["sandbox-agreement-approved","Approve and move to In Design","The business gives final approval and starts the design phase."]
+];
+const invoiceDeliveryFixtureName="Fictional Project Journey delivery test";
+const invoiceDeliveryFixtureKey="sbdd-project-journey-invoice-delivery-smoke-v1";
+async function sandboxApprovalFixture(env,delivery=false) {
+  const fingerprint=await sha(delivery?invoiceDeliveryFixtureKey:"sbdd-project-journey-asana-smoke-v1");
+  const order=await loadJourneyOrder(env.JOURNEY_DB,fingerprint);
+  const name=delivery?invoiceDeliveryFixtureName:"Fictional Project Journey test";
+  return order?.client_email===sandboxFixtureEmail&&order.client_name===name?order:null;
+}
+async function sandboxSection4Status(env,po) {
+  if(!env.JOURNEY_DB||env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||
+     env.JOURNEY_ENABLE_INTAKE!=="false"||env.JOURNEY_ENABLE_OUTBOUND!=="false"||
+     env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||!po)
+    return {available:false,reason:"unavailable"};
+  const order=await sandboxApprovalFixture(env,po!==env.JOURNEY_START_PROJECT_SMOKE_PO);
+  if(order?.purchase_order!==po)return {available:false,reason:"unavailable"};
+  const db=env.JOURNEY_DB;
+  const invoice=await db.prepare(
+    "SELECT invoice_id,expected_cents,settled_at FROM journey_payment_invoices "+
+    "WHERE order_id=? AND purchase_order=? AND phase='final' ORDER BY revision DESC LIMIT 1"
+  ).bind(order.id,po).first();
+  if(!invoice?.settled_at)return {available:false,reason:"awaiting-payment"};
+  const delivery=await db.prepare(
+    "SELECT d.sent_at,d.delivered_at FROM journey_invoice_delivery_evidence d "+
+    "JOIN journey_provider_events e ON e.event_id=d.resend_event_id AND e.order_id=d.order_id "+
+    "WHERE d.invoice_id=? AND d.order_id=? AND e.provider='resend' "+
+    "AND e.event_type=? AND e.outcome='verified'"
+  ).bind(invoice.invoice_id,order.id,sandboxInvoiceDeliveredEvent).first();
+  if(!delivery)return {available:false,reason:"awaiting-delivery"};
+  const hold=await db.prepare(
+    "SELECT 1 FROM journey_provider_events WHERE order_id=? AND provider='paypal' AND outcome='review' "+
+    "AND (event_type='INVOICING.INVOICE.REFUNDED' OR event_type LIKE 'CUSTOMER.DISPUTE.%') "+
+    "UNION ALL SELECT 1 FROM journey_verified_payment_adjustments WHERE order_id=? AND invoice_id=? LIMIT 1"
+  ).bind(order.id,order.id,invoice.invoice_id).first();
+  if(hold)return {available:false,reason:"payment-review"};
+  const {results:payments}=await db.prepare(
+    "SELECT received_at,amount_cents FROM journey_verified_payment_ledger WHERE order_id=? "+
+    "AND invoice_id=? AND provider='paypal' AND currency='USD'"
+  ).bind(order.id,invoice.invoice_id).all();
+  if(payments.reduce((total,payment)=>total+payment.amount_cents,0)!==invoice.expected_cents)
+    return {available:false,reason:"awaiting-payment"};
+  const sent=Date.parse(delivery.sent_at),delivered=Date.parse(delivery.delivered_at);
+  const verified=Date.parse(invoice.settled_at);
+  // A date without a time is only adequate when delivery was on an earlier day.
+  // Using the start of that day as a lower bound never invents a payment time.
+  if(!Number.isFinite(sent)||!Number.isFinite(delivered)||!Number.isFinite(verified)||
+     sent>delivered||payments.some(payment=>{
+       const paid=Date.parse(payment.received_at);
+       return !Number.isFinite(paid)||delivered>=paid||verified<paid;
+     }))return {available:false,reason:"delivery-order-unverified"};
+  return {available:true,reason:"available"};
+}
+async function ownerCreateSandboxDeliveryFixture(request,env,url) {
+  if(!resendSmokeEnabled(request,env)||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
+     !env.JOURNEY_DB)return invalid(404,request,env);
+  const db=env.JOURNEY_DB;
+  const scope="invoice-delivery-fixture";
+  const existing=await sandboxApprovalFixture(env,true);
+  if(request.method==="GET"){
+    const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
+    if(!csrf)return invalid(503,request,env);
+    return response({purchaseOrder:existing?.purchase_order||null,ready:existing?.stage==="invoice",csrf},200,request,env);
+  }
+  if(request.method!=="POST")return providerResponse(405);
+  if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+  const form=await readJson(request,200);
+  if(!form||Object.keys(form).length!==1||!await sandboxOwnerFormToken(request,env,form.csrf,scope))
+    return invalid(403,request,env);
+  const source=await sandboxApprovalFixture(env);
+  if(!source?.purchase_order)return invalid(409,request,env);
+  const sourceDraft=await db.prepare(
+    "SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
+  ).bind(source.id,source.purchase_order).first();
+  if(!sourceDraft)return invalid(409,request,env);
+  const now=new Date().toISOString();
+  const fingerprint=await sha(invoiceDeliveryFixtureKey);
+  await db.prepare(
+    "INSERT OR IGNORE INTO journey_orders(submission_key,client_name,client_email,client_email_normalized,"+
+    "service,description,created_at,updated_at,requested_work) VALUES(?,?,?,?,?,?,?,?,?)"
+  ).bind(fingerprint,invoiceDeliveryFixtureName,sandboxFixtureEmail,sandboxFixtureEmail,
+    "Sandbox final invoice delivery","Rehearsal using the previously approved fictional invoice scope.",now,now,"[]").run();
+  const order=await ensureJourneyPurchaseOrder(db,await sandboxApprovalFixture(env,true));
+  if(!order?.purchase_order)return invalid(503,request,env);
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO journey_sandbox_invoice_reviews(order_id,purchase_order,snapshot_json,created_at) VALUES(?,?,?,?)")
+      .bind(order.id,order.purchase_order,sourceDraft.snapshot_json,now),
+    db.prepare("UPDATE journey_orders SET stage='invoice',updated_at=? WHERE id=? AND stage='request'")
+      .bind(now,order.id)
+  ]);
+  return response({purchaseOrder:order.purchase_order,ready:true},200,request,env);
+}
+async function sandboxMilestones(db,orderId) {
+  const {results}=await db.prepare(
+    "SELECT event_type,MIN(happened_at) AS happened_at FROM journey_events WHERE order_id=? "+
+    "AND event_type IN ('project-started','agreement-drafts-prepared',?,?,?) GROUP BY event_type"
+  ).bind(orderId,...sandboxApprovalSteps.map(([event])=>event)).all();
+  return new Map((results||[]).map(row=>[row.event_type,row.happened_at]));
+}
+async function ownerSandboxApproval(request,env,url) {
+  if(!env.JOURNEY_DB||env.JOURNEY_ENABLE_AGREEMENT_DRAFTS!=="true"||
+     env.JOURNEY_ENABLE_OUTBOUND!=="false"||env.JOURNEY_ENABLE_ASANA!=="false"||
+     env.JOURNEY_ENABLE_WEBHOOKS!=="false")return invalid(404,request,env);
+  const db=env.JOURNEY_DB;
+  const order=await sandboxApprovalFixture(env);
+  if(!order?.purchase_order||!["agreement","design"].includes(order.stage))return invalid(404,request,env);
+  const {draft_count}=await db.prepare(
+    "SELECT COUNT(DISTINCT template_id) AS draft_count FROM journey_agreement_drafts "+
+    "WHERE order_id=? AND revision=1 AND template_id IN ('customer-agreement','liability-acknowledgment')"
+  ).bind(order.id).first();
+  const milestones=await sandboxMilestones(db,order.id);
+  const next=sandboxApprovalSteps.find(([event])=>!milestones.has(event));
+  if(request.method==="POST"){
+    if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+    const form=await readJson(request,400);
+    if(!form||!await sandboxOwnerFormToken(request,env,form.csrf,"agreement-approval"))
+      return invalid(403,request,env);
+    const step=sandboxApprovalSteps.find(([event])=>event===form.step);
+    if(!step)return invalid(400,request,env);
+    if(milestones.has(step[0]))return response({stage:order.stage},200,request,env);
+    if(draft_count!==2||!milestones.has("agreement-drafts-prepared")||step!==next||order.stage!=="agreement")
+      return invalid(409,request,env);
+    const now=new Date().toISOString();
+    const statements=[db.prepare(
+      "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES(?,?,?,?)"
+    ).bind(step[0]+"-"+order.purchase_order,order.id,step[0],now)];
+    if(step===sandboxApprovalSteps.at(-1))statements.push(db.prepare(
+      "UPDATE journey_orders SET stage='design',updated_at=? WHERE id=? AND stage='agreement'"
+    ).bind(now,order.id));
+    await db.batch(statements);
+    return response({stage:step===sandboxApprovalSteps.at(-1)?"design":"agreement"},200,request,env);
+  }
+  if(request.method!=="GET")return providerResponse(405);
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,"agreement-approval");
+  if(!csrf)return invalid(503,request,env);
+  return response({purchaseOrder:order.purchase_order,stage:order.stage,
+    steps:sandboxApprovalSteps.map(([event,label])=>({label,done:milestones.has(event)})),
+    next:next&&draft_count===2&&milestones.has("agreement-drafts-prepared")&&order.stage==="agreement"?
+      {step:next[0],label:next[1]}:null,csrf},200,request,env);
+}
+
+async function ownerSandboxInvoiceReview(request,env,url) {
+  if(!env.JOURNEY_DB||env.JOURNEY_ENABLE_OUTBOUND!=="false"||
+     env.JOURNEY_ENABLE_ASANA!=="false"||env.JOURNEY_ENABLE_WEBHOOKS!=="false"||
+     env.JOURNEY_ENABLE_INVOICE_DRAFTS!=="false")return invalid(404,request,env);
+  const db=env.JOURNEY_DB;
+  const order=await sandboxApprovalFixture(env);
+  if(!order?.purchase_order)return invalid(404,request,env);
+  const milestones=await sandboxMilestones(db,order.id);
+  const saved=await db.prepare(
+    "SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
+  ).bind(order.id,order.purchase_order).first();
+  const ready=order.stage==="design"&&sandboxApprovalSteps.every(([event])=>milestones.has(event));
+  // These amounts are rehearsal data. The real quote and PayPal tables stay untouched.
+  const lines=[
+    {name:"Agreed website design",kind:"Agreed scope",quantity:1,unitCents:85000},
+    {name:"Additional design revision — 1 hour",kind:"Approved extra work",quantity:1,unitCents:6500}
+  ];
+  const snapshot={currency:"USD",lines,totalCents:lines.reduce((sum,line)=>sum+line.quantity*line.unitCents,0),
+    excluded:["Extra page requested after approval — awaiting agreement"]};
+  if(request.method==="POST"){
+    if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+    const input=await readJson(request,200);
+    if(!input||Object.keys(input).length!==1||
+       !await sandboxOwnerFormToken(request,env,input.csrf,"invoice-review"))
+      return invalid(403,request,env);
+    if(saved&&order.stage==="invoice")return response({stage:"invoice"},200,request,env);
+    if(!ready||saved)return invalid(409,request,env);
+    const now=new Date().toISOString();
+    const results=await db.batch([
+      db.prepare(
+        "INSERT OR IGNORE INTO journey_sandbox_invoice_reviews(order_id,purchase_order,snapshot_json,created_at) "+
+        "SELECT id,purchase_order,?,? FROM journey_orders WHERE id=? AND purchase_order=? AND stage='design'"
+      ).bind(JSON.stringify(snapshot),now,order.id,order.purchase_order),
+      db.prepare(
+        "UPDATE journey_orders SET stage='invoice',updated_at=? WHERE id=? AND stage='design' "+
+        "AND EXISTS (SELECT 1 FROM journey_sandbox_invoice_reviews WHERE order_id=journey_orders.id AND purchase_order=journey_orders.purchase_order)"
+      ).bind(now,order.id)
+    ]);
+    if(results[1]?.meta?.changes!==1){
+      const stage=await db.prepare("SELECT stage FROM journey_orders WHERE id=?").bind(order.id).first();
+      if(stage?.stage!=="invoice")return invalid(409,request,env);
+    }
+    return response({stage:"invoice"},200,request,env);
+  }
+  if(request.method!=="GET")return providerResponse(405);
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,"invoice-review");
+  if(!csrf)return invalid(503,request,env);
+  return response({purchaseOrder:order.purchase_order,stage:order.stage,ready:ready&&!saved,
+    draft:saved?JSON.parse(saved.snapshot_json):ready?snapshot:null,saved:!!saved,csrf},200,request,env);
+}
+
+const sandboxInvoicingUrl="https://api-m.sandbox.paypal.com/v2/invoicing/invoices";
+class SandboxPayPalError extends Error {
+  constructor(checkpoint,providerStatus,providerCode){
+    super(checkpoint);
+    this.checkpoint=checkpoint;
+    this.providerStatus=providerStatus;
+    this.providerCode=providerCode;
+  }
+}
+async function sandboxPayPalFailure(checkpoint,reply) {
+  const body=await reply.json().catch(()=>null);
+  const code=[body?.details?.[0]?.issue,body?.name,body?.error]
+    .find(value=>typeof value==="string"&&/^[A-Z0-9_-]{2,80}$/i.test(value));
+  return new SandboxPayPalError(checkpoint,reply.status,code);
+}
+async function sandboxPayPalRequest(url,options,checkpoint) {
+  let reply;
+  try{reply=await fetch(url,{...options,redirect:"manual",signal:AbortSignal.timeout(12000)});}
+  catch(error){
+    const code=error?.name==="TimeoutError"||error?.name==="AbortError"?"TIMEOUT":"NETWORK_ERROR";
+    throw new SandboxPayPalError(checkpoint,undefined,code);
+  }
+  if(!reply.ok)throw await sandboxPayPalFailure(checkpoint,reply);
+  return reply;
+}
+async function sandboxPayPalJson(reply,checkpoint) {
+  const data=await reply.json().catch(()=>null);
+  if(!data||typeof data!=="object"||Array.isArray(data))
+    throw new SandboxPayPalError(checkpoint,reply.status,"INVALID_RESPONSE");
+  return data;
+}
+function sandboxPayerLink(value) {
+  try{
+    const url=new URL(value);
+    return ["https://www.sandbox.paypal.com","https://sandbox.paypal.com"].includes(url.origin)&&
+      (url.pathname.startsWith("/invoice/p/")||url.pathname.startsWith("/invoice/view/"))&&
+      !url.username&&!url.password?url.href:null;
+  }catch{return null;}
+}
+async function sandboxProviderInvoice(invoiceId,headers,order,expectedCents) {
+  const checkpoint="reading invoice details";
+  const reply=await sandboxPayPalRequest(sandboxInvoicingUrl+"/"+invoiceId,{headers},checkpoint);
+  const invoice=await sandboxPayPalJson(reply,checkpoint);
+  if(invoice.id!==invoiceId||invoice.detail?.reference!==order.purchase_order)
+    throw new SandboxPayPalError("matching the invoice to the PO");
+  if(nativeCents(invoice.amount)!==expectedCents)
+    throw new SandboxPayPalError("matching the invoice total");
+  if(invoice.primary_recipients?.length!==1||
+     invoice.primary_recipients[0]?.billing_info?.email_address!==sandboxFixtureEmail)
+    throw new SandboxPayPalError("matching the fictional recipient");
+  return invoice;
+}
+async function recoverSandboxProviderInvoice(headers,order,expectedCents,invoiceNumber=null) {
+  let count,invoices;
+  try{
+    const checkpoint=invoiceNumber?"searching by the Sandbox invoice number":"searching by purchase order";
+    const criteria=invoiceNumber?{invoice_number:invoiceNumber}:{reference:order.purchase_order};
+    const reply=await sandboxPayPalRequest("https://api-m.sandbox.paypal.com/v2/invoicing/search-invoices?page_size=2&total_required=true",{
+      method:"POST",headers,body:JSON.stringify(criteria)
+    },checkpoint);
+    const result=await sandboxPayPalJson(reply,checkpoint);
+    count=result.total_items;
+    invoices=result.items;
+    if(!Number.isInteger(count))
+      throw new SandboxPayPalError(checkpoint,reply.status,"MISSING_RESULT_COUNT");
+  }catch(error){
+    if(!(error instanceof SandboxPayPalError))throw error;
+    // PayPal also exposes a separate list endpoint. Use a summary only when
+    // it explicitly matches the PO, then verify the full invoice below.
+    const checkpoint="listing Sandbox invoices";
+    const reply=await sandboxPayPalRequest(sandboxInvoicingUrl+"?page=1&page_size=100&total_required=true",{headers},checkpoint);
+    const listed=await sandboxPayPalJson(reply,checkpoint);
+    if(!Array.isArray(listed.items)||!Number.isInteger(listed.total_items))
+      throw new SandboxPayPalError(checkpoint,reply.status,"INVALID_INVOICE_LIST");
+    const number=item=>item?.detail?.invoice_number??item?.invoice_number;
+    invoices=listed.items.filter(item=>invoiceNumber?number(item)===invoiceNumber:
+      item?.detail?.reference===order.purchase_order);
+    count=invoices.length;
+    if(count===0&&(listed.total_items!==listed.items.length||
+       listed.items.some(item=>typeof (invoiceNumber?number(item):item?.detail?.reference)!=="string")))throw error;
+  }
+  if(count===0&&(invoices===undefined||(Array.isArray(invoices)&&invoices.length===0)))
+    return {status:"not-found"};
+  if(count!==1||!Array.isArray(invoices)||invoices.length!==1||!paymentInvoiceId.test(invoices[0]?.id||""))
+    return {status:"review-required"};
+  const invoice=await sandboxProviderInvoice(invoices[0].id,headers,order,expectedCents);
+  if(invoiceNumber&&invoice.detail?.invoice_number!==invoiceNumber)return {status:"review-required"};
+  if(!["DRAFT","SENT","UNPAID","PAID","PARTIALLY_PAID","PAYMENT_PENDING"].includes(invoice.status))
+    return {status:"review-required"};
+  return {status:"recovered",invoice};
+}
+function sandboxCreatedInvoiceId(reply,body) {
+  if(paymentInvoiceId.test(body?.id||""))return body.id;
+  const links=Array.isArray(body?.links)?body.links.filter(link=>link?.rel==="self").map(link=>link.href):[];
+  for(const value of [reply.headers.get("Location"),body?.href,...links]){
+    if(typeof value!=="string")continue;
+    try{
+      const link=new URL(value,sandboxInvoicingUrl);
+      if(!["https://api-m.sandbox.paypal.com","https://api.sandbox.paypal.com"].includes(link.origin))continue;
+      const id=link.pathname.split("/").filter(Boolean).at(-1);
+      if(paymentInvoiceId.test(id||""))return id;
+    }catch{}
+  }
+  return null;
+}
+async function registerSandboxProviderInvoice(db,order,invoice,expectedCents) {
+  await db.prepare(
+    "INSERT OR IGNORE INTO journey_payment_invoices(invoice_id,order_id,purchase_order,revision,phase,expected_cents,created_at) "+
+    "VALUES(?,?,?,1,'final',?,?)"
+  ).bind(invoice.id,order.id,order.purchase_order,expectedCents,new Date().toISOString()).run();
+  const payment=await db.prepare(
+    "SELECT invoice_id,order_id,purchase_order,expected_cents,settled_at FROM journey_payment_invoices "+
+    "WHERE order_id=? AND purchase_order=? AND revision=1 AND phase='final'"
+  ).bind(order.id,order.purchase_order).first();
+  if(payment?.invoice_id!==invoice.id||payment.expected_cents!==expectedCents)
+    throw Error("PayPal invoice registration conflict");
+  return payment;
+}
+async function sandboxInvoiceDelivery(env,order,payment,invoice,link) {
+  const db=env.JOURNEY_DB;
+  const existing=await db.prepare(
+    "SELECT delivered_at FROM journey_invoice_delivery_evidence WHERE order_id=? AND invoice_id=?"
+  ).bind(order.id,payment.invoice_id).first();
+  if(existing)return existing.delivered_at?"delivered":"delivery-pending";
+  if(!["SENT","UNPAID"].includes(invoice.status)||payment.settled_at)
+    return "prepayment-delivery-unavailable";
+  const sentAt=new Date().toISOString();
+  const eventId="sandbox-invoice-notice-"+payment.invoice_id;
+  const claim=await db.prepare(
+    "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES(?,?,?,?)"
+  ).bind(eventId,order.id,"sandbox-invoice-notice-attempt",sentAt).run();
+  if(claim.meta?.changes!==1)return "delivery-review-required";
+  const emailId=await emailViaResend(env,resendSmokeRecipient,sandboxInvoiceSubjectPrefix+order.purchase_order,
+    "<p>Fictional final invoice for "+escapeHtml(order.purchase_order)+".</p>"+
+    '<p><a href="'+escapeHtml(link)+'">Open PayPal Sandbox invoice</a></p>',
+    eventId,true);
+  if(typeof emailId!=="string"||!/^[a-f0-9-]{36}$/i.test(emailId))
+    throw new SandboxPayPalError("recording the Resend test invoice message");
+  await db.prepare(
+    "INSERT INTO journey_invoice_delivery_evidence(invoice_id,order_id,resend_email_id,sent_at,sandbox_payer_url) "+
+    "VALUES(?,?,?,?,?)"
+  ).bind(payment.invoice_id,order.id,emailId,sentAt,link).run();
+  return "delivery-pending";
+}
+async function ownerSandboxPayPalTest(request,env,url) {
+  if(!env.JOURNEY_DB||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
+     env.JOURNEY_ENABLE_OUTBOUND!=="false"||env.JOURNEY_ENABLE_WEBHOOKS!=="false"||
+     env.JOURNEY_ENABLE_INVOICE_DRAFTS!=="false")return invalid(404,request,env);
+  const deliveryRun=url.searchParams.get("run")==="delivery";
+  if(deliveryRun&&!resendSmokeEnabled(request,env))return invalid(404,request,env);
+  const db=env.JOURNEY_DB,order=await sandboxApprovalFixture(env,deliveryRun);
+  if(order?.stage!=="invoice")return invalid(409,request,env);
+  const review=await db.prepare(
+    "SELECT snapshot_json,created_at FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
+  ).bind(order.id,order.purchase_order).first();
+  if(!review)return invalid(409,request,env);
+  const snapshot=JSON.parse(review.snapshot_json),po=order.purchase_order;
+  let payment=await db.prepare(
+    "SELECT invoice_id,order_id,purchase_order,expected_cents,settled_at FROM journey_payment_invoices "+
+    "WHERE order_id=? AND purchase_order=? AND revision=1 AND phase='final'"
+  ).bind(order.id,po).first();
+  if(payment&&(payment.expected_cents!==snapshot.totalCents||!paymentInvoiceId.test(payment.invoice_id)))
+    return invalid(409,request,env);
+  const actionId="sandbox-paypal-create-"+po;
+  const retryId="sandbox-paypal-retry-"+po;
+  if(request.method==="GET"){
+    const attempt=await db.prepare("SELECT 1 FROM journey_events WHERE event_id=?").bind(actionId).first();
+    const csrf=await sandboxOwnerFormToken(request,env,undefined,"paypal-test");
+    if(!csrf)return invalid(503,request,env);
+    const delivery=deliveryRun&&payment?await db.prepare(
+      "SELECT delivered_at FROM journey_invoice_delivery_evidence WHERE order_id=? AND invoice_id=?"
+    ).bind(order.id,payment.invoice_id).first():null;
+    return response({csrf,invoiceId:payment?.invoice_id||null,verified:!!payment?.settled_at,
+      reviewRequired:!!attempt&&!payment,...(deliveryRun?{delivered:!!delivery?.delivered_at}: {})},200,request,env);
+  }
+  if(request.method!=="POST")return providerResponse(405);
+  if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+  const input=await readJson(request,300);
+  if(!input||Object.keys(input).length!==2||!["publish","verify","recover","retry"].includes(input.action)||
+     !await sandboxOwnerFormToken(request,env,input.csrf,"paypal-test"))
+    return invalid(403,request,env);
+  if(input.action==="verify"&&!payment)return invalid(409,request,env);
+  if(deliveryRun&&input.action==="verify"){
+    const delivery=await db.prepare(
+      "SELECT delivered_at FROM journey_invoice_delivery_evidence WHERE order_id=? AND invoice_id=?"
+    ).bind(order.id,payment.invoice_id).first();
+    if(!delivery?.delivered_at)return response({status:"delivery-pending"},200,request,env);
+  }
+  let token;
+  try{token=await paypalAuth(env);}catch{throw new SandboxPayPalError("authenticating to PayPal Sandbox");}
+  const headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"};
+  if(input.action==="recover"||input.action==="retry"){
+    if(payment)return response({status:"recovered",invoiceId:payment.invoice_id},200,request,env);
+    const attempt=await db.prepare("SELECT happened_at FROM journey_events WHERE event_id=?").bind(actionId).first();
+    if(!attempt)return invalid(409,request,env);
+    const retried=await db.prepare("SELECT 1 FROM journey_events WHERE event_id=?").bind(retryId).first();
+    let match=await recoverSandboxProviderInvoice(headers,order,snapshot.totalCents,retried?"SBX-"+po:null);
+    if(retried&&match.status==="not-found")
+      match=await recoverSandboxProviderInvoice(headers,order,snapshot.totalCents);
+    if(match.status==="recovered"){
+      try{payment=await registerSandboxProviderInvoice(db,order,match.invoice,snapshot.totalCents);}
+      catch{throw new SandboxPayPalError("saving the matching invoice to Cloudflare");}
+      return response({status:"recovered",invoiceId:payment.invoice_id},200,request,env);
+    }
+    if(match.status!=="not-found")return response({status:match.status},200,request,env);
+    if(retried)return response({status:"retry-exhausted"},200,request,env);
+    const elapsed=Date.now()-Date.parse(attempt.happened_at);
+    const retryAvailable=Number.isFinite(elapsed)&&elapsed>=60000;
+    if(input.action==="recover"||!retryAvailable)
+      return response({status:"not-found",retryAvailable},200,request,env);
+  }
+  if(!payment){
+    const approvedQuote={quoteId:"sandbox-review-"+po,purchaseOrder:po,approvalStatus:"approved",
+      ownerApprovedAt:review.created_at,revision:1,phase:"final",currency:snapshot.currency,
+      expectedCents:snapshot.totalCents,lines:snapshot.lines};
+    const draft=paypalDraftFromApprovedQuote({order,approvedQuote});
+    const now=new Date().toISOString();
+    draft.payload.detail.invoice_date=now.slice(0,10);
+    const retrying=input.action==="retry";
+    if(retrying)draft.payload.detail.invoice_number="SBX-"+po;
+    // An initial attempt and a single retry are claimed separately. A retry
+    // reaches this point only after an authenticated provider lookup was empty.
+    const claim=await db.prepare(
+      "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES(?,?,?,?)"
+    ).bind(retrying?retryId:actionId,order.id,retrying?"sandbox-paypal-retry-attempt":"sandbox-paypal-create-attempt",now).run();
+    if(claim.meta?.changes!==1)return response({status:"review-required"},409,request,env);
+    const created=await sandboxPayPalRequest(sandboxInvoicingUrl,{method:"POST",
+      headers:{...headers,"PayPal-Request-Id":(retrying?"sbd-retry-":"sbd-final-")+po},
+      body:JSON.stringify(draft.payload)
+    },"creating the invoice draft");
+    if(created.status!==201)throw await sandboxPayPalFailure("creating the invoice draft",created);
+    const body=await created.json().catch(()=>null);
+    const invoiceId=sandboxCreatedInvoiceId(created,body);
+    let invoice;
+    if(invoiceId)invoice=await sandboxProviderInvoice(invoiceId,headers,order,draft.expectedCents);
+    else {
+      const found=await recoverSandboxProviderInvoice(headers,order,draft.expectedCents,retrying?"SBX-"+po:null);
+      if(found.status!=="recovered")throw new SandboxPayPalError("reading the newly assigned invoice ID");
+      invoice=found.invoice;
+    }
+    if(invoice.status!=="DRAFT")throw Error("Expected a PayPal draft");
+    try{payment=await registerSandboxProviderInvoice(db,order,invoice,draft.expectedCents);}
+    catch{throw new SandboxPayPalError("saving the new test invoice to Cloudflare");}
+    if(retrying)return response({status:"recovered",invoiceId:payment.invoice_id},200,request,env);
+  }
+  let invoice=await sandboxProviderInvoice(payment.invoice_id,headers,order,payment.expected_cents);
+  if(input.action==="publish"){
+    let publishedLink;
+    if(invoice.status==="DRAFT"){
+      const issueDate=invoice.detail?.invoice_date;
+      const issueDay=typeof issueDate==="string"&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|T)/.test(issueDate)?issueDate.slice(0,10):null;
+      if(!issueDay||issueDay>new Date().toISOString().slice(0,10))
+        throw new SandboxPayPalError("checking the invoice date",undefined,issueDay?"FUTURE_INVOICE_DATE":"MISSING_INVOICE_DATE");
+      const published=await sandboxPayPalRequest(sandboxInvoicingUrl+"/"+payment.invoice_id+"/send",{
+        method:"POST",headers,body:JSON.stringify({send_to_invoicer:false,send_to_recipient:false})
+      },"preparing the payment link");
+      const body=await published.json().catch(()=>null);
+      publishedLink=sandboxPayerLink(body?.href)||sandboxPayerLink(published.headers.get("Location"));
+      invoice=await sandboxProviderInvoice(payment.invoice_id,headers,order,payment.expected_cents);
+    }
+    let link=sandboxPayerLink(invoice.detail?.metadata?.recipient_view_url)||publishedLink;
+    if(!link&&deliveryRun){
+      const evidence=await db.prepare(
+        "SELECT sandbox_payer_url FROM journey_invoice_delivery_evidence WHERE order_id=? AND invoice_id=?"
+      ).bind(order.id,payment.invoice_id).first();
+      link=sandboxPayerLink(evidence?.sandbox_payer_url);
+    }
+    if(!link||!["SENT","UNPAID","PAID","PARTIALLY_PAID","PAYMENT_PENDING"].includes(invoice.status))
+      return response({invoiceId:payment.invoice_id,status:"awaiting-paypal"},202,request,env);
+    if(deliveryRun){
+      const delivery=await sandboxInvoiceDelivery(env,order,payment,invoice,link);
+      if(delivery!=="delivered")return response({status:delivery,invoiceId:payment.invoice_id},200,request,env);
+    }
+    return response({invoiceId:payment.invoice_id,link,status:"published"},200,request,env);
+  }
+  const entries=nativeVerifiedPaymentEntries(invoice,payment);
+  if(!entries){
+    const providerStatus=["DRAFT","SENT","UNPAID","PAYMENT_PENDING","PARTIALLY_PAID","PAID","MARKED_AS_PAID",
+      "SCHEDULED","CANCELLED","REFUNDED","PARTIALLY_REFUNDED","MARKED_AS_REFUNDED"].includes(invoice.status)?
+      invoice.status:null;
+    return response({status:"awaiting-payment",providerStatus},200,request,env);
+  }
+  if(!payment.settled_at){
+    const verifiedAt=new Date().toISOString();
+    const refs=entries.map(x=>x.transactionId);
+    const statements=entries.map(x=>db.prepare(
+      "INSERT INTO journey_verified_payment_ledger(order_id,invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at,verification_source) "+
+      "VALUES(?,?,'paypal',?,?,'USD','PayPal',?,?,'paypal-invoice-verified')"
+    ).bind(order.id,payment.invoice_id,x.transactionId,x.amountCents,x.receivedAt,verifiedAt));
+    statements.push(db.prepare(
+      "UPDATE journey_payment_invoices SET settled_at=?,transaction_refs=? WHERE invoice_id=? AND settled_at IS NULL"
+    ).bind(verifiedAt,JSON.stringify(refs),payment.invoice_id));
+    await db.batch(statements);
+  }
+  return response({status:"payment-verified",invoiceId:payment.invoice_id},200,request,env);
+}
+
+async function sandboxTrackingLookup(request,env,url) {
+  if(url.hostname!==resendSandboxHost || env.JOURNEY_ENABLE_PRIVATE_TEST!=="true" ||
+     env.JOURNEY_ENABLE_ASANA_SMOKE!=="true" || env.JOURNEY_ENABLE_INTAKE!=="false" ||
+     !env.JOURNEY_DB)return invalid(404,request,env);
+  const input=await readJson(request,200);
+  const purchaseOrder=clean(input?.purchaseOrder).toUpperCase();
+  if(!input||Object.keys(input).length!==1||!/^SBDD-20\d{2}-\d{7}$/.test(purchaseOrder))
+    return invalid(400,request,env);
+  // Existing POs contain sequential IDs. This endpoint only reads the known fictional order.
+  let order=await sandboxApprovalFixture(env);
+  if(order?.purchase_order!==purchaseOrder)order=await sandboxApprovalFixture(env,true);
+  if(order?.purchase_order!==purchaseOrder||!stages.has(order.stage))
+    return invalid(404,request,env);
+  const milestones=await sandboxMilestones(env.JOURNEY_DB,order.id);
+  const invoiceReview=await env.JOURNEY_DB.prepare(
+    "SELECT created_at FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
+  ).bind(order.id,purchaseOrder).first();
+  return response({purchaseOrder,displayName:order.client_name,stage:order.stage,
+    tasks:[
+      {stage:"request",title:"Request received",detail:"The project request is on file and has a purchase order number.",completedAt:order.created_at},
+      {stage:"agreement",title:"Agreement review started",detail:"Review the proposed work and included hours before design starts.",completedAt:milestones.get("project-started")||null},
+      {stage:"agreement",title:"Prepare agreement drafts",detail:"Prepare the project agreement and liability acknowledgment for owner review.",completedAt:milestones.get("agreement-drafts-prepared")||null},
+      ...sandboxApprovalSteps.map(([event,title,detail])=>({stage:"agreement",title,detail,completedAt:milestones.get(event)||null})),
+      ...(invoiceReview?[{stage:"invoice",title:"Invoice review draft saved",
+        detail:"The agreed work and approved extras are listed for invoice review.",completedAt:invoiceReview.created_at}]:[])
+    ]},200,request,env);
+}
+
+export async function sandboxTrackingPreview(request,env,assets) {
+  const url=new URL(request.url);
+  if(url.hostname!==resendSandboxHost||env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||
+     env.JOURNEY_ENABLE_ASANA_SMOKE!=="true"||env.JOURNEY_ENABLE_INTAKE!=="false")
+    return invalid(404,request,env);
+  if(!await validOwnerAccessJwt(request,env))return invalid(403,request,env);
+  if(url.pathname==="/__private/project-tracking/delivery-fixture"){
+    try{return await ownerCreateSandboxDeliveryFixture(request,env,url);}
+    catch{return invalid(503,request,env);}
+  }
+  if(url.pathname==="/__private/project-tracking/approval"){
+    try {return await ownerSandboxApproval(request,env,url);}
+    catch {return invalid(503,request,env);}
+  }
+  if(url.pathname==="/__private/project-tracking/invoice-review"){
+    try {return await ownerSandboxInvoiceReview(request,env,url);}
+    catch {return invalid(503,request,env);}
+  }
+  if(url.pathname==="/__private/project-tracking/paypal-test"){
+    try {return await ownerSandboxPayPalTest(request,env,url);}
+    catch(error){
+      if(!(error instanceof SandboxPayPalError))return invalid(503,request,env);
+      return response({status:"provider-check-failed",checkpoint:error.checkpoint,
+        providerStatus:error.providerStatus,providerCode:error.providerCode},502,request,env);
+    }
+  }
+  if(url.pathname==="/__private/project-tracking/section-4-status"){
+    if(request.method!=="GET")return providerResponse(405);
+    try{
+      const deliveryRun=url.searchParams.get("run")==="delivery";
+      const po=deliveryRun&&env.JOURNEY_DB?(await sandboxApprovalFixture(env,true))?.purchase_order:
+        env.JOURNEY_START_PROJECT_SMOKE_PO;
+      const status=await sandboxSection4Status(env,po);
+      return response(deliveryRun?{...status,purchaseOrder:po||null}:status,200,request,env);
+    }catch{return invalid(503,request,env);}
+  }
+  if(url.pathname==="/__private/project-tracking/lookup"){
+    if(request.method!=="POST")return providerResponse(405);
+    if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+    try {return await sandboxTrackingLookup(request,env,url);}
+    catch {return invalid(503,request,env);}
+  }
+  if(request.method!=="GET")return providerResponse(405);
+  const asset=assets.get(url.pathname);
+  if(!asset)return invalid(404,request,env);
+  return new Response(asset.body,{headers:{...commonHeaders,
+    "Content-Type":asset.type,
+    "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Vary":"Cookie"
+  }});
+}
+
 const accessJwkCache={until:0,keys:[]};
 function jwtBytes(piece) {
   if (typeof piece!=="string"||!/^[A-Za-z0-9_-]+$/.test(piece)||piece.length>12000) throw Error("Invalid JWT encoding");
@@ -583,6 +1409,187 @@ async function validOwnerAccessJwt(request,env) {
     const cryptoKey=await crypto.subtle.importKey("jwk",key,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
     return crypto.subtle.verify("RSASSA-PKCS1-v1_5",cryptoKey,jwtBytes(parts[2]),encoder.encode(parts[0]+"."+parts[1]));
   }catch{return false;}
+}
+async function sandboxOwnerFormToken(request,env,token,scope="resend"){
+  if(!env.JOURNEY_RATE_LIMIT_SALT||env.JOURNEY_RATE_LIMIT_SALT.length<32)return false;
+  const now=Math.floor(Date.now()/1000);
+  const match=token===undefined?null:/^(\d{10})\.([a-f0-9]{64})$/.exec(token||"");
+  if(token!==undefined&&!match)return false;
+  const expiry=match?Number(match[1]):now+600;
+  if(expiry<now||expiry>now+600)return false;
+  const session=await sha(request.headers.get("Cf-Access-Jwt-Assertion")||"");
+  const message=encoder.encode("sbdd-"+scope+"-sandbox-test-v1|"+session+"|"+expiry);
+  const key=await crypto.subtle.importKey("raw",encoder.encode(env.JOURNEY_RATE_LIMIT_SALT),
+    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+  if(match)return crypto.subtle.verify("HMAC",key,
+    Uint8Array.from(match[2].match(/../g),pair=>Number.parseInt(pair,16)),message);
+  return expiry+"."+hex(new Uint8Array(await crypto.subtle.sign("HMAC",key,message)));
+}
+async function ownerResendSmoke(request,env){
+  if(!resendSmokeEnabled(request,env)||!env.JOURNEY_DB||
+     !env.JOURNEY_RESEND_WEBHOOK_SECRET||!env.RESEND_API_KEY||!env.RESEND_FROM)
+    return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))
+    return response({error:"Cloudflare Access could not verify the owner session."},403,request,env);
+  if(request.method==="POST"){
+    const origin=request.headers.get("Origin"),site=request.headers.get("Sec-Fetch-Site");
+    if((origin&&origin!=="null"&&origin!==new URL(request.url).origin)||
+       (site&&site!=="same-origin"))
+      return response({error:"Open the private sandbox page directly and run the test there."},403,request,env);
+    const contentType=request.headers.get("Content-Type")?.split(";")[0];
+    if(contentType!=="application/x-www-form-urlencoded"||
+       Number(request.headers.get("Content-Length"))>1024)return invalid(400,request,env);
+    const body=await request.text().catch(()=>"");
+    if(body.length>1024||!await sandboxOwnerFormToken(request,env,new URLSearchParams(body).get("csrf")))
+      return response({error:"The test form expired. Reload the private sandbox page and try again."},403,request,env);
+    try{
+      const date=new Date().toISOString().slice(0,10);
+      const run=resendSmokeRun(env);
+      const id=await emailViaResend(env,resendSmokeRecipient,resendSmokeSubject(env),
+        "<p>Fictional sandbox event. No customer information.</p>",
+        "journey-resend-smoke-"+(run?run+"-":"")+date,true);
+      if(typeof id!=="string"||!id)
+        return response({error:"Resend accepted the request but returned no test email ID."},503,request,env);
+      return Response.redirect(new URL("/__private/resend-smoke?accepted=1",request.url),303);
+    }catch(error){
+      return response({error:error.providerStatus?"Resend rejected the simulated delivery.":
+        "The sandbox Worker could not complete the request to Resend.",
+        providerStatus:error.providerStatus,providerCode:error.providerCode},503,request,env);
+    }
+  }
+  if(request.method!=="GET")return invalid(405,request,env);
+  const csrf=await sandboxOwnerFormToken(request,env);
+  if(!csrf)return invalid(503,request,env);
+  const today=new Date().toISOString().slice(0,10);
+  const delivered=await env.JOURNEY_DB.prepare(
+    "SELECT 1 FROM journey_provider_events WHERE provider='resend' AND event_type=? "+
+    "AND outcome='verified' AND received_at>=? LIMIT 1"
+  ).bind(resendSmokeEventType(env),today+"T00:00:00.000Z").first();
+  const accepted=new URL(request.url).searchParams.get("accepted")==="1";
+  const status=delivered?"Signed delivery callback verified today.":
+    accepted?"Resend accepted the test. Reload to check for the signed delivery callback.":"Ready for a simulated delivery.";
+  const html="<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"+
+    "<title>Resend sandbox callback test</title><h1>Resend sandbox callback test</h1><p>"+status+"</p>"+
+    "<p>Uses delivered@resend.dev and contains no customer information.</p>"+
+    "<form method='post'><input type='hidden' name='csrf' value='"+csrf+"'>"+
+    "<button type='submit'>Run simulated delivery</button></form></html>";
+  return new Response(html,{headers:{...commonHeaders,"Content-Type":"text/html; charset=utf-8",
+    "Referrer-Policy":"same-origin",
+    "Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
+}
+async function sendSandboxStartProjectNotice(request,env,order){
+  if(!resendSmokeEnabled(request,env)||!sandboxStartProjectEnabled(env)||
+     order?.purchase_order!==env.JOURNEY_START_PROJECT_SMOKE_PO||
+     order.client_email!==sandboxFixtureEmail||order.stage!=="agreement"||!/^\d+$/.test(order.asana_task_gid||""))
+    return response({error:"Cloudflare must link the sandbox PO to Asana before the notice can send."},409,request,env);
+  if(order.owner_email_id)return null;
+  const db=env.JOURNEY_DB;
+  const key="sandbox-owner-email-"+order.purchase_order;
+  const timestamp=new Date().toISOString();
+  const attempt=await db.prepare(
+    "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)"
+  ).bind(key,order.id,"sandbox-owner-email-attempted",timestamp).run();
+  if(attempt.meta?.changes!==1){
+    const prior=await db.prepare("SELECT happened_at FROM journey_events WHERE event_id=?").bind(key).first();
+    if(!prior||Date.now()-Date.parse(prior.happened_at)>600000)
+      return response({error:"This sandbox send attempt needs owner review."},409,request,env);
+  }
+  try{
+    const id=await sendOwnerNotification(env,order,true);
+    if(typeof id!=="string"||!id)return invalid(503,request,env);
+    await db.prepare(
+      "UPDATE journey_orders SET owner_email_id=? WHERE id=? AND asana_task_gid=? AND owner_email_id IS NULL"
+    ).bind(id,order.id,order.asana_task_gid).run();
+    const saved=await db.prepare("SELECT owner_email_id FROM journey_orders WHERE id=?").bind(order.id).first();
+    return saved?.owner_email_id===id?null:invalid(503,request,env);
+  }catch(error){
+    return response({error:"The simulated Start Project notice could not be confirmed.",
+      providerStatus:error.providerStatus,providerCode:error.providerCode},503,request,env);
+  }
+}
+async function ownerAsanaSmoke(request,env){
+  const url=new URL(request.url);
+  if(url.hostname!==resendSandboxHost||env.JOURNEY_ENABLE_ASANA_SMOKE!=="true"||
+     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||env.JOURNEY_ENABLE_INTAKE!=="false"||
+     env.JOURNEY_ENABLE_ASANA!=="false"||env.JOURNEY_ENABLE_OUTBOUND!=="false"||
+     env.JOURNEY_ENABLE_WEBHOOKS!=="false"||!env.JOURNEY_DB||!env.ASANA_PAT||
+     !/^\d+$/.test(env.ASANA_INTAKE_PROJECT_GID||"")||
+     !/^\d+$/.test(env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID||"")||
+     !/^\d+$/.test(env.JOURNEY_ASANA_SMOKE_SECTION_GID||""))return invalid(404,request,env);
+  if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
+  const db=env.JOURNEY_DB,fingerprint=await sha("sbdd-project-journey-asana-smoke-v1");
+  if(request.method==="POST"){
+    const origin=request.headers.get("Origin"),site=request.headers.get("Sec-Fetch-Site");
+    if((origin&&origin!=="null"&&origin!==url.origin)||(site&&site!=="same-origin"))return invalid(403,request,env);
+    if(request.headers.get("Content-Type")?.split(";")[0]!=="application/x-www-form-urlencoded"||
+       Number(request.headers.get("Content-Length"))>1024)return invalid(400,request,env);
+    const body=await request.text().catch(()=>"");
+    const form=new URLSearchParams(body);
+    if(body.length>1024||!await sandboxOwnerFormToken(request,env,form.get("csrf"),"asana"))
+      return invalid(403,request,env);
+    try{
+      const timestamp=new Date().toISOString();
+      await db.prepare(
+        "INSERT OR IGNORE INTO journey_orders (submission_key,client_name,client_email,client_email_normalized,service,description,created_at,updated_at,requested_work) VALUES (?,?,?,?,?,?,?,?,?)"
+      ).bind(fingerprint,"Fictional Project Journey test",sandboxFixtureEmail,sandboxFixtureEmail,
+        "Sandbox task creation","Fictional order for Cloudflare-to-Asana verification.",timestamp,timestamp,"[]").run();
+      const confirmed=await ensureJourneyPurchaseOrder(db,await loadJourneyOrder(db,fingerprint));
+      const order=await startJourneyProject(db,confirmed,timestamp,
+        env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true");
+      if(!order)return invalid(503,request,env);
+      const asanaTask=await ensureJourneyAsanaTask(env,{...order,sandboxFixture:true},timestamp);
+      if(asanaTask&&sandboxStartProjectEnabled(env)){
+        const notice=await sendSandboxStartProjectNotice(request,env,{...order,asana_task_gid:asanaTask});
+        if(notice)return notice;
+      }
+      return Response.redirect(new URL("/__private/asana-smoke",request.url),303);
+    }catch{
+      return response({error:"The sandbox Asana test could not finish. No customer email was sent."},503,request,env);
+    }
+  }
+  if(request.method!=="GET")return invalid(405,request,env);
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,"asana");
+  if(!csrf)return invalid(503,request,env);
+  const saved=await loadJourneyOrder(db,fingerprint);
+  const linked=saved?.purchase_order&&/^\d+$/.test(saved.asana_task_gid||"");
+  const repair=saved?.purchase_order&&!linked?await db.prepare(
+    "SELECT provider_id FROM journey_events WHERE event_id=?"
+  ).bind("asana-smoke-repair-"+saved.purchase_order).first():null;
+  const status=linked?"Asana task linked to "+escapeHtml(saved.purchase_order)+".":
+    repair?.provider_id?"Asana retry result: "+escapeHtml(repair.provider_id)+". No further task creation was scheduled.":
+    saved?.purchase_order?"Cloudflare assigned "+escapeHtml(saved.purchase_order)+
+      ". Run the test again to check the same PO in Asana.":"Ready to create one fictional order and test task.";
+  const testNotice=linked&&sandboxStartProjectEnabled(env)&&resendSmokeEnabled(request,env)&&
+    saved.purchase_order===env.JOURNEY_START_PROJECT_SMOKE_PO&&saved.client_email===sandboxFixtureEmail;
+  const delivered=testNotice&&saved.owner_email_id?await db.prepare(
+    "SELECT 1 FROM journey_provider_events WHERE provider='resend' AND event_type=? AND order_id=? AND outcome='verified' LIMIT 1"
+  ).bind(sandboxStartProjectEvent,saved.id).first():null;
+  const agreementDrafts=linked&&env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true"?await db.prepare(
+    "SELECT template_id FROM journey_agreement_drafts WHERE order_id=? AND revision=1 ORDER BY template_id"
+  ).bind(saved.id).all():null;
+  const draftIds=(agreementDrafts?.results||[]).map(row=>row.template_id);
+  let notice="";
+  if(testNotice){
+    notice="<h2>Simulated Start Project notice</h2><p>"+
+      (delivered?"Signed Start Project delivery verified for this PO.":
+        saved.owner_email_id?"Resend accepted the notice. Reload to check for its signed callback.":
+        "The sandbox run sends this simulated notice automatically after Asana is linked.")+"</p>";
+  }
+  const html="<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"+
+    "<title>Asana sandbox handoff test</title><h1>Asana sandbox handoff test</h1><p>"+status+"</p>"+
+    "<p>The sandbox uses fictional data. It starts the project at Agreement and issues no invoice.</p>"+
+    "<form method='post'><input type='hidden' name='csrf' value='"+csrf+"'>"+
+    "<button type='submit'>"+(agreementDrafts&&!draftIds.length?"Prepare private agreement drafts":
+      testNotice&&!saved.owner_email_id?"Run sandbox Start Project flow":
+      linked?"Check that retry reuses the same task":"Run Asana handoff test")+"</button></form>"+notice+
+    (draftIds.length?"<h2>Private agreement drafts</h2><p>"+draftIds.map(escapeHtml).join(", ")+
+      "</p><p>Prepared from the confirmed request. Awaiting owner review.</p>"+
+      '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(saved.purchase_order)+
+      '">Open private agreement review</a></p>':"")+
+    '<p><a href="/__private/project-tracking/">Track Your Project</a></p></html>';
+  return new Response(html,{headers:{...commonHeaders,"Content-Type":"text/html; charset=utf-8",
+    "Referrer-Policy":"same-origin",
+    "Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 function ownerCheckPage(details,status=200){
   const authenticated=details.authenticated===true;
@@ -844,6 +1851,7 @@ function paypalDraftFromApprovedQuote({order, approvedQuote}) {
       detail: {currency_code: 'USD', reference: order.purchase_order,
         note: `Scruffy Butt Digital Designs — ${phase} payment for ${order.purchase_order}`},
       primary_recipients: [{billing_info: {email_address: order.client_email}}],
+      configuration: {partial_payment: {allow_partial_payment: false}},
       items
     }
   };
@@ -1084,6 +2092,8 @@ async function ownerUploadAgreementEvidence(request,env) {
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_UPLOADS!=="true" &&
     (po!=="SBDD-2026-0000008"||!([100,101].includes(revision))||kind!=="other"||
      (revision===101&&replaced!==100)))return uploadError("TEST_PURCHASE_ORDER",403,request,env);
+  // Section 4 stays closed until final-invoice delivery and settlement are linked.
+  if(kind==="section_4")return invalid(404,request,env);
   const bytes=new Uint8Array(await file.arrayBuffer());
   if(bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70||bytes[4]!==45)
     return uploadError("PDF_HEADER",400,request,env);
@@ -1165,6 +2175,7 @@ async function ownerAgreementDownload(request,env) {
   if(!(await validOwnerAccessJwt(request,env)))return invalid(403,request,env);
   const params=agreementParams(url);
   if(!params)return invalid(400,request,env);
+  if(params.kind==="section_4")return invalid(404,request,env);
   const row=await storedAgreement(request,env,params);
   if(!row)return invalid(404,request,env);
   const bytes=await readAndHashAgreement(env,row);
@@ -1220,6 +2231,7 @@ async function ownerAgreementReview(request,env) {
   if(!params||!["verified","rejected"].includes(decision)||note.length<10||note.length>1000||
     form.get("attest")!=="yes"||!(/^[a-f0-9]{64}$/.test(form.get("digest")||"")))
     return invalid(400,request,env);
+  if(params.kind==="section_4")return invalid(404,request,env);
   if(!await verifyReviewSecurityToken(params.po,form.get("csrf"),env))
     return invalid(403,request,env);
   if(env.JOURNEY_ENABLE_SANDBOX_AGREEMENT_SMOKE==="true" && env.JOURNEY_ENABLE_AGREEMENT_REVIEWS!=="true" &&
@@ -1262,9 +2274,10 @@ async function ownerAgreementFormPage(request,env){
   const po=url.searchParams.get("po")||"",kind=url.searchParams.get("kind")||"";
   if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||
      !["sections_1_3","nda","section_4","liability_waiver"].includes(kind))return invalid(400,request,env);
+  if(kind==="section_4"&&!(await sandboxSection4Status(env,po)).available)return invalid(404,request,env);
   const safe=value=>escapeHtml(String(value??""));
   const order=await env.JOURNEY_DB.prepare(
-    "SELECT id,purchase_order,client_name,service,requested_work FROM journey_orders WHERE purchase_order=?"
+    "SELECT id,purchase_order,client_name,client_email,service,requested_date,requested_work FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
   if(!order)return invalid(404,request,env);
   const result=await env.JOURNEY_DB.prepare(
@@ -1292,11 +2305,23 @@ async function ownerAgreementFormPage(request,env){
       description:"This is NOT part of the initial agreement. After verified final payment, the form will be prepared with the purchase order, date, client name, requested services, customizations and add-ons. The client completes remaining fields and signs, then the owner reviews, approves, and signs."
     }
   }[kind];
+  const templateId={sections_1_3:"customer-agreement",nda:"nda",
+    liability_waiver:"liability-acknowledgment"}[kind];
+  const prepared=templateId&&env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true"?await env.JOURNEY_DB.prepare(
+    "SELECT revision,prepared_at,values_json FROM journey_agreement_drafts WHERE order_id=? AND template_id=? ORDER BY revision DESC LIMIT 1"
+  ).bind(order.id,templateId).first():null;
+  let preparedValues=null;
+  if(prepared){
+    const values=JSON.parse(prepared.values_json);
+    if(values.purchaseOrder!==po||values.revision!==prepared.revision)return invalid(503,request,env);
+    preparedValues=values;
+  }
   const status=result?
     result.verification_state==="verified"?"Approved":
     result.verification_state==="rejected"?"Needs a corrected form":"Received — awaiting review":
-    "Not received";
-  const detail=result?"<p><b>Latest version:</b> "+safe(result.revision)+"</p>":"";
+    prepared?"Private draft prepared from the confirmed request":"Not received";
+  const detail=result?"<p><b>Latest version:</b> "+safe(result.revision)+"</p>":
+    prepared?"<p><b>Draft revision:</b> "+safe(prepared.revision)+"</p>":"";
   const q=encodeURIComponent(po);
   // Display only owner-approved quote components. Do not guess total, discounts, or payments.
   const quoteRows=await env.JOURNEY_DB.prepare(
@@ -1394,17 +2419,31 @@ async function ownerAgreementFormPage(request,env){
     '<td>'+safe(usd(a.amount_cents))+'</td><td>'+safe(a.adjustment_id)+'</td></tr>'
   ).join("");
   let services=[];
+  const withQuantity=(name,quantity)=>name+
+    (Number.isSafeInteger(quantity)&&quantity>1?" × "+quantity:"");
   try{
     const requested=JSON.parse(order.requested_work||"null");
-    if(Array.isArray(requested))services=requested.slice(0,30).map(x=>
-      typeof x==="string"?x:
-      x&&typeof x==="object"?
-        [x.name||x.service||x.title||x.item||"Service",x.customization||"",x.addOns||""].filter(v=>typeof v==="string"&&v.trim()).join(" — "):
-      "").filter(Boolean);
+    if(Array.isArray(requested))services=requested.slice(0,30).flatMap(item=>{
+      if(typeof item==="string"&&clean(item))return [{name:clean(item),addOns:[]}];
+      if(!item||typeof item!=="object")return [];
+      const name=clean(item.name||item.service||item.title||item.item);
+      if(!name)return [];
+      const addOns=Array.isArray(item.addOns)?item.addOns.slice(0,50).flatMap(addOn=>{
+        const title=clean(addOn?.name);
+        const details=clean(addOn?.details);
+        return title?[withQuantity(title,addOn.quantity)+(details?" — "+details:"")]:[];
+      }):[clean(item.addOns),clean(item.customization)].filter(Boolean);
+      return [{name:withQuantity(name,item.quantity),addOns}];
+    });
   }catch{}
-  if(!services.length&&order.service)services=[String(order.service)];
-  const serviceRows=services.map((name,i)=>
-    '<label class="service-row"><input type="checkbox" checked aria-label="Requested service '+(i+1)+'"> '+safe(name)+'</label>').join("");
+  if(!services.length&&order.service)services=[{name:String(order.service),addOns:[]}];
+  const serviceRows=services.map((service,i)=>
+    '<label class="service-row"><input type="checkbox" checked aria-label="Requested service '+(i+1)+'"> '+safe(service.name)+'</label>'+
+    (service.addOns.length?'<ul>'+service.addOns.map(x=>'<li>'+safe(x)+'</li>').join("")+'</ul>':"")).join("");
+  const contactMarkup=kind==="sections_1_3"?
+    (order.client_email?'<p><b>Customer email:</b> '+safe(preparedValues?.email??order.client_email)+'</p>':"")+
+    (preparedValues?.phone?'<p><b>Customer phone:</b> '+safe(preparedValues.phone)+'</p>':"")+
+    (order.requested_date?'<p><b>Requested project date:</b> '+safe(preparedValues?.requestedDeliveryDate??order.requested_date)+'</p>':""):"";
   const quoteMarkup='<section><h2>Requested Services & Digital Invoice Preview</h2>'+
     '<p>Check the requested services and add-ons below. Changes here are visual only; they will not alter your order or prices.</p>'+
     (serviceRows||'<p>No requested services are recorded for this purchase order.</p>')+
@@ -1413,7 +2452,10 @@ async function ownerAgreementFormPage(request,env){
       'Pending owner-approved itemized quote — no estimate available yet.')+'</p>'+
     (initialQuote?'<p><b>Approved initial amount:</b> '+safe(usd(initialQuote.expected_cents))+'</p>':'')+
     (finalQuote?'<p><b>Approved remaining invoice amount:</b> '+safe(usd(finalQuote.expected_cents))+'</p>':'')+
-    '<p><b>Included hours:</b> The number of hours included depends on the agreed services and package, and will be shown on the approved quote.</p>'+
+    (kind==="sections_1_3"?
+      '<p><b>Before design starts.</b> We’ll review the agreement with you. It lists what you’ll receive and any hours included with each service. Once we both agree, Scruffy Butt Digital Designs gives final approval and moves your project to In Design.</p>'+
+      '<p><b>Track your project.</b> Select Track Your Project on the website and enter the purchase order (PO) number from your invoice, signed agreement PDF, or receipt. Select your project to see the current stage and open each task for a short update.</p>':
+      '<p><b>Included hours:</b> The number of hours included depends on the agreed services and package, and will be shown on the approved quote.</p>')+
     '<p><b>Additional billable hours:</b> Work beyond the included hours requires agreement. Where hourly billing applies, the approved labor rate is $65/hour; packages and branding kits are not billed hourly.</p>'+
     '<p><b>Final balance and credits:</b> Any independently verified payments already received will be credited to the final invoice. If a balance remains, it will be stated separately before payment is requested.</p>'+
     '<h3>Invoice Payment Status</h3>'+
@@ -1539,6 +2581,7 @@ async function ownerAgreementFormPage(request,env){
     '<h1>'+safe(cfg.title)+'</h1>'+
     '<p><b>Purchase order:</b> '+safe(po)+'</p>'+
     '<p><b>Customer:</b> '+safe(order.client_name)+'</p>'+
+    contactMarkup+
     waiverDraft+
     quoteMarkup+
     '<section><h2>What this form covers</h2><p>'+safe(cfg.description)+'</p>'+
@@ -1547,7 +2590,7 @@ async function ownerAgreementFormPage(request,env){
     pdfDownloads+
     '<section><h2>Form Status</h2><p>'+safe(status)+'</p>'+detail+
     '<p>This is a private owner-only preview. Customer forms, electronic signing and notifications are not enabled.</p></section>'+
-    (kind==="section_4"?'<p>Final invoice payment verification is not connected to this form yet. Do not send or sign it early.</p>':'')+
+    (kind==="section_4"?'<p>The fictional final invoice passed the delivery and payment checks. Section 4 is available for owner review in this sandbox.</p>':'')+
     '<p><a href="/__private/invoice-review?po='+q+'">Return to purchase order review</a></p>'+
     signingScript+
     '</body></html>';
@@ -1567,16 +2610,36 @@ async function ownerAgreementFormsIndex(request,env){
   if(!order)return invalid(404,request,env);
   const q=encodeURIComponent(po),safe=x=>escapeHtml(String(x??""));
   const link=(kind,title,blurb)=>'<section><h2><a href="/__private/agreement-form?po='+q+'&kind='+kind+'">'+safe(title)+'</a></h2><p>'+safe(blurb)+'</p></section>';
+  const forms=[
+    ["customer-agreement","sections_1_3","Customer Policies & Project Agreement","Initial customer policies and project terms"],
+    ["liability-acknowledgment","liability_waiver","Customer Liability Waiver & Acknowledgment","Required with the initial agreement packet"],
+    ["nda","nda","Confidentiality Agreement (NDA)","Included when requested on the main form"]
+  ];
+  let sections;
+  if(env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true"){
+    const {results}=await env.JOURNEY_DB.prepare(
+      "SELECT template_id,revision FROM journey_agreement_drafts WHERE order_id=? ORDER BY revision DESC"
+    ).bind(order.id).all();
+    const prepared=new Map();
+    for(const row of results||[])if(!prepared.has(row.template_id))prepared.set(row.template_id,row.revision);
+    const packet=forms.filter(([id])=>prepared.has(id)).map(([id,kind,title,blurb])=>
+      link(kind,title,blurb+" · Draft revision "+prepared.get(id)+" · Awaiting owner review")
+    ).join("");
+    sections='<h2>Prepared agreement drafts</h2>'+
+      (packet||'<p>No agreement drafts have been prepared for this PO yet.</p>');
+  }else{
+    sections=forms.map(([,kind,title,blurb])=>link(kind,title,blurb)).join("");
+  }
+  if((await sandboxSection4Status(env,po)).available)
+    sections+=link("section_4","Copyright Transfer & Final Project Release Form",
+      "Final invoice delivery and payment verified. Ready for sandbox owner review.");
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'+
     '<title>Agreement Forms</title><style>body{font:17px/1.55 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;color:#fff;background:#18121b}h1{color:#ff8dca}a{color:#ffb8df}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}</style>'+
     '</head><body><p><a href="/__private/invoice-review?po='+q+'">Back to purchase order</a></p>'+
     '<h1>Agreement Forms</h1><p>Purchase order: '+safe(po)+'</p>'+
-    '<p>Each agreement has its own page, instructions and status. This is a private preview only.</p>'+
-    link('sections_1_3','Customer Policies & Project Agreement','Initial customer project policies and approvals')+
-    link('liability_waiver','Customer Liability Waiver & Acknowledgment','Required for every customer in the initial agreement packet; separate signature and legal review required before activation')+
-    link('nda','Confidentiality Agreement (NDA)','Automatically added only when the customer selects Yes on the main form')+
-    link('section_4','Copyright Transfer & Final Project Release Form','Included by default unless declined on the main form; sent only after verified remaining-balance payment')+
+    '<p>Review the drafts filed under this purchase order. This is a private preview.</p>'+
+    sections+
     '</body></html>';
   return new Response(html,{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8",
@@ -1690,10 +2753,9 @@ async function ownerInvoiceReviewPage(request,env) {
         const evidenceQuery=await env.JOURNEY_DB.prepare(
           "SELECT revision,agreement_kind,verification_state,received_at,verified_at,document_sha256 FROM journey_agreement_evidence WHERE order_id=? ORDER BY revision,agreement_kind"
         ).bind(order.id).all();
-        const evidence=(evidenceQuery.results||[]);
+        const evidence=(evidenceQuery.results||[]).filter(e=>e.agreement_kind!=="section_4");
         const formName=kind=>({
           sections_1_3:"Customer Policies & Project Agreement",
-          section_4:"Copyright Transfer & Final Project Release Form",
           nda:"Confidentiality Agreement (NDA)",
           liability_waiver:"Customer Liability Waiver & Acknowledgment",
           other:"Additional Project Form"
@@ -1770,7 +2832,6 @@ async function ownerInvoiceReviewPage(request,env) {
           '<label>Document type<select name="kind">'+(smokeUpload?
           '<option value="other">Fictional unsigned test only</option>':
           '<option value="sections_1_3">Customer Policies &amp; Project Agreement</option>'+
-          '<option value="section_4">Copyright Transfer &amp; Final Project Release Form</option>'+
           '<option value="nda">Confidentiality Agreement (NDA)</option>'+
           '<option value="other">Additional Project Form</option>')+'</select></label>'+
           '<label for="agreement-pdf">Choose Agreement PDF (max 5 MB)</label>'+
@@ -1787,10 +2848,7 @@ async function ownerInvoiceReviewPage(request,env) {
           'Uploading a form does not mean it has been approved.</p></section>';
         // Owner preview only: original main-form answers must be persisted and
         // verified before any automatic customer dispatch is enabled.
-        // Copyright transfer is the DEFAULT unless the customer explicitly declines it.
         // NDA is required only when the customer opted in on the main form.
-        const section4Preview=true;
-        const ndaPreview=false;
         const latestFormStatus=kind=>{
           const rows=evidence.filter(e=>e.agreement_kind===kind).sort((a,b)=>b.revision-a.revision);
           return rows.length?(rows[0].verification_state==="verified"?"Approved":
@@ -1807,7 +2865,6 @@ async function ownerInvoiceReviewPage(request,env) {
             'Included for every customer as the initial project policies and permissions form.')+
           '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=liability_waiver"><b>Customer Liability Waiver & Acknowledgment</b></a> — Required for every customer as part of the initial agreement packet. Legal wording and signature process must be approved before use.</li>'+
           '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=nda"><b>Confidentiality Agreement (NDA)</b></a> — Added automatically when the customer selects Yes on the main form.</li>'+
-          '<li><a href="/__private/agreement-form?po='+encodeURIComponent(po)+'&kind=section_4"><b>Copyright Transfer & Final Project Release Form</b></a> — Included by default unless the customer selects No on the main form. Sent only after the remaining-balance invoice is fully paid and payment independently verified.</li>'+
           '</ul><p>This is an owner-only informational preview; original main-form answers are not yet connected to this Sandbox order. No forms are automatically sent or signed.</p></section>';
         const hasApprovedSnapshot=(quotes.results||[]).length>0;
         const readiness='<section><h3>Invoice readiness</h3><ul>'+
@@ -1917,6 +2974,8 @@ export default {
     // Provider endpoints bypass browser Origin checks but require authenticated signatures.
     if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
+    if(url.pathname==="/__private/resend-smoke")return ownerResendSmoke(request,env);
+    if(url.pathname==="/__private/asana-smoke")return ownerAsanaSmoke(request,env);
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
     if(url.pathname==="/__private/agreement-forms")return ownerAgreementFormsIndex(request,env);
