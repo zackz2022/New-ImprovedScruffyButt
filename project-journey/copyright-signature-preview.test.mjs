@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bindCopyrightSignaturePreview } from "./copyright-signature-preview.mjs";
+import { bindCopyrightSignaturePreview, copyrightPdfPreview } from "./copyright-signature-preview.mjs";
 
 function makePanel(currentDate) {
   const fields = new Map();
@@ -52,4 +52,41 @@ test("each drawing applies its own date, and clearing the drawing clears that da
   assert.equal(owner.date.value, "");
   assert.equal(owner.apply.disabled, true);
   assert.equal(client.date.value, "2026-12-06");
+});
+
+test("applied drawings enable preview and download of the same PDF", async t => {
+  const date = { value: "" };
+  const panel = {
+    dataset: { signaturePreview: "owner" },
+    querySelector: selector => selector === "canvas" ? { toDataURL: () => "data:image/png;base64,ink" } : date
+  };
+  const anchor = () => ({ hidden: true, removeAttribute(name) { delete this[name]; } });
+  const view = anchor(), download = anchor(), status = {};
+  const elements = new Map([["[data-pdf-status]", status], ["[data-pdf-view]", view], ["[data-pdf-download]", download]]);
+  const section = { querySelectorAll: () => [panel], querySelector: selector => elements.get(selector) };
+  const original = globalThis.PDFLib;
+  globalThis.PDFLib = {};
+  t.after(() => { globalThis.PDFLib = original; });
+  t.mock.method(globalThis, "fetch", async () => new Response("%PDF-template"));
+  const render = copyrightPdfPreview(section, {
+    purchaseOrder: "SBDD-2026-0000024", templateUrl: "/test-template", fields: { revision: 1 }
+  }, async (_library, template, fields, signatures) => {
+    assert.equal(new TextDecoder().decode(template), "%PDF-template");
+    assert.deepEqual(fields, { revision: 1 });
+    assert.deepEqual(signatures, [{role:"owner",date:"2026-12-05",image:"data:image/png;base64,ink"}]);
+    return new TextEncoder().encode("%PDF-preview");
+  });
+  await render();
+  assert.equal(view.hidden, true);
+  date.value = "2026-12-05";
+  await render();
+  assert.equal(view.hidden, false);
+  assert.equal(download.hidden, false);
+  assert.equal(view.href, download.href);
+  assert.match(download.href, /^blob:/);
+  assert.equal(download.download, "copyright-transfer-SBDD-2026-0000024-preview.pdf");
+  date.value = "";
+  await render();
+  assert.equal(view.hidden, true);
+  assert.equal(download.href, undefined);
 });

@@ -2427,9 +2427,56 @@ async function ownerAgreementReview(request,env) {
 }
 
 
+const sandboxCopyrightPdfAssets=Object.freeze({
+  "preview-template":{
+    key:"sandbox/templates/copyright-transfer-ef7e3072.pdf", size:1217453, type:"application/pdf",
+    algorithm:"SHA-256", digest:"ef7e30720688559d37132971ebb68928e9fccd57ae0631c55091deb7eba975e0"
+  },
+  "preview-engine":{
+    key:"sandbox/templates/pdf-lib-1.17.1.min.js", size:525099, type:"text/javascript; charset=utf-8",
+    algorithm:"SHA-384", digest:"c1e300070ae5b40ea3591f030def49a796e593eb59421eee8290ac177270480e7759933dff5e0f8d2e4b009347363008"
+  }
+});
+const sandboxCopyrightPdfEngineLicense=`/*
+MIT License
+
+Copyright (c) 2019 Andrew Dillon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+`;
 async function sandboxCopyrightReview(request,env,order,invoice){
   const db=env.JOURNEY_DB, po=order.purchase_order;
   const handoff=await sandboxAsanaPaidHandoff(db,order.id,invoice);
+  const format=new URL(request.url).searchParams.get("format");
+  if(format!==null){
+    if(!handoff||!Object.hasOwn(sandboxCopyrightPdfAssets,format))return invalid(404,request,env);
+    const asset=sandboxCopyrightPdfAssets[format];
+    const object=await env.JOURNEY_PRIVATE_AGREEMENTS?.get(asset.key);
+    if(object?.size!==asset.size)return invalid(503,request,env);
+    const bytes=await object.arrayBuffer();
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest(asset.algorithm,bytes)),
+      byte=>byte.toString(16).padStart(2,"0")).join("");
+    if(digest!==asset.digest)return invalid(503,request,env);
+    const body=format==="preview-engine"?new Blob([sandboxCopyrightPdfEngineLicense,bytes]):bytes;
+    return new Response(body,{headers:{...commonHeaders,"Content-Type":asset.type,"Vary":"Cookie"}});
+  }
   const safe=value=>escapeHtml(String(value));
   const heading="Copyright Transfer Agreement";
   const signingNonce=crypto.randomUUID().replace(/-/g,"");
@@ -2447,18 +2494,23 @@ async function sandboxCopyrightReview(request,env,order,invoice){
       const value=draft.values[key];
       return '<dt>'+safe(label)+'</dt><dd>'+safe((Array.isArray(value)?value.join(", "):value)||"—")+'</dd>';
     }).join("");
+    const values=draft.values;
     review='<h2>Draft for owner review</h2><dl>'+fields+'</dl>'+
       '<p>Confirm the covered work, rights holder, rights granted and excluded assets before approving a signing copy.</p>'+
       '<p>Signing and filing require the approved copyright transfer document.</p>'+
-      renderCopyrightSignaturePreview(signingNonce);
+      renderCopyrightSignaturePreview(signingNonce,{
+        purchaseOrder:po, templateUrl:"/__private/agreement-form?kind=section_4&po="+encodeURIComponent(po)+"&format=preview-template",
+        fields:{purchase_order:po,revision:values.revision,customer_name:values.customerName,
+          request_date:values.initialRequestDate,requested_services:[...values.approvedServices,...values.addons].join(" · ")}
+      });
   }
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>'+heading+'</title>'+
-    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;background:#18121b;color:#fff}h1,a{color:#ffb8df}dt{font-weight:700;margin-top:.75rem}dd{margin:0;overflow-wrap:anywhere}fieldset{margin:1rem 0;min-width:0}canvas{display:block;width:100%;height:160px;background:#fff;touch-action:none;margin-bottom:1rem}button,input{min-height:44px;font:inherit;margin:.35rem}</style></head><body><main>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;background:#18121b;color:#fff}h1,a{color:#ffb8df}dt{font-weight:700;margin-top:.75rem}dd{margin:0;overflow-wrap:anywhere}fieldset{margin:1rem 0;min-width:0}canvas{display:block;width:100%;height:160px;background:#fff;touch-action:none;margin-bottom:1rem}button,input{min-height:44px;font:inherit;margin:.35rem}[data-pdf-view],[data-pdf-download]{background:#ffe2f2;color:#301528;border-radius:.35rem;padding:.6rem .8rem;margin-inline-end:.5rem;text-decoration:none}</style></head><body><main>'+
     '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">All Agreement Forms</a></p>'+
     '<h1>'+heading+'</h1>'+review+'</main></body></html>',{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
-    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'"}});
+    "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'"}});
 }
 
 async function ownerAgreementFormPage(request,env){

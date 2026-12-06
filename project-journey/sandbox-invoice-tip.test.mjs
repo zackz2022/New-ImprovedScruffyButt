@@ -400,6 +400,11 @@ assert.match(draft, /Agreed site design/);
 assert.match(draft, /Approved &lt;revision&gt; × 2/);
 assert.match(draft, /id="owner-signature-date" type="date" readonly/);
 assert.match(draft, /id="client-signature-date" type="date" readonly/);
+assert.match(draft, /data-pdf-view[^>]*hidden>View PDF preview/);
+assert.match(draft, /data-pdf-download hidden>Download preview PDF/);
+assert.match(draft, /format=preview-engine/);
+assert.equal((await request(copyright + "&format=preview-template")).status, 403);
+assert.equal((await request(copyright + "&format=unrecognized", { headers: ownerHeaders })).status, 404);
 assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
 assert.ok(outbound.every(([host]) => ["api-m.sandbox.paypal.com", "app.asana.com"].includes(host)));
 
