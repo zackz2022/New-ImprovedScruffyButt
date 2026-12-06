@@ -1,4 +1,4 @@
-import { prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
+import { buildCopyrightTransferDraft, prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
 import { matchPayPalInvoiceAmounts, paypalUsdCents as nativeCents, verifyNativePaidInvoice } from "./native-payment-proof.mjs";
 
 // Native project webhook receiver security helpers. No legacy lead references.
@@ -799,7 +799,7 @@ async function sandboxSection4Status(env,po) {
   if(order?.purchase_order!==po)return {available:false,reason:"unavailable"};
   const db=env.JOURNEY_DB;
   const invoice=await db.prepare(
-    "SELECT invoice_id,expected_cents,settled_at,verified_tip_cents FROM journey_payment_invoices "+
+    "SELECT invoice_id,revision,expected_cents,settled_at,verified_tip_cents FROM journey_payment_invoices "+
     "WHERE order_id=? AND purchase_order=? AND phase='final' ORDER BY revision DESC LIMIT 1"
   ).bind(order.id,po).first();
   if(!invoice?.settled_at)return {available:false,reason:"awaiting-payment"};
@@ -832,7 +832,7 @@ async function sandboxSection4Status(env,po) {
        const paid=Date.parse(payment.received_at);
        return !Number.isFinite(paid)||delivered>=paid||verified<paid;
      }))return {available:false,reason:"delivery-order-unverified"};
-  return {available:true,reason:"available"};
+  return {available:true,reason:"available",invoice};
 }
 async function ownerCreateSandboxDeliveryFixture(request,env,url) {
   if(!resendSmokeEnabled(request,env)||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
@@ -1322,7 +1322,8 @@ export async function sandboxTrackingPreview(request,env,assets) {
       const deliveryRun=url.searchParams.get("run")==="delivery";
       const po=deliveryRun&&env.JOURNEY_DB?(await sandboxApprovalFixture(env,true))?.purchase_order:
         env.JOURNEY_START_PROJECT_SMOKE_PO;
-      const status=await sandboxSection4Status(env,po);
+      const {available,reason}=await sandboxSection4Status(env,po);
+      const status={available,reason};
       return response(deliveryRun?{...status,purchaseOrder:po||null}:status,200,request,env);
     }catch{return invalid(503,request,env);}
   }
@@ -2240,6 +2241,43 @@ async function ownerAgreementReview(request,env) {
 }
 
 
+async function sandboxCopyrightReview(request,env,order,invoice){
+  const db=env.JOURNEY_DB, po=order.purchase_order;
+  const handoff=await db.prepare(
+    "SELECT 1 FROM sandbox_paypal_asana_links a JOIN journey_orders o "+
+    "ON o.purchase_order=a.purchase_order AND o.asana_task_gid=a.asana_task_gid "+
+    "WHERE o.id=? AND a.paypal_final_invoice_id=? AND a.final_balance_expected_cents=? "+
+    "AND a.final_status='verified_paid'"
+  ).bind(order.id,invoice.invoice_id,invoice.expected_cents).first();
+  const safe=value=>escapeHtml(String(value));
+  const heading="Copyright Transfer Agreement";
+  let review='<p>Waiting for the Asana handoff for this final invoice.</p>';
+  if(handoff){
+    const row=await db.prepare(
+      "SELECT snapshot_json FROM journey_sandbox_invoice_reviews WHERE order_id=? AND purchase_order=?"
+    ).bind(order.id,po).first();
+    const quote=JSON.parse(row?.snapshot_json||"null");
+    if(!Array.isArray(quote?.lines)||quote.totalCents!==invoice.expected_cents)return invalid(409,request,env);
+    const draft=buildCopyrightTransferDraft(order,invoice.revision,quote.lines);
+    const labels={purchaseOrder:"Purchase order",revision:"Revision",initialRequestDate:"Initial request date",
+      customerName:"Customer name",approvedServices:"Approved services",addons:"Approved add-ons"};
+    const fields=Object.entries(labels).map(([key,label])=>{
+      const value=draft.values[key];
+      return '<dt>'+safe(label)+'</dt><dd>'+safe((Array.isArray(value)?value.join(", "):value)||"—")+'</dd>';
+    }).join("");
+    review='<h2>Draft for owner review</h2><dl>'+fields+'</dl>'+
+      '<p>Confirm the covered work, rights holder, rights granted and excluded assets before approving a signing copy.</p>'+
+      '<p>Signing and filing require the approved copyright transfer document.</p>';
+  }
+  return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><title>'+heading+'</title>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;background:#18121b;color:#fff}h1,a{color:#ffb8df}dt{font-weight:700;margin-top:.75rem}dd{margin:0;overflow-wrap:anywhere}</style></head><body><main>'+
+    '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">All Agreement Forms</a></p>'+
+    '<h1>'+heading+'</h1>'+review+'</main></body></html>',{headers:{...commonHeaders,
+    "Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
+    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none'"}});
+}
+
 async function ownerAgreementFormPage(request,env){
   const url=new URL(request.url);
   if(request.method!=="GET"||url.hostname!=="journey-sandbox.scruffybuttdigitaldesigns.com"||
@@ -2248,12 +2286,14 @@ async function ownerAgreementFormPage(request,env){
   const po=url.searchParams.get("po")||"",kind=url.searchParams.get("kind")||"";
   if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||
      !["sections_1_3","nda","section_4","liability_waiver"].includes(kind))return invalid(400,request,env);
-  if(kind==="section_4"&&!(await sandboxSection4Status(env,po)).available)return invalid(404,request,env);
+  const release=kind==="section_4"?await sandboxSection4Status(env,po):null;
+  if(release&&!release.available)return invalid(404,request,env);
   const safe=value=>escapeHtml(String(value??""));
   const order=await env.JOURNEY_DB.prepare(
-    "SELECT id,purchase_order,client_name,client_email,service,requested_date,requested_work FROM journey_orders WHERE purchase_order=?"
+    "SELECT id,purchase_order,client_name,client_email,service,requested_date,requested_work,created_at FROM journey_orders WHERE purchase_order=?"
   ).bind(po).first();
   if(!order)return invalid(404,request,env);
+  if(release)return sandboxCopyrightReview(request,env,order,release.invoice);
   const result=await env.JOURNEY_DB.prepare(
     "SELECT revision,verification_state FROM journey_agreement_evidence WHERE order_id=? AND agreement_kind=? ORDER BY revision DESC LIMIT 1"
   ).bind(order.id,kind).first();
@@ -2272,11 +2312,6 @@ async function ownerAgreementFormPage(request,env){
       title:"Confidentiality Agreement (NDA)",
       when:"Automatically added when the customer selects Yes for confidentiality on the main form",
       description:"Explains how confidential business, project, and customer information must be protected and who may share it."
-    },
-    section_4:{
-      title:"Copyright Transfer & Final Project Release Form",
-      when:"Included for every customer unless they select No on the main form. Sent only after final balance payment is independently verified",
-      description:"This is NOT part of the initial agreement. After verified final payment, the form will be prepared with the purchase order, date, client name, requested services, customizations and add-ons. The client completes remaining fields and signs, then the owner reviews, approves, and signs."
     }
   }[kind];
   const templateId={sections_1_3:"customer-agreement",nda:"nda",
@@ -2569,7 +2604,6 @@ async function ownerAgreementFormPage(request,env){
     pdfDownloads+
     '<section><h2>Form Status</h2><p>'+safe(status)+'</p>'+detail+
     '<p>This is a private owner-only preview. Customer forms, electronic signing and notifications are not enabled.</p></section>'+
-    (kind==="section_4"?'<p>The fictional final invoice passed the delivery and payment checks. Section 4 is available for owner review in this sandbox.</p>':'')+
     '<p><a href="/__private/invoice-review?po='+q+'">Return to purchase order review</a></p>'+
     signingScript+
     '</body></html>';
@@ -2611,7 +2645,7 @@ async function ownerAgreementFormsIndex(request,env){
   }
   if((await sandboxSection4Status(env,po)).available)
     sections+=link("section_4","Copyright Transfer & Final Project Release Form",
-      "Final invoice delivery and payment verified. Ready for sandbox owner review.");
+      "Check the private copyright transfer draft and handoff status.");
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'+
     '<title>Agreement Forms</title><style>body{font:17px/1.55 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;color:#fff;background:#18121b}h1{color:#ff8dca}a{color:#ffb8df}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}</style>'+

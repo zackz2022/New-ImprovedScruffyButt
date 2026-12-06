@@ -19,6 +19,7 @@ CREATE TABLE journey_orders(id INTEGER PRIMARY KEY,purchase_order TEXT,submissio
 CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
 CREATE TABLE journey_invoice_delivery_evidence(invoice_id TEXT PRIMARY KEY,order_id INTEGER,resend_email_id TEXT,sent_at TEXT,delivered_at TEXT,resend_event_id TEXT,sandbox_payer_url TEXT);
 CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,happened_at TEXT);
+CREATE TABLE sandbox_paypal_asana_links(purchase_order TEXT PRIMARY KEY,asana_task_gid TEXT,paypal_final_invoice_id TEXT,final_balance_expected_cents INTEGER,final_status TEXT);
 `);
 for (const filename of [
   "0003_native_provider_events",
@@ -35,19 +36,27 @@ for (const filename of [
 }
 const fixture = (key) => createHash("sha256").update(key).digest("hex");
 db.prepare(
-  "INSERT INTO journey_orders (id,purchase_order,submission_key,client_name,client_email,stage) VALUES (1,?,?,?,?,'invoice')",
+  "INSERT INTO journey_orders (id,purchase_order,submission_key,client_name,client_email,created_at,stage) VALUES (1,?,?,?,?,?,'invoice')",
 ).run(
   po,
   fixture("sbdd-project-journey-invoice-delivery-smoke-v1"),
   "Fictional Project Journey delivery test",
   recipient,
+  "2026-11-27T10:00:00.000Z",
 );
 db.prepare(
   "INSERT INTO journey_payment_invoices(invoice_id,order_id,purchase_order,revision,phase,expected_cents,created_at) VALUES (?,1,?,1,'final',91500,?)",
 ).run(iid, po, dt(100));
 db.prepare("INSERT INTO journey_sandbox_invoice_reviews VALUES (1,?,?,?)").run(
   po,
-  JSON.stringify({ totalCents: 91500 }),
+  JSON.stringify({
+    totalCents: 91500,
+    lines: [
+      { name: "Agreed site design", kind: "Agreed scope", quantity: 1 },
+      { name: "Approved <revision>", kind: "Approved extra work", quantity: 2 },
+      { name: "Unapproved extras", kind: "Pending", quantity: 1 },
+    ],
+  }),
   dt(100),
 );
 db.prepare(
@@ -147,6 +156,10 @@ const payPath = "/__private/project-tracking/paypal-test?run=delivery",
   gate = "/__private/project-tracking/section-4-status?run=delivery";
 const gateStatus = async () =>
   (await request(gate, { headers: ownerHeaders })).json();
+const copyright = `/__private/agreement-form?kind=section_4&po=${po}`;
+const copyrightReview = () => request(copyright, { headers: ownerHeaders });
+assert.equal((await request(copyright)).status, 403);
+assert.equal((await copyrightReview()).status, 404);
 for (const path of [
   "/__private/project-tracking/",
   "/__private/project-tracking/delivery/",
@@ -305,6 +318,20 @@ assert.equal(
   db.prepare("SELECT asana_task_gid FROM journey_orders").get().asana_task_gid,
   null,
 );
+assert.match(await (await copyrightReview()).text(), /Waiting for the Asana handoff/);
+db.prepare("UPDATE journey_orders SET asana_task_gid=? WHERE id=1").run("12345");
+db.prepare("INSERT INTO sandbox_paypal_asana_links VALUES (?,?,?,?,?)")
+  .run(po, "12345", "INV2-WRONG-INVOICE", 91500, "verified_paid");
+assert.match(await (await copyrightReview()).text(), /Waiting for the Asana handoff/);
+db.prepare("UPDATE sandbox_paypal_asana_links SET paypal_final_invoice_id=? WHERE purchase_order=?")
+  .run(iid, po);
+const draft = await (await copyrightReview()).text();
+assert.match(draft, /Draft for owner review/);
+assert.match(draft, /2026-11-27/);
+assert.match(draft, /Fictional Project Journey delivery test/);
+assert.match(draft, /Agreed site design/);
+assert.match(draft, /Approved &lt;revision&gt; × 2/);
+assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
 assert.ok(outbound.every(([host]) => host === "api-m.sandbox.paypal.com"));
 console.log(
   "Signed delivery, verified checkout with gratuity, one gross ledger entry, and the Section 4 gate passed.",

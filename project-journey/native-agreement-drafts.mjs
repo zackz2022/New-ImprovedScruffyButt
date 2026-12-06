@@ -57,6 +57,29 @@ export function buildInitialAgreementDrafts(order, inputs = {}) {
   return drafts;
 }
 
+export function buildCopyrightTransferDraft(order, invoiceRevision, approvedLines) {
+  const draft = createBlankForm("copyright-transfer");
+  const requestedAt = new Date(order.created_at || "");
+  const lines = approvedLines.flatMap(line => {
+    const name = clean(line?.name);
+    const quantity = line?.quantity;
+    return name && Number.isSafeInteger(quantity) && quantity > 0
+      ? [{ name, quantity, kind: line.kind }] : [];
+  });
+  const labels = kind => lines.filter(line => line.kind === kind)
+    .map(({ name, quantity }) => quantity === 1 ? name : `${name} × ${quantity}`);
+  Object.assign(draft.values, {
+    purchaseOrder: order.purchase_order,
+    revision: invoiceRevision,
+    initialRequestDate: Number.isFinite(requestedAt.getTime()) ? requestedAt.toISOString().slice(0, 10) : null,
+    customerName: clean(order.client_name),
+    approvedServices: labels("Agreed scope"),
+    addons: labels("Approved extra work")
+  });
+  draft.status = "awaiting-owner-review";
+  return draft;
+}
+
 export async function prepareInitialAgreementDrafts(db, order) {
   const inputs = await db.prepare("SELECT phone,nda_requested FROM journey_request_form_inputs WHERE order_id=?")
     .bind(order.id).first();
