@@ -70,8 +70,8 @@ export function bindCopyrightSignaturePreview(panel, currentDate = () => new Dat
   });
 }
 
-export async function buildCopyrightPreviewPdf(library, template, fields, signatures) {
-  const pdf = await library.PDFDocument.load(template);
+export async function buildCopyrightPreviewPdf(library, template, fields, signatures, signingCopy = false) {
+  const pdf = await library.PDFDocument.load(template, {updateMetadata:!signingCopy});
   const form = pdf.getForm();
   const font = await pdf.embedFont(library.StandardFonts.Helvetica);
   const page = pdf.getPages()[1];
@@ -92,10 +92,24 @@ export async function buildCopyrightPreviewPdf(library, template, fields, signat
   }
 
   for (const [name, value] of Object.entries(fields)) if (value) fill(name, value);
-  for (const { role, image, date } of signatures) {
+  for (const { role, image, strokes, date, name } of signatures) {
     const { box: [left, top, right, bottom], date: dateField } = roles[role];
     const availableWidth = (right - left) * width / 475;
     const availableHeight = (bottom - top) * height / 636;
+    if (strokes) {
+      const scale = Math.min(availableWidth / 640, availableHeight / 180);
+      const x = left * width / 475 + (availableWidth - 640 * scale) / 2;
+      const y = height - bottom * height / 636 + (availableHeight - 180 * scale) / 2;
+      const pdfPoint = ([px, py]) => ({x: x + px * scale, y: y + (180 - py) * scale});
+      for (const stroke of strokes) {
+        for (let i = 1; i < stroke.length; i++) {
+          page.drawLine({start: pdfPoint(stroke[i - 1]), end: pdfPoint(stroke[i]), thickness: 1});
+        }
+      }
+      fill(role === "owner" ? "rights_holder_printed_name" : "customer_printed_name", name);
+      fill(dateField, date);
+      continue;
+    }
     const ink = await pdf.embedPng(image);
     const size = ink.scaleToFit(availableWidth, availableHeight);
     page.drawImage(ink, {
@@ -106,7 +120,8 @@ export async function buildCopyrightPreviewPdf(library, template, fields, signat
     });
     fill(dateField, date);
   }
-  pdf.setTitle("Copyright Transfer Agreement — Sandbox Preview");
+  if (signingCopy) form.flatten({updateFieldAppearances:false});
+  pdf.setTitle(signingCopy ? "Copyright Transfer Agreement — Sandbox Signing Copy" : "Copyright Transfer Agreement — Sandbox Preview");
   return pdf.save({ updateFieldAppearances: false });
 }
 

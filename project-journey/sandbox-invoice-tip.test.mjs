@@ -24,12 +24,14 @@ CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_typ
 `);
 for (const filename of [
   "0003_native_provider_events",
+  "0005_agreement_evidence",
   "0008_verified_payment_ledger",
   "0009_payment_adjustments",
   "0010_verified_invoice_gratuity",
   "0011_sandbox_asana_payment_handoffs",
   "0012_sandbox_copyright_approvals",
   "0013_sandbox_copyright_approval_versions",
+  "0014_sandbox_copyright_signing",
 ]) {
   db.exec(
     readFileSync(
@@ -140,6 +142,11 @@ let asaTask, reviewTask;
 let parentPosts = 0, reviewPosts = 0;
 let paidNoticePosts = 0;
 const paidNoticeId = "15cf4c16-8094-4fd7-ad55-db07364c9191";
+const clientEmail = "fictional-client@example.test";
+const inviteId = "71111111-0111-4111-8111-111111111111";
+const ownerNoticeId = "72222222-0222-4222-8222-222222222222";
+const signingNotices = [];
+let countersignTask;
 globalThis.fetch = async (url, options) => {
   const path = new URL(url);
   if (path.origin === issuer)
@@ -148,17 +155,25 @@ globalThis.fetch = async (url, options) => {
     });
   outbound.push([path.host, path.pathname, options?.method ?? "GET"]);
   if (path.host === "api.resend.com") {
+    const notice = JSON.parse(options.body);
+    if (notice.subject.includes("copyright agreement")) {
+      signingNotices.push(notice);
+      return Response.json({id:notice.to[0]===clientEmail?inviteId:ownerNoticeId});
+    }
     paidNoticePosts++;
     assert.equal(path.pathname, "/emails");
     assert.equal(options.method, "POST");
     assert.equal(options.headers["Idempotency-Key"], "sandbox-paid-notice-" + iid);
-    const notice = JSON.parse(options.body);
     assert.deepEqual(notice.to, ["delivered@resend.dev"]);
     assert.equal(notice.subject, "[SANDBOX TEST] Payment verified — " + po);
     return Response.json({ id: paidNoticeId });
   }
   if (path.host === "app.asana.com") {
     const method = options?.method ?? "GET";
+    if(path.pathname==="/api/1.0/tasks/1010"&&method==="PUT"){
+      assert.deepEqual(JSON.parse(options.body),{data:{completed:true}});
+      return Response.json({data:{gid:"1010",completed:true}});
+    }
     if (path.pathname === "/api/1.0/tasks" && method === "POST") {
       parentPosts++;
       const data = JSON.parse(options.body).data;
@@ -170,15 +185,20 @@ globalThis.fetch = async (url, options) => {
     if (path.pathname === "/api/1.0/tasks/" + asaParent) return Response.json({ data: asaTask });
     assert.equal(path.pathname, "/api/1.0/tasks/" + asaParent + "/subtasks");
     if (method === "POST") {
-      reviewPosts++;
       const data = JSON.parse(options.body).data;
+      if(data.name==="[SANDBOX TEST] Countersign copyright transfer | "+po){
+        assert.equal(data.assignee,"987");
+        countersignTask={gid:"1010",...data,assignee:{gid:"987"}};
+        return Response.json({data:countersignTask});
+      }
+      reviewPosts++;
       assert.equal(data.name, "[SANDBOX TEST] Review copyright transfer | " + po);
       assert.ok(data.notes.includes(iid) && data.notes.includes(copyright));
       assert.equal(data.assignee, "987");
       reviewTask = { gid: asaReview, ...data, assignee: { gid: data.assignee } };
       throw Error("Asana accepted the task but the response was lost");
     }
-    return Response.json({ data: reviewTask ? [reviewTask] : [] });
+    return Response.json({ data: [reviewTask,countersignTask].filter(Boolean) });
   }
   assert.equal(path.host, "api-m.sandbox.paypal.com");
   if (path.pathname === "/v1/oauth2/token")
@@ -468,6 +488,100 @@ const deliverPaidNotice = () => request("/webhooks/project-journey/resend",{
 assert.equal((await deliverPaidNotice()).status, 200);
 assert.equal((await deliverPaidNotice()).status, 200);
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_provider_events WHERE event_type='sandbox.payment-verified.email.delivered' AND outcome='verified'").get().count,1);
+
+const clientPath="/__private/copyright-sign?po="+po;
+const ownerSigningPath="/__private/copyright-countersign?po="+po;
+const clientClaim=[encode({alg:"RS256",kid:"test-key"}),encode({
+  iss:issuer,aud:"sandbox-client-signing",email:clientEmail,exp:Math.floor(now/1000)+240,
+})].join(".");
+const clientHeaders={...ownerHeaders,"Cf-Access-Jwt-Assertion":
+  clientClaim+"."+sign("RSA-SHA256",Buffer.from(clientClaim),privateKey).toString("base64url")};
+assert.equal((await request(clientPath,{headers:clientHeaders})).status,404);
+Object.assign(env,{
+  JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING:"true",
+  JOURNEY_SANDBOX_COPYRIGHT_PO:po,
+  JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD:"sandbox-client-signing",
+  JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL:clientEmail,
+});
+const getSigning=(path,headers=ownerHeaders)=>request(path,{headers});
+const signingCsrf=async (path,action,headers)=>{
+  const page=await getSigning(path,headers);
+  assert.equal(page.status,200);
+  const token=(await page.text()).match(new RegExp('"'+action+'","([0-9.abcdef]+)"'))?.[1];
+  assert.ok(token);
+  return token;
+};
+const signingPost=(path,headers,body)=>request(path,{method:"POST",headers,body:JSON.stringify(body)});
+assert.equal((await getSigning(clientPath,ownerHeaders)).status,403);
+assert.equal((await getSigning(ownerSigningPath,clientHeaders)).status,403);
+assert.equal((await getSigning(clientPath,clientHeaders)).status,403);
+assert.equal((await getSigning(clientPath.replace(po,"SBDD-2026-0000099"),clientHeaders)).status,404);
+const inviteCsrf=await signingCsrf(ownerSigningPath,"invite");
+const inviteAction={action:"invite",csrf:inviteCsrf};
+assert.equal((await signingPost(ownerSigningPath,{...ownerHeaders,Origin:"https://example.test"},inviteAction)).status,403);
+assert.equal((await signingPost(ownerSigningPath,ownerHeaders,inviteAction)).status,200);
+assert.equal((await signingPost(ownerSigningPath,ownerHeaders,inviteAction)).status,200);
+assert.equal(signingNotices.length,1);
+assert.deepEqual(signingNotices[0].to,[clientEmail]);
+assert.ok(signingNotices[0].html.includes(clientPath));
+assert.equal((await signingPost(ownerSigningPath,ownerHeaders,{action:"sign",csrf:inviteCsrf})).status,409);
+const deliveredSigningNotice=async (messageId,to,subject,eventId)=>{
+  const payload=JSON.stringify({type:"email.delivered",data:{email_id:messageId,to:[to],subject}});
+  const signature=createHmac("sha256",secret).update(eventId+"."+resendStamp+"."+payload).digest("base64");
+  return request("/webhooks/project-journey/resend",{method:"POST",headers:{"Content-Type":"application/json",
+    "svix-id":eventId,"svix-timestamp":resendStamp,"svix-signature":"v1,"+signature},body:payload});
+};
+assert.equal((await deliveredSigningNotice(inviteId,clientEmail,signingNotices[0].subject,"msg_fictionalSigningInvite")).status,200);
+assert.ok(db.prepare("SELECT invite_delivered_at FROM journey_sandbox_copyright_signing").get().invite_delivered_at);
+const clientCsrf=await signingCsrf(clientPath,"sign",clientHeaders);
+const draw={action:"sign",csrf:clientCsrf,name:"Fictional Client",consent:true,strokes:[[[10,10],[40,50],[80,30]]]};
+assert.equal((await signingPost(clientPath,clientHeaders,{...draw,consent:false})).status,400);
+assert.equal((await signingPost(clientPath,clientHeaders,{...draw,strokes:[[[10,10],[10,10]]]})).status,400);
+assert.equal((await signingPost(clientPath,ownerHeaders,draw)).status,403);
+
+// The real pinned artwork is kept in private R2. Supply a local copy to rehearse the full PDF cycle.
+if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
+  const template=readFileSync(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE);
+  const files=new Map([["sandbox/templates/copyright-transfer-c23a2a52.pdf",template]]);
+  env.JOURNEY_PRIVATE_AGREEMENTS={
+    get:async key=>{
+      const bytes=files.get(key);
+      return bytes?{size:bytes.length,arrayBuffer:async()=>Uint8Array.from(bytes).buffer}:null;
+    },
+    put:async (key,bytes)=>files.set(key,bytes)
+  };
+  const readPdf=async (path,headers)=>{
+    const pdf=await getSigning(path+"&format=copy",headers);
+    assert.equal(pdf.status,200);
+    return Buffer.from(await pdf.arrayBuffer());
+  };
+  const clientCopy=await readPdf(clientPath,clientHeaders);
+  assert.equal((await signingPost(clientPath,clientHeaders,draw)).status,200);
+  assert.equal((await signingPost(clientPath,clientHeaders,draw)).status,200);
+  const savedClient=JSON.parse(db.prepare("SELECT client_signature FROM journey_sandbox_copyright_signing").get().client_signature);
+  assert.equal(savedClient.copySha256,fixture(clientCopy));
+  assert.equal(savedClient.actor,clientEmail);
+  assert.deepEqual(signingNotices[1].to,[email]);
+  assert.ok(signingNotices[1].html.includes(ownerSigningPath));
+  assert.equal(signingNotices.length,2);
+  assert.equal((await deliveredSigningNotice(ownerNoticeId,email,signingNotices[1].subject,"msg_fictionalCountersignNotice")).status,200);
+  const ownerCopy=await readPdf(ownerSigningPath,ownerHeaders);
+  assert.notDeepEqual(ownerCopy,clientCopy);
+  const ownerSign={...draw,name:"Fictional Owner",csrf:await signingCsrf(ownerSigningPath,"sign")};
+  assert.equal((await signingPost(ownerSigningPath,ownerHeaders,ownerSign)).status,200);
+  const final=db.prepare("SELECT * FROM journey_sandbox_copyright_signing").get();
+  assert.equal(JSON.parse(final.owner_signature).copySha256,fixture(ownerCopy));
+  assert.ok(final.countersign_delivered_at);
+  assert.equal(final.asana_completed,1);
+  const filed=db.prepare("SELECT * FROM journey_agreement_evidence WHERE agreement_kind='section_4'").get();
+  const finalCopy=await readPdf(ownerSigningPath,ownerHeaders);
+  assert.equal(finalCopy.subarray(0,5).toString(),"%PDF-");
+  assert.equal(filed.document_sha256,fixture(finalCopy));
+  assert.equal(filed.private_document_ref,final.final_ref);
+  assert.match(await (await getSigning(ownerSigningPath)).text(),/Both signatures are saved/);
+  delete env.JOURNEY_PRIVATE_AGREEMENTS;
+}
+delete env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING;
 
 const paidInvoice = providerInvoice;
 providerInvoice = { ...paypalBase, status: "SCHEDULED", amount: usd("915.00"), detail: { ...paidInvoice.detail, invoice_date: "2026-12-06" } };
