@@ -19,6 +19,14 @@ export function requiredPrepaidHours({ pages = 0, corporate = false, advanced = 
   return hours * (extraEcommerce || corporateKit ? 2 : 1);
 }
 
+// Launch gate: keep disabled until production verification is complete.
+export const SPARKLE_PROMOTION_ACTIVE = false;
+
+export function sparkleSavings({ upfront, packages = 0, designs = 0, addons = 0, customizations = 0, website = false, branding = false, corporate = false, gross = 0 }) {
+  const eligible = packages >= 2 || (designs >= 2 && addons >= 3 && customizations >= 1) || (website && branding) || (corporate && gross > 200000);
+  return { eligible, discount: SPARKLE_PROMOTION_ACTIVE && eligible ? Math.round(upfront * 0.35) : 0 };
+}
+
 const percent = (n, p) => Math.floor((n * p + 50) / 100);
 const isInt = (n) => Number.isSafeInteger(n);
 
@@ -59,6 +67,7 @@ export function calculateServiceCart(items, options = {}) {
   const lines = [];
   let packages = 0, standaloneUnits = 0, hasCorporate = false, kits = 0;
   let websitePages = 0, hasWebsite = false, customizations = 0, hasStandaloneKit = false;
+  let ecommerceSites = 0, websiteCount = 0, corporateKit = false, advanced = false;
   for (const item of items) {
     const { id, name, type, quantity, baseCents, addonCents = 0, hours = 0,
       isPackage = false, isCorporate = false, addons = [], isBrandingKit = false } = item;
@@ -100,6 +109,12 @@ export function calculateServiceCart(items, options = {}) {
         websitePages += (pageMinimum + extraPages) * quantity;
       }
     }
+    if (!isPackage) {
+      ecommerceSites += item.isEcommerce ? quantity : 0;
+      websiteCount += (["single", "standard", "complex", "website", "corporate"].includes(type) || item.isEcommerce) ? quantity : 0;
+      corporateKit ||= item.isCorporateKit === true;
+      advanced ||= item.isAdvanced === true;
+    }
     hasCorporate ||= corporate;
     lines.push({ id, name, type, quantity, base, addons: addonsTotal,
       labor: 0, rawLabor: 0, isPackage: !!isPackage, isCorporate: corporate,
@@ -117,7 +132,7 @@ export function calculateServiceCart(items, options = {}) {
     else if (standaloneUnits > 1 || customizations > 0) floorHours = 6;
     else floorHours = 2;
   }
-  const prepaidHours = requiredPrepaidHours({ pages: websitePages, corporate: hasCorporate && standaloneUnits > 0 });
+  const prepaidHours = requiredPrepaidHours({ pages: websitePages, corporate: hasCorporate && standaloneUnits > 0, ecommerce: ecommerceSites > 0, multiSite: websiteCount > 1, extraEcommerce: ecommerceSites > 0 && websiteCount > 1, corporateKit: corporateKit && websiteCount > 0, advanced });
   const totalLabor = Math.max(floorHours, prepaidHours) * HOURLY_CENTS;
   const baseAndAddons = lines.reduce((n, l) => n + l.base + l.addons, 0);
   const brandingFee = kits * BRANDING_DEPOSIT_CENTS;
@@ -156,6 +171,9 @@ export function toCartLine(service, addons = [], quantity = 1) {
     hours: service.effortHours,
     isPackage: !!service.isPackage,
     isCorporate: !!service.isCorporate,
+    isEcommerce: service.isEcommerce === true,
+    isCorporateKit: service.isCorporateKit === true,
+    isAdvanced: service.isAdvanced === true,
     isBrandingKit: service.type === "branding" || !!service.isBrandingKit,
     addons: addons.map((a) => ({
       id: a.id,
