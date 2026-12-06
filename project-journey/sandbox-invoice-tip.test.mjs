@@ -32,6 +32,7 @@ for (const filename of [
   "0012_sandbox_copyright_approvals",
   "0013_sandbox_copyright_approval_versions",
   "0014_sandbox_copyright_signing",
+  "0015_sandbox_project_closeout",
 ]) {
   db.exec(
     readFileSync(
@@ -145,8 +146,10 @@ const paidNoticeId = "15cf4c16-8094-4fd7-ad55-db07364c9191";
 const clientEmail = "fictional-client@example.test";
 const inviteId = "71111111-0111-4111-8111-111111111111";
 const ownerNoticeId = "72222222-0222-4222-8222-222222222222";
+const deliveryNoticeId = "73333333-0333-4333-8333-333333333333";
 const signingNotices = [];
-let countersignTask;
+let countersignTask, deliveryTask;
+const completedTasks=[];
 globalThis.fetch = async (url, options) => {
   const path = new URL(url);
   if (path.origin === issuer)
@@ -156,6 +159,10 @@ globalThis.fetch = async (url, options) => {
   outbound.push([path.host, path.pathname, options?.method ?? "GET"]);
   if (path.host === "api.resend.com") {
     const notice = JSON.parse(options.body);
+    if (notice.subject==="[SANDBOX TEST] Project delivery ready — "+po){
+      signingNotices.push(notice);
+      return Response.json({id:deliveryNoticeId});
+    }
     if (notice.subject.includes("copyright agreement")) {
       signingNotices.push(notice);
       return Response.json({id:notice.to[0]===clientEmail?inviteId:ownerNoticeId});
@@ -170,9 +177,11 @@ globalThis.fetch = async (url, options) => {
   }
   if (path.host === "app.asana.com") {
     const method = options?.method ?? "GET";
-    if(path.pathname==="/api/1.0/tasks/1010"&&method==="PUT"){
+    if(method==="PUT"&&["1010","2020",asaReview,asaParent].some(gid=>path.pathname==="/api/1.0/tasks/"+gid)){
       assert.deepEqual(JSON.parse(options.body),{data:{completed:true}});
-      return Response.json({data:{gid:"1010",completed:true}});
+      const gid=path.pathname.split("/").at(-1);
+      completedTasks.push(gid);
+      return Response.json({data:{gid,completed:true}});
     }
     if (path.pathname === "/api/1.0/tasks" && method === "POST") {
       parentPosts++;
@@ -191,6 +200,11 @@ globalThis.fetch = async (url, options) => {
         countersignTask={gid:"1010",...data,assignee:{gid:"987"}};
         return Response.json({data:countersignTask});
       }
+      if(data.name==="[SANDBOX TEST] Confirm project delivery | "+po){
+        assert.equal(data.assignee,"987");
+        deliveryTask={gid:"2020",...data,assignee:{gid:"987"}};
+        return Response.json({data:deliveryTask});
+      }
       reviewPosts++;
       assert.equal(data.name, "[SANDBOX TEST] Review copyright transfer | " + po);
       assert.ok(data.notes.includes(iid) && data.notes.includes(copyright));
@@ -198,7 +212,7 @@ globalThis.fetch = async (url, options) => {
       reviewTask = { gid: asaReview, ...data, assignee: { gid: data.assignee } };
       throw Error("Asana accepted the task but the response was lost");
     }
-    return Response.json({ data: [reviewTask,countersignTask].filter(Boolean) });
+    return Response.json({ data: [reviewTask,countersignTask,deliveryTask].filter(Boolean) });
   }
   assert.equal(path.host, "api-m.sandbox.paypal.com");
   if (path.pathname === "/v1/oauth2/token")
@@ -594,6 +608,50 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal(filed.document_sha256,fixture(finalCopy));
   assert.equal(filed.private_document_ref,final.final_ref);
   assert.match(await (await getSigning(ownerSigningPath)).text(),/Both signatures are saved/);
+  assert.equal((await getSigning(clientPath+"&format=delivery",clientHeaders)).status,404);
+  const releaseCsrf=await signingCsrf(ownerSigningPath,"release");
+  const releaseAction={action:"release",csrf:releaseCsrf};
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,releaseAction)).status,200);
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,releaseAction)).status,200);
+  assert.equal(signingNotices.length,3);
+  assert.deepEqual(signingNotices[2].to,[clientEmail]);
+  assert.equal(db.prepare("SELECT stage FROM journey_orders WHERE id=1").get().stage,"delivery");
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,{action:"confirm-delivery",csrf:releaseCsrf})).status,409);
+  assert.equal((await deliveredSigningNotice(deliveryNoticeId,clientEmail,signingNotices[2].subject,"msg_fictionalDeliveryNotice")).status,200);
+  const delivered=await getSigning(clientPath+"&format=delivery",clientHeaders);
+  assert.equal(delivered.status,200);
+  assert.equal(delivered.headers.get("Content-Type"),"application/zip");
+  const archive=Buffer.from(await delivered.arrayBuffer());
+  const entries=new Map();
+  for(let offset=0;archive.readUInt32LE(offset)===0x04034b50;){
+    const size=archive.readUInt32LE(offset+18);
+    const nameLength=archive.readUInt16LE(offset+26);
+    const name=archive.toString("ascii",offset+30,offset+30+nameLength);
+    offset+=30+nameLength;
+    entries.set(name,archive.subarray(offset,offset+size));
+    offset+=size;
+  }
+  assert.deepEqual(entries.get("signed-copyright-agreement.pdf"),finalCopy);
+  const manifest=JSON.parse(entries.get("manifest.json"));
+  assert.equal(manifest.purchaseOrder,po);
+  for(const file of manifest.files)assert.equal(file.sha256,fixture(entries.get(file.name)));
+  assert.equal((await signingPost(ownerSigningPath,clientHeaders,{action:"confirm-delivery",csrf:clientCsrf})).status,403);
+  const confirmCsrf=await signingCsrf(ownerSigningPath,"confirm-delivery");
+  const confirmAction={action:"confirm-delivery",csrf:confirmCsrf};
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,confirmAction)).status,200);
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,confirmAction)).status,200);
+  assert.equal(db.prepare("SELECT stage FROM journey_orders WHERE id=1").get().stage,"completed");
+  assert.deepEqual(completedTasks,["1010",asaReview,"2020",asaParent]);
+  assert.equal(db.prepare("SELECT archive_sha256 FROM journey_sandbox_project_closeout").get().archive_sha256,fixture(archive));
+  assert.match(await (await getSigning(ownerSigningPath)).text(),/project and Asana closeout are complete/);
+  const tracker=await request("/__private/project-tracking/lookup",{
+    method:"POST",headers:ownerHeaders,body:JSON.stringify({purchaseOrder:po})});
+  assert.equal((await tracker.json()).stage,"completed");
+  assert.equal((await request(payPath,{
+    method:"POST",headers:ownerHeaders,body:JSON.stringify({action:"publish",csrf})
+  })).status,409);
+  // The following PayPal test isolates scheduled invoice behavior from closeout.
+  db.prepare("UPDATE journey_orders SET stage='invoice' WHERE id=1").run();
   delete env.JOURNEY_PRIVATE_AGREEMENTS;
 }
 delete env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING;

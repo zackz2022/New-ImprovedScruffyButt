@@ -83,7 +83,8 @@ function bindSigningPage(action, csrf) {
   });
 }
 
-export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, action, state, invitationDelivered, ownerNoticeDelivered}) {
+export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, action, state, invitationDelivered, ownerNoticeDelivered,
+  deliveryAvailable, deliveryNotified, deliveryConfirmed, deliveryAsanaCompleted}) {
   const owner = role === "owner";
   const showSignature = action === "sign";
   const route = owner ? "copyright-countersign" : "copyright-sign";
@@ -100,13 +101,19 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
   };
   const label = {
     invite:"Send sandbox signing invitation", sign:owner?"Save countersignature":"Save client signature",
-    notify:"Retry countersign notifications", file:"Retry filing and Asana update"
+    notify:"Retry countersign notifications", file:"Retry filing and Asana update",
+    release:"Release sandbox delivery package", "confirm-delivery":deliveryConfirmed?"Retry Asana closeout":"Confirm delivery and complete project"
   };
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sandbox copyright signing</title>
     <style>body{max-width:46rem;margin:2rem auto;padding:0 1rem;background:#18121b;color:#fff;font:1rem/1.6 system-ui,sans-serif}a{color:#ffb8df}canvas{background:white;width:100%;aspect-ratio:32/9;display:block;touch-action:none}button,input{font:inherit}button{min-height:44px;margin:.5rem 0}fieldset{min-width:0}input[type=text]{display:block;max-width:100%;padding:.3rem}</style>
     </head><body><main><h1>Copyright Transfer Agreement</h1><p>Sandbox · ${purchaseOrder}</p>
     <p>${statuses[state]}</p><p><a href="${url}&amp;format=copy" target="_blank" rel="noopener">Open PDF signing copy</a></p>
+    ${deliveryAvailable ? `<h2>Project delivery</h2><p><a href="${url}&amp;format=delivery">Download sandbox delivery ZIP</a></p>` : ""}
+    ${owner && deliveryAvailable && !deliveryNotified ? "<p>Resend accepted the delivery notice. Waiting for delivery confirmation.</p>" : ""}
+    ${owner && deliveryNotified && !deliveryConfirmed ? "<p>Resend confirmed the email arrived. Confirm delivery after you verify the package was received.</p>" : ""}
+    ${deliveryConfirmed ? (deliveryAsanaCompleted ? "<p>Delivery confirmed. The project and Asana closeout are complete.</p>" :
+      "<p>Delivery confirmed. The Asana closeout is pending.</p>") : ""}
     ${owner && state === "clientSigned" ? '<p>Saving your signature also files the completed PDF.</p>'+
       (ownerNoticeDelivered ? '<p>Resend confirmed delivery of the countersign notice.</p>' : "") : ""}
     ${showSignature ? `<form><fieldset><legend>Hand-drawn signature</legend>
