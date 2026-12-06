@@ -3,6 +3,7 @@ import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import zip from "./vendor/zip-core.worker.mjs";
+import { openSandboxDeliveryArchive } from "./sandbox-delivery-archive.mjs";
 import worker from "./sandbox-tracking-preview.mjs";
 
 const origin = "https://journey-sandbox.scruffybuttdigitaldesigns.com",
@@ -579,7 +580,9 @@ assert.equal((await signingPost(clientPath,ownerHeaders,draw)).status,403);
 // The real pinned artwork is kept in private R2. Supply a local copy to rehearse the full PDF cycle.
 if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   const template=readFileSync(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE);
-  const files=new Map([["sandbox/templates/copyright-transfer-c23a2a52.pdf",template]]);
+  const zipEngine=readFileSync(new URL("./vendor/zip-core.worker.mjs",import.meta.url));
+  const files=new Map([["sandbox/templates/copyright-transfer-c23a2a52.pdf",template],
+    ["sandbox/templates/zip-core-2.8.15-a4ead19d.mjs",zipEngine]]);
   env.JOURNEY_PRIVATE_AGREEMENTS={
     get:async key=>{
       const bytes=files.get(key);
@@ -637,6 +640,16 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal(delivered.status,200);
   assert.equal(delivered.headers.get("Content-Type"),"application/zip");
   const archive=Buffer.from(await delivered.arrayBuffer());
+  const unlockPage=await (await getSigning(clientPath,clientHeaders)).text();
+  assert.match(unlockPage,/Unlock files in browser/);
+  assert.match(unlockPage,/format=delivery-engine/);
+  const engine=await getSigning(clientPath+"&format=delivery-engine",clientHeaders);
+  assert.equal(engine.status,200);
+  assert.deepEqual(Buffer.from(await engine.arrayBuffer()),zipEngine);
+  assert.equal((await getSigning(ownerSigningPath+"&format=delivery-engine",ownerSigningHeaders)).status,404);
+  const opened=await openSandboxDeliveryArchive(zip,archive,po,po);
+  await assert.rejects(openSandboxDeliveryArchive(zip,archive,"wrong-password",po),/password/i);
+  await assert.rejects(openSandboxDeliveryArchive(zip,archive,po,"SBDD-2026-0000099"),/manifest/i);
   const reader=new zip.ZipReader(new zip.Uint8ArrayReader(archive),{useWebWorkers:false});
   const zipFiles=await reader.getEntries();
   assert.ok(zipFiles.every(file=>file.encrypted));
@@ -651,6 +664,8 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal(deliveryTask,undefined);
   const downloadCsrf=await signingCsrf(clientPath,"verify-download",clientHeaders);
   const receipt=entries.get("download-receipt.txt").toString().trim();
+  assert.equal(opened.receipt,receipt);
+  assert.deepEqual(Buffer.from(opened.files[0].file),finalCopy);
   assert.equal((await signingPost(clientPath,clientHeaders,{action:"verify-download",csrf:downloadCsrf,receipt:"bad"})).status,400);
   assert.equal((await signingPost(clientPath,clientHeaders,{action:"verify-download",csrf:downloadCsrf,receipt})).status,200);
   assert.equal(db.prepare("SELECT receipt_sha256 FROM journey_sandbox_delivery_download_evidence").get().receipt_sha256,fixture(receipt));

@@ -2862,6 +2862,14 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   const scope="copyright-signing:"+role+":"+po+":"+draftHash;
   const format=url.searchParams.get("format");
   if(format!==null){
+    if(request.method==="GET"&&format==="delivery-engine"&&!owner&&deliveryAccess&&transfer?.archive_sha256===closeout.archive_sha256){
+      const asset=await env.JOURNEY_PRIVATE_AGREEMENTS?.get("sandbox/templates/zip-core-2.8.15-a4ead19d.mjs");
+      if(!asset||asset.size>70000)return invalid(503,request,env);
+      const bytes=await asset.arrayBuffer();
+      const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
+      if(digest!=="a4ead19d6c11c6013a6f8f19d8a8091bb0b1fe86a1d82fca2f9502f4af8d4aeb")return invalid(503,request,env);
+      return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/javascript; charset=utf-8"}});
+    }
     if(request.method==="GET"&&owner&&finance&&["paid-invoice","receipt"].includes(format)){
       if(finance.invoice_id!==draft.invoiceId||finance.evidence_sha256!==draft.paymentEvidenceSha256)
         return invalid(409,request,env);
@@ -2978,7 +2986,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
     deliveryConfirmed:!!closeout?.confirmed_at,deliveryAsanaCompleted:!!closeout?.asana_completed,
     invitationDelivered:!!row?.invite_delivered_at,ownerNoticeDelivered:!!row?.countersign_delivered_at}),{headers:{
     ...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
-    "Content-Security-Policy":"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; frame-ancestors 'none'"
+    "Content-Security-Policy":"default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"' 'self'; form-action 'none'; frame-ancestors 'none'"
   }});
 }
 

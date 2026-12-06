@@ -1,6 +1,8 @@
+import { openSandboxDeliveryArchive } from "./sandbox-delivery-archive.mjs";
+
 function bindSigningPage(action, csrf) {
   const button = document.querySelector("[data-submit]");
-  const status = document.querySelector("[role=status]");
+  const status = document.querySelector("[data-action-status]");
   const canvas = document.querySelector("canvas");
   const strokes = [];
   let activePointer = null;
@@ -63,7 +65,7 @@ function bindSigningPage(action, csrf) {
       body.strokes = strokes;
     }
     if(action === "verify-download") {
-      const form = document.querySelector("form");
+      const form = document.querySelector("[data-receipt-form]");
       if(!form.reportValidity())return;
       body.receipt=form.elements["receipt"].value.trim();
     }
@@ -85,6 +87,48 @@ function bindSigningPage(action, csrf) {
     } finally {
       button.disabled = false;
     }
+  });
+}
+
+function bindDeliveryUnlock(zip,openArchive,purchaseOrder,archiveUrl){
+  const form=document.querySelector("[data-unlock-form]");
+  const downloadList=document.querySelector("[data-unlocked-files]");
+  const status=document.querySelector("[data-unlock-status]");
+  const receipt=document.querySelector('input[name="receipt"]');
+  const button=form.querySelector("button");
+  let objectUrls=[];
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const password=form.querySelector("[data-archive-password]").value.trim();
+    button.disabled=true;
+    status.textContent="Opening the protected package…";
+    try{
+      const response=await fetch(archiveUrl,{credentials:"same-origin",redirect:"error"});
+      if(!response.ok||response.headers.get("Content-Type")!=="application/zip"){
+        status.textContent="The delivery ZIP could not be loaded. Refresh the page and sign in again.";
+        return;
+      }
+      const opened=await openArchive(zip,new Uint8Array(await response.arrayBuffer()),password,purchaseOrder);
+      for(const url of objectUrls)URL.revokeObjectURL(url);
+      objectUrls=[];
+      downloadList.replaceChildren();
+      for(const {name,type,file} of opened.files){
+        const item=document.createElement("li");
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(new Blob([file],{type}));
+        objectUrls.push(link.href);
+        link.download=name.split("/").at(-1);
+        link.textContent="Download "+link.download;
+        item.append(link);
+        downloadList.append(item);
+      }
+      if(receipt)receipt.value=opened.receipt;
+      form.reset();
+      status.textContent=receipt?"Package unlocked. Download the files, then click Verify opened delivery ZIP.":
+        "Package unlocked. Your files are ready to download.";
+    }catch{
+      status.textContent="The package could not be opened. Check the full purchase order number and try again.";
+    }finally{button.disabled=false;}
   });
 }
 
@@ -116,8 +160,16 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
     </head><body><main><h1>Copyright Transfer Agreement</h1><p>Sandbox · ${purchaseOrder}</p>
     <p>${statuses[state]}</p><p><a href="${url}&amp;format=copy" target="_blank" rel="noopener">Open PDF signing copy</a></p>
     ${deliveryAvailable ? `<h2>Project delivery</h2><p><a href="${url}&amp;format=delivery">Download encrypted sandbox delivery ZIP</a></p>` : ""}
-    ${action === "verify-download" ? `<p>Unlock the ZIP with your purchase order number. Open download-receipt.txt and enter the code below.</p>
-      <form><label>Download receipt code<input name="receipt" type="text" required maxlength="43" autocomplete="off" spellcheck="false"></label></form>` : ""}
+    ${!owner&&deliveryAvailable ? `<form data-unlock-form><label>Purchase order number
+      <input data-archive-password type="password" required maxlength="17" autocomplete="off"></label>
+      <button>Unlock files in browser</button></form>
+      <p data-unlock-status role="status"></p><ul data-unlocked-files></ul>
+      <script type="module" nonce="${nonce}">
+        import zip from ${JSON.stringify(url+"&format=delivery-engine")};
+        (${bindDeliveryUnlock})(zip,(${openSandboxDeliveryArchive}),${JSON.stringify(purchaseOrder)},${JSON.stringify(url+"&format=delivery")});
+      </script>` : ""}
+    ${action === "verify-download" ? `<p>The receipt code fills in after unlocking here. If you opened the ZIP on your computer, use the code from download-receipt.txt.</p>
+      <form data-receipt-form><label>Download receipt code<input name="receipt" type="text" required maxlength="43" autocomplete="off" spellcheck="false"></label></form>` : ""}
     ${owner && deliveryAvailable && !deliveryNotified ? "<p>Resend accepted the delivery notice. Waiting for delivery confirmation.</p>" : ""}
     ${owner && deliveryNotified && !downloadVerified ? (downloadServed?
       "<p>The ZIP was sent to the client’s browser. Waiting for proof it was opened.</p>":
@@ -136,6 +188,6 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
       <button type="button" data-clear>Clear drawing</button>
       <p>The signing date is added automatically when you save.</p></fieldset></form>` : ""}
     ${action ? `<button type="button" data-submit ${showSignature ? "disabled" : ""}>${label[action]}</button>
-      <p role="status"></p><script nonce="${nonce}">(${bindSigningPage})(${JSON.stringify(action)},${JSON.stringify(csrf)});</script>` : ""}
+      <p data-action-status role="status"></p><script nonce="${nonce}">(${bindSigningPage})(${JSON.stringify(action)},${JSON.stringify(csrf)});</script>` : ""}
     </main></body></html>`;
 }
