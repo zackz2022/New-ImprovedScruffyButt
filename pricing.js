@@ -104,7 +104,7 @@ export function calculateServiceCart(items, options = {}) {
   if (standaloneUnits) {
     if (hasCorporate) floorHours = 48;
     else if (hasWebsite) floorHours =
-      websitePages > 3 || standaloneUnits > 1 || customizations > 0 ? 48 : 24;
+      websitePages >= 3 || standaloneUnits > 1 || customizations > 0 ? 48 : 24;
     else if (standaloneUnits >= 7 || packages || hasStandaloneKit) floorHours = 14;
     else if (standaloneUnits > 1 || customizations > 0) floorHours = 6;
     else floorHours = 2;
@@ -116,7 +116,7 @@ export function calculateServiceCart(items, options = {}) {
   const quote = computePaymentBreakdown({
     subtotal: baseAndAddons, labor: totalLabor, brandingFee,
     corporate: hasCorporate && totalLabor > 0,
-    qualifyingScope: standaloneUnits > 1 || customizations > 0 || websitePages > 3,
+    qualifyingScope: standaloneUnits > 1 || customizations > 0 || websitePages >= 3,
     businessPartner: options.businessPartnerVerified === true
   });
   const payments = [];
@@ -255,12 +255,12 @@ const quoteServices = {
     ["Corporate event branding", 500, 1000, 2000]
   ],
   Websites: [
-    ["Website development", 850, 1500, 3000]
+    ["Website development", 850, 2000, 3750]
   ]
 };
 
 const quoteExtras = [
-  ["Additional website page", 125],
+  ["Additional website page", 300],
   ["Professional logo", 150],
   ["Brand identity starter kit", 450],
   ["Custom inquiry form beyond included scope", 150],
@@ -269,10 +269,10 @@ const quoteExtras = [
   ["Shopping cart integration if not included", 350],
   ["Supported payment integration if not included", 250],
   ["Additional SEO work", 200],
-  ["Custom animation", 150],
+  ["Custom animation", 200],
   ["Blog setup", 175],
   ["Newsletter integration", 125],
-  ["Additional revision round", 75]
+  ["Additional revision round", 50]
 ];
 
 const quoteTiers = ["Essential", "Signature", "Luxe"];
@@ -309,7 +309,7 @@ for (const [group, rows] of Object.entries(quoteServices)) {
         price: prices[tierIndex],
         corporate: name.startsWith("Corporate"),
         kit: kits.has(name),
-        websitePages: website ? 1 : 0,
+        websitePages: website ? [1, 3, 5][tierIndex] : 0,
         extendedWebsite: website && tierIndex > 0
       });
     });
@@ -375,7 +375,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   let hours = 0, laborTier = "flat-package";
   if (serviceUnits > 0) {
     if (corporate) { hours = 48; laborTier = "corporate"; }
-    else if (hasStandaloneWebsite && (websitePages > 3 || customizationUnits > 0 || serviceUnits > 1)) {
+    else if (hasStandaloneWebsite && (websitePages >= 3 || customizationUnits > 0 || serviceUnits > 1)) {
       hours = 48; laborTier = "customized-website";
     } else if (hasStandaloneWebsite) { hours = 24; laborTier = "simple-website"; }
     else if (serviceUnits >= 7 || hasPackage || hasStandaloneKit) { hours = 14; laborTier = "large-combination"; }
@@ -387,7 +387,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   const brandingFee = kitCount * BRANDING_DEPOSIT_CENTS;
   const quote = computePaymentBreakdown({
     subtotal, labor, brandingFee, corporate: corporate && labor > 0,
-    qualifyingScope: serviceUnits > 1 || customizationUnits > 0 || websitePages > 3,
+    qualifyingScope: serviceUnits > 1 || customizationUnits > 0 || websitePages >= 3,
     businessPartner
   });
   return {
