@@ -33,32 +33,21 @@ const isInt = (n) => Number.isSafeInteger(n);
 // One payment breakdown for the quotation tool and the sandbox checkout.
 // All amounts are cents. A signed-up partner must be verified before a backend
 // checkout can pass businessPartner=true; a client-supplied flag is not proof.
-function computePaymentBreakdown({ subtotal, labor, brandingFee, corporate, qualifyingScope, businessPartner = false, prepaidHours = 0 }) {
+function computePaymentBreakdown({ subtotal, labor, brandingFee, corporate, businessPartner = false, prepaidHours = 0, promotionScope = {} }) {
   const prepaidLabor = prepaidHours * HOURLY_CENTS;
   labor = Math.max(labor, prepaidLabor);
   const grossTotal = subtotal + labor + brandingFee;
-  const laborDiscountEligible = labor > 0 &&
-    (corporate || (grossTotal >= 200000 && qualifyingScope));
   const upfrontLabor = prepaidHours ? prepaidLabor : corporate ? labor : Math.round(labor * 0.65);
-  const laborDiscount = laborDiscountEligible ? Math.round(upfrontLabor * 0.20) : 0;
-  const partnerDiscount = businessPartner && !corporate
-    ? Math.round((subtotal + labor) * 0.20) : 0;
-  const partnerWins = partnerDiscount > laborDiscount;
-  const discount = partnerWins ? partnerDiscount : laborDiscount;
-  const discountRule = partnerWins ? "registered-business-partner"
-    : laborDiscount ? "upfront-labor-only" : "none";
-  const netBase = partnerWins ? subtotal - Math.round(subtotal * 0.20) : subtotal;
-  const netLabor = partnerWins ? labor - Math.round(labor * 0.20) : labor;
-  const total = grossTotal - discount;
-  const calculatedInitial = Math.round(netBase * 0.35) +
-    (prepaidHours ? (partnerWins ? Math.round(prepaidLabor * 0.8) : prepaidLabor) : corporate ? netLabor : Math.round(netLabor * 0.65)) + brandingFee -
-    (partnerWins ? 0 : laborDiscount);
-  const dueNow = total <= FULL_PAYMENT_THRESHOLD
-    ? total : Math.min(total, calculatedInitial);
-  return {
-    grossTotal, total, discount, discountRule, laborDiscountEligible,
-    dueNow, balance: total - dueNow, deposit: Math.round(netBase * 0.35)
-  };
+  const deposit = Math.round(subtotal * 0.35);
+  const initial = grossTotal <= FULL_PAYMENT_THRESHOLD ? grossTotal : Math.min(grossTotal, deposit + upfrontLabor + brandingFee);
+  const promo = sparkleSavings({ ...promotionScope, upfront: initial, corporate, gross: grossTotal });
+  // Do not stack discounts or discount future labor. Preserve the verified partner benefit.
+  const partnerDiscount = businessPartner && !corporate ? Math.min(initial, Math.round((subtotal + labor) * 0.20)) : 0;
+  const discount = Math.max(promo.discount, partnerDiscount);
+  const discountRule = discount === 0 ? "none" : promo.discount >= partnerDiscount ? "sparkle-upfront" : "registered-business-partner";
+  return { grossTotal, total: grossTotal - discount, discount, discountRule,
+    laborDiscountEligible: promo.eligible, dueNow: initial - discount,
+    balance: grossTotal - initial, deposit };
 }
 
 export function calculateServiceCart(items, options = {}) {
@@ -141,6 +130,7 @@ export function calculateServiceCart(items, options = {}) {
     subtotal: baseAndAddons, labor: totalLabor, brandingFee, prepaidHours,
     corporate: hasCorporate && totalLabor > 0,
     qualifyingScope: standaloneUnits > 1 || customizations > 0 || websitePages >= 3,
+    promotionScope: { packages, website: hasWebsite, branding: kits > 0 },
     businessPartner: options.businessPartnerVerified === true
   });
   const payments = [];
@@ -374,6 +364,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
     throw new Error("Invalid website page count");
 
   let subtotal = 0, kitCount = 0, websitePages = 0, serviceUnits = 0, customizationUnits = 0;
+  let packageCount = 0;
   let corporate = projectType === "corporate", hasStandaloneWebsite = false, hasPackage = false, hasStandaloneKit = false;
   const seen = new Set();
   for (const item of items) {
@@ -387,6 +378,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
     kitCount += Number(Boolean(service.kit)) * quantity;
     corporate ||= Boolean(service.corporate);
     hasPackage ||= isPackage;
+    if (isPackage) packageCount += quantity;
     if (!isPackage) {
       serviceUnits += quantity;
       hasStandaloneKit ||= Boolean(service.kit);
@@ -416,6 +408,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   const quote = computePaymentBreakdown({
     subtotal, labor, brandingFee, prepaidHours, corporate: corporate && labor > 0,
     qualifyingScope: serviceUnits > 1 || customizationUnits > 0 || websitePages >= 3,
+    promotionScope: { packages: packageCount, website: hasStandaloneWebsite, branding: kitCount > 0 },
     businessPartner
   });
   return {
