@@ -20,7 +20,7 @@ CREATE TABLE journey_request_form_inputs(order_id INTEGER PRIMARY KEY,phone TEXT
 CREATE TABLE journey_agreement_drafts(order_id INTEGER,revision INTEGER,template_id TEXT,design_id TEXT,values_json TEXT,prepared_at TEXT,PRIMARY KEY(order_id,revision,template_id));
 CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER PRIMARY KEY,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
 CREATE TABLE journey_invoice_delivery_evidence(invoice_id TEXT PRIMARY KEY,order_id INTEGER,resend_email_id TEXT,sent_at TEXT,delivered_at TEXT,resend_event_id TEXT,sandbox_payer_url TEXT);
-CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,happened_at TEXT);
+CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,provider_id TEXT,happened_at TEXT);
 `);
 for (const filename of [
   "0003_native_provider_events",
@@ -313,7 +313,7 @@ providerInvoice = {
         type: "PAYPAL",
         payment_id: "CHECKOUT1234",
         amount: usd("960.75"),
-        date: dt(20),
+        date: dt(8 * 60 * 60),
       },
     ],
   },
@@ -342,6 +342,16 @@ assert.deepEqual(await gateStatus(), {
   reason: "available",
   purchaseOrder: po,
 });
+const sealed=db.prepare("SELECT provider_id FROM journey_events WHERE event_type='sandbox-section-4-evidence-sealed'").get();
+assert.match(sealed.provider_id,/^[0-9a-f]{64}$/);
+const originalDelivery=db.prepare("SELECT resend_email_id FROM journey_invoice_delivery_evidence WHERE invoice_id=?").get(iid);
+db.prepare("UPDATE journey_invoice_delivery_evidence SET resend_email_id=? WHERE invoice_id=?")
+  .run("613a7cf3-5dd0-4af6-8266-e9234779a20c",iid);
+assert.equal((await gateStatus()).reason,"evidence-review");
+assert.equal((await verify()).status,"payment-verified");
+assert.equal((await gateStatus()).reason,"evidence-review");
+db.prepare("UPDATE journey_invoice_delivery_evidence SET resend_email_id=? WHERE invoice_id=?")
+  .run(originalDelivery.resend_email_id,iid);
 assert.equal(
   db.prepare("SELECT asana_task_gid FROM journey_orders").get().asana_task_gid,
   null,

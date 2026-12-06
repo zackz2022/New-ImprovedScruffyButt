@@ -801,7 +801,7 @@ async function sandboxApprovalFixture(env,delivery=false) {
   const name=delivery?invoiceDeliveryFixtureName:"Fictional Project Journey test";
   return order?.client_email===sandboxFixtureEmail&&order.client_name===name?order:null;
 }
-async function sandboxSection4Status(env,po) {
+async function sandboxSection4Status(env,po,freshProof) {
   if(!env.JOURNEY_DB||env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||
      env.JOURNEY_ENABLE_INTAKE!=="false"||env.JOURNEY_ENABLE_OUTBOUND!=="false"||
      env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||!po)
@@ -810,15 +810,15 @@ async function sandboxSection4Status(env,po) {
   if(order?.purchase_order!==po)return {available:false,reason:"unavailable"};
   const db=env.JOURNEY_DB;
   const invoice=await db.prepare(
-    "SELECT invoice_id,revision,expected_cents,settled_at,verified_tip_cents FROM journey_payment_invoices "+
+    "SELECT invoice_id,revision,expected_cents,settled_at,verified_tip_cents,transaction_refs FROM journey_payment_invoices "+
     "WHERE order_id=? AND purchase_order=? AND phase='final' ORDER BY revision DESC LIMIT 1"
   ).bind(order.id,po).first();
   if(!invoice?.settled_at)return {available:false,reason:"awaiting-payment"};
   const delivery=await db.prepare(
-    "SELECT d.sent_at,d.delivered_at FROM journey_invoice_delivery_evidence d "+
+    "SELECT d.resend_email_id,d.resend_event_id FROM journey_invoice_delivery_evidence d "+
     "JOIN journey_provider_events e ON e.event_id=d.resend_event_id AND e.order_id=d.order_id "+
     "WHERE d.invoice_id=? AND d.order_id=? AND e.provider='resend' "+
-    "AND e.event_type=? AND e.outcome='verified'"
+    "AND e.event_type=? AND e.outcome='verified' AND d.delivered_at IS NOT NULL"
   ).bind(invoice.invoice_id,order.id,sandboxInvoiceDeliveredEvent).first();
   if(!delivery)return {available:false,reason:"awaiting-delivery"};
   const hold=await db.prepare(
@@ -828,21 +828,40 @@ async function sandboxSection4Status(env,po) {
   ).bind(order.id,order.id,invoice.invoice_id).first();
   if(hold)return {available:false,reason:"payment-review"};
   const {results:payments}=await db.prepare(
-    "SELECT received_at,amount_cents FROM journey_verified_payment_ledger WHERE order_id=? "+
-    "AND invoice_id=? AND provider='paypal' AND currency='USD'"
+    "SELECT transaction_id,amount_cents FROM journey_verified_payment_ledger WHERE order_id=? "+
+    "AND invoice_id=? AND provider='paypal' AND currency='USD' AND verification_source='paypal-invoice-verified' "+
+    "ORDER BY transaction_id"
   ).bind(order.id,invoice.invoice_id).all();
   const gross=payments.reduce((total,payment)=>total+payment.amount_cents,0);
-  if(gross-invoice.verified_tip_cents!==invoice.expected_cents)
+  if(!payments.length||gross-invoice.verified_tip_cents!==invoice.expected_cents)
     return {available:false,reason:"awaiting-payment"};
-  const sent=Date.parse(delivery.sent_at),delivered=Date.parse(delivery.delivered_at);
-  const verified=Date.parse(invoice.settled_at);
-  // A date without a time is only adequate when delivery was on an earlier day.
-  // Using the start of that day as a lower bound never invents a payment time.
-  if(!Number.isFinite(sent)||!Number.isFinite(delivered)||!Number.isFinite(verified)||
-     sent>delivered||payments.some(payment=>{
-       const paid=Date.parse(payment.received_at);
-       return !Number.isFinite(paid)||delivered>=paid||verified<paid;
-     }))return {available:false,reason:"delivery-order-unverified"};
+  const transactionIds=payments.map(payment=>payment.transaction_id);
+  let registered;
+  try{registered=JSON.parse(invoice.transaction_refs||"null");}catch{}
+  if(!Array.isArray(registered)||JSON.stringify(registered.sort())!==JSON.stringify(transactionIds))
+    return {available:false,reason:"payment-review"};
+
+  // Seal the independently authenticated provider evidence, without relying on clocks shared by providers.
+  const digest=await sha(JSON.stringify([
+    "sandbox-section-4-evidence-v1",po,invoice.revision,invoice.invoice_id,"USD",
+    invoice.expected_cents,invoice.verified_tip_cents,delivery.resend_email_id,delivery.resend_event_id,
+    payments.map(payment=>[payment.transaction_id,payment.amount_cents])
+  ]));
+  const evidenceId="sandbox-section-4-evidence-v1-"+invoice.invoice_id;
+  if(freshProof){
+    const amounts=new Map(freshProof.entries.map(entry=>[entry.transactionId,entry.amountCents]));
+    if(freshProof.invoiceId!==invoice.invoice_id||freshProof.purchaseOrder!==po||
+       freshProof.tipCents!==invoice.verified_tip_cents||amounts.size!==payments.length||
+       payments.some(payment=>amounts.get(payment.transaction_id)!==payment.amount_cents))
+      return {available:false,reason:"payment-review"};
+    await db.prepare(
+      "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,provider_id,happened_at) "+
+      "VALUES (?,?,'sandbox-section-4-evidence-sealed',?,?)"
+    ).bind(evidenceId,order.id,digest,new Date().toISOString()).run();
+  }
+  const evidence=await db.prepare("SELECT provider_id FROM journey_events WHERE event_id=? AND order_id=? AND event_type='sandbox-section-4-evidence-sealed'")
+    .bind(evidenceId,order.id).first();
+  if(evidence?.provider_id!==digest)return {available:false,reason:"evidence-review"};
   return {available:true,reason:"available",invoice};
 }
 
@@ -1368,10 +1387,10 @@ async function ownerSandboxPayPalTest(request,env,url) {
     const verifiedAt=new Date().toISOString();
     await db.batch(paymentSettlementStatements(db,payment,proof,verifiedAt));
   }
-  if(deliveryRun&&env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_ASANA_HANDOFF==="true"){
+  if(deliveryRun){
     try{
-      const release=await sandboxSection4Status(env,po);
-      if(release.available&&release.invoice.invoice_id===payment.invoice_id)
+      const release=await sandboxSection4Status(env,po,proof);
+      if(env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_ASANA_HANDOFF==="true"&&release.available)
         await syncSandboxCopyrightReviewToAsana(env,order,release.invoice);
     }catch { /* Keep settlement intact so owner verification can reconcile the handoff later. */ }
   }
