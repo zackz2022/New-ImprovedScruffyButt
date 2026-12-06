@@ -23,10 +23,10 @@
     },
     {
       "id": "svc-corporate",
-      "name": "Corporate Website",
+      "name": "Standard Corporate Website",
       "type": "corporate",
-      "baseCents": 175000,
-      "effortHours": 72,
+      "baseCents": 750000,
+      "effortHours": 48,
       "isPackage": false,
       "isCorporate": true,
       "sortOrder": 3
@@ -80,6 +80,40 @@
       "isPackage": false,
       "isCorporate": false,
       "sortOrder": 8
+    },
+    {
+      "id": "svc-ecommerce",
+      "name": "E-commerce Website",
+      "type": "corporate",
+      "baseCents": 500000,
+      "effortHours": 48,
+      "isPackage": false,
+      "isCorporate": false,
+      "sortOrder": 9,
+      "isEcommerce": true
+    },
+    {
+      "id": "svc-corporate-advanced",
+      "name": "Advanced Corporate Website",
+      "type": "corporate",
+      "baseCents": 1250000,
+      "effortHours": 48,
+      "isPackage": false,
+      "isCorporate": true,
+      "sortOrder": 10,
+      "isAdvanced": true
+    },
+    {
+      "id": "svc-enterprise",
+      "name": "Enterprise / Multi-site (starting price)",
+      "type": "corporate",
+      "baseCents": 2000000,
+      "effortHours": 48,
+      "isPackage": false,
+      "isCorporate": true,
+      "sortOrder": 11,
+      "isAdvanced": true,
+      "requiresReview": true
     }
   ],
   "addons": [
