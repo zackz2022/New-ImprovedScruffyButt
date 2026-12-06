@@ -1,6 +1,6 @@
 import catalog from "./catalog.json" with { type: "json" };
 import { priceCheckout } from "./pricing.js";
-import { reviewReasons, savePendingReview } from "./custom-orders/pricing-review.mjs";
+import { reviewReasons, savePendingReview, notifyPricingOwner } from "./custom-orders/pricing-review.mjs";
 
 const paypalBase = "https://api-m.sandbox.paypal.com";
 const money = cents => (cents / 100).toFixed(2);
@@ -282,6 +282,7 @@ export default {
         const review = await savePendingReview(env.PRICING_REVIEW_DB, {
           submissionKey: "checkout:" + body.request_id, clientEmail: email, calculated, reasons
         });
+        ctx.waitUntil(notifyPricingOwner(env, review.reviewId).catch(() => console.error("Pricing review notification pending")));
         // Fail closed until authenticated approval and customer confirmation are implemented.
         return reply({ reviewRequired: true, reviewId: review.reviewId, status: review.status,
           message: "Your cart is awaiting pricing review. No payment has been collected." }, 202);
