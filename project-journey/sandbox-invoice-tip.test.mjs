@@ -147,6 +147,16 @@ const payPath = "/__private/project-tracking/paypal-test?run=delivery",
   gate = "/__private/project-tracking/section-4-status?run=delivery";
 const gateStatus = async () =>
   (await request(gate, { headers: ownerHeaders })).json();
+for (const path of [
+  "/__private/project-tracking/",
+  "/__private/project-tracking/delivery/",
+  "/__private/project-tracking/sandbox-config.js",
+  "/__private/project-tracking/project-tracking.js",
+]) {
+  const page = await request(path, { headers: ownerHeaders });
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(await page.text(), /section[ _-]*(?:4|four)|sectionFour/i, path);
+}
 assert.equal((await gateStatus()).reason, "awaiting-payment");
 const { csrf } = await (
   await request(payPath, { headers: ownerHeaders })
