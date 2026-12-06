@@ -2485,7 +2485,9 @@ function sandboxCopyrightSigningEnabled(env){
   return env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING==="true"&&env.JOURNEY_ENABLE_PRIVATE_TEST==="true"&&
     env.JOURNEY_ENABLE_INTAKE==="false"&&env.JOURNEY_ENABLE_OUTBOUND==="false"&&
     env.JOURNEY_ENABLE_ASANA==="false"&&!!env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD&&
+    !!env.JOURNEY_SANDBOX_COPYRIGHT_OWNER_AUD&&
     env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD!==env.JOURNEY_ACCESS_AUD&&
+    env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD!==env.JOURNEY_SANDBOX_COPYRIGHT_OWNER_AUD&&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email||"")&&
     !!env.JOURNEY_ALLOWED_OWNER_EMAIL&&env.JOURNEY_ALLOWED_OWNER_EMAIL.toLowerCase()!==email.toLowerCase();
 }
@@ -2817,7 +2819,7 @@ async function sandboxCopyrightSigningRoute(request,env,url){
      po!==env.JOURNEY_SANDBOX_COPYRIGHT_PO)return invalid(404,request,env);
   const owner=url.pathname===copyrightOwnerPath;
   const authenticated=await validJourneyAccessJwt(request,env,
-    owner?env.JOURNEY_ACCESS_AUD:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD,
+    owner?env.JOURNEY_SANDBOX_COPYRIGHT_OWNER_AUD:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD,
     [owner?env.JOURNEY_ALLOWED_OWNER_EMAIL:env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL]);
   if(!authenticated){
     const message=owner?"Sign in with the primary owner account to open this sandbox signing page.":

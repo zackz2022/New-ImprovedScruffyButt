@@ -501,10 +501,16 @@ Object.assign(env,{
   JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING:"true",
   JOURNEY_SANDBOX_COPYRIGHT_PO:po,
   JOURNEY_SANDBOX_COPYRIGHT_CLIENT_AUD:"sandbox-client-signing",
+  JOURNEY_SANDBOX_COPYRIGHT_OWNER_AUD:"sandbox-owner-signing",
   JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL:clientEmail,
   JOURNEY_SECOND_OWNER_EMAIL:clientEmail,
 });
-const getSigning=(path,headers=ownerHeaders)=>request(path,{headers});
+const ownerSigningClaim=[encode({alg:"RS256",kid:"test-key"}),encode({
+  iss:issuer,aud:"sandbox-owner-signing",email,exp:Math.floor(now/1000)+240,
+})].join(".");
+const ownerSigningHeaders={...ownerHeaders,"Cf-Access-Jwt-Assertion":
+  ownerSigningClaim+"."+sign("RSA-SHA256",Buffer.from(ownerSigningClaim),privateKey).toString("base64url")};
+const getSigning=(path,headers=ownerSigningHeaders)=>request(path,{headers});
 const signingCsrf=async (path,action,headers)=>{
   const page=await getSigning(path,headers);
   assert.equal(page.status,200);
@@ -514,6 +520,7 @@ const signingCsrf=async (path,action,headers)=>{
 };
 const signingPost=(path,headers,body)=>request(path,{method:"POST",headers,body:JSON.stringify(body)});
 assert.equal((await getSigning(clientPath,ownerHeaders)).status,403);
+assert.equal((await getSigning(ownerSigningPath,ownerHeaders)).status,403);
 assert.equal((await getSigning(ownerSigningPath,clientHeaders)).status,403);
 const backupOwnerClaim=[encode({alg:"RS256",kid:"test-key"}),encode({
   iss:issuer,aud:"sandbox-owner",email:clientEmail,exp:Math.floor(now/1000)+240,
@@ -526,13 +533,13 @@ assert.equal((await getSigning(clientPath,clientHeaders)).status,403);
 assert.equal((await getSigning(clientPath.replace(po,"SBDD-2026-0000099"),clientHeaders)).status,404);
 const inviteCsrf=await signingCsrf(ownerSigningPath,"invite");
 const inviteAction={action:"invite",csrf:inviteCsrf};
-assert.equal((await signingPost(ownerSigningPath,{...ownerHeaders,Origin:"https://example.test"},inviteAction)).status,403);
-assert.equal((await signingPost(ownerSigningPath,ownerHeaders,inviteAction)).status,200);
-assert.equal((await signingPost(ownerSigningPath,ownerHeaders,inviteAction)).status,200);
+assert.equal((await signingPost(ownerSigningPath,{...ownerSigningHeaders,Origin:"https://example.test"},inviteAction)).status,403);
+assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,inviteAction)).status,200);
+assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,inviteAction)).status,200);
 assert.equal(signingNotices.length,1);
 assert.deepEqual(signingNotices[0].to,[clientEmail]);
 assert.ok(signingNotices[0].html.includes(clientPath));
-assert.equal((await signingPost(ownerSigningPath,ownerHeaders,{action:"sign",csrf:inviteCsrf})).status,409);
+assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,{action:"sign",csrf:inviteCsrf})).status,409);
 const deliveredSigningNotice=async (messageId,to,subject,eventId)=>{
   const payload=JSON.stringify({type:"email.delivered",data:{email_id:messageId,to:[to],subject}});
   const signature=createHmac("sha256",secret).update(eventId+"."+resendStamp+"."+payload).digest("base64");
@@ -573,16 +580,16 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.ok(signingNotices[1].html.includes(ownerSigningPath));
   assert.equal(signingNotices.length,2);
   assert.equal((await deliveredSigningNotice(ownerNoticeId,email,signingNotices[1].subject,"msg_fictionalCountersignNotice")).status,200);
-  const ownerCopy=await readPdf(ownerSigningPath,ownerHeaders);
+  const ownerCopy=await readPdf(ownerSigningPath,ownerSigningHeaders);
   assert.notDeepEqual(ownerCopy,clientCopy);
   const ownerSign={...draw,name:"Fictional Owner",csrf:await signingCsrf(ownerSigningPath,"sign")};
-  assert.equal((await signingPost(ownerSigningPath,ownerHeaders,ownerSign)).status,200);
+  assert.equal((await signingPost(ownerSigningPath,ownerSigningHeaders,ownerSign)).status,200);
   const final=db.prepare("SELECT * FROM journey_sandbox_copyright_signing").get();
   assert.equal(JSON.parse(final.owner_signature).copySha256,fixture(ownerCopy));
   assert.ok(final.countersign_delivered_at);
   assert.equal(final.asana_completed,1);
   const filed=db.prepare("SELECT * FROM journey_agreement_evidence WHERE agreement_kind='section_4'").get();
-  const finalCopy=await readPdf(ownerSigningPath,ownerHeaders);
+  const finalCopy=await readPdf(ownerSigningPath,ownerSigningHeaders);
   assert.equal(finalCopy.subarray(0,5).toString(),"%PDF-");
   assert.equal(filed.document_sha256,fixture(finalCopy));
   assert.equal(filed.private_document_ref,final.final_ref);
