@@ -248,6 +248,7 @@ function resendSmokeEnabled(request,env){
 const sandboxStartProjectEvent="sandbox.start-project.email.delivered";
 const sandboxInvoiceDeliveredEvent="sandbox.invoice.email.delivered";
 const sandboxInvoiceSubjectPrefix="[SANDBOX TEST] Final invoice — ";
+const sandboxPaidSubjectPrefix="[SANDBOX TEST] Payment verified — ";
 const sandboxFixtureEmail="project-journey-test@example.invalid";
 function sandboxStartProjectEnabled(env){
   return env.JOURNEY_ENABLE_START_PROJECT_SMOKE==="true"&&
@@ -270,6 +271,21 @@ async function nativeResendWebhook(request,env){
       const event=data.obj.data;
       if(type!=="email.delivered"||!Array.isArray(event?.to)||
          event.to.length!==1||event.to[0]!==resendSmokeRecipient)return providerResponse(200);
+      if(typeof event.subject==="string"&&event.subject.startsWith(sandboxPaidSubjectPrefix)){
+        const po=event.subject.slice(sandboxPaidSubjectPrefix.length);
+        if(!/^SBDD-20\d{2}-\d{7}$/.test(po)||!/^[a-f0-9-]{36}$/i.test(event.email_id||""))return providerResponse(200);
+        const db=env.JOURNEY_DB;
+        const accepted=await db.prepare(
+          "SELECT e.order_id FROM journey_events e JOIN journey_orders o ON o.id=e.order_id "+
+          "WHERE o.purchase_order=? AND e.event_type='sandbox-payment-notice-accepted' AND e.provider_id=?"
+        ).bind(po,event.email_id).first();
+        if(!accepted)return providerResponse(503);
+        await db.prepare(
+          "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
+          "VALUES('resend',?,?,'sandbox.payment-verified.email.delivered',?,'verified')"
+        ).bind(id,new Date().toISOString(),accepted.order_id).run();
+        return providerResponse(200);
+      }
       if(typeof event.subject==="string"&&event.subject.startsWith(sandboxInvoiceSubjectPrefix)){
         const po=event.subject.slice(sandboxInvoiceSubjectPrefix.length);
         const delivered=Date.parse(data.obj.created_at);
@@ -412,8 +428,8 @@ async function emailViaResend(env,to,subject,html,idempotencyKey,smoke=false) {
   const sandboxDelivery=smoke&&to===resendSmokeRecipient&&
     (subject===resendSmokeSubject(env)||(sandboxStartProjectEnabled(env)&&
       subject===startProjectSubject(env.JOURNEY_START_PROJECT_SMOKE_PO,true))||
-      (subject.startsWith(sandboxInvoiceSubjectPrefix)&&
-        /^SBDD-20\d{2}-\d{7}$/.test(subject.slice(sandboxInvoiceSubjectPrefix.length))));
+      [sandboxInvoiceSubjectPrefix,sandboxPaidSubjectPrefix].some(prefix=>subject.startsWith(prefix)&&
+        /^SBDD-20\d{2}-\d{7}$/.test(subject.slice(prefix.length))));
   if (!env.RESEND_API_KEY || !env.RESEND_FROM || (!sandboxDelivery&&env.JOURNEY_ENABLE_OUTBOUND!=="true"))
     throw Error("Email disabled");
   const resp=await fetch("https://api.resend.com/emails",{
@@ -517,9 +533,9 @@ async function reconcileAsanaTask(env,order) {
   const url=new URL("https://app.asana.com/api/1.0/projects/"+project+"/tasks");
   return findAsanaTask(env,url,asanaOrderTaskName(order));
 }
-async function findAsanaTask(env,url,expected,notes){
+async function findAsanaTask(env,url,expected,notes,assignee){
   url.searchParams.set("limit","100");
-  url.searchParams.set("opt_fields",notes===undefined?"gid,name":"gid,name,notes");
+  url.searchParams.set("opt_fields",notes===undefined?"gid,name":"gid,name,notes,assignee.gid");
   let gid=null;
   for(let page=0;page<5;page++){
     const resp=await fetch(url,{
@@ -531,6 +547,7 @@ async function findAsanaTask(env,url,expected,notes){
     for(const task of body.data){
       if(task.name!==expected||!/^\d+$/.test(task.gid||""))continue;
       if(notes!==undefined&&task.notes!==notes)throw Error("Asana task details conflict with the verified invoice");
+      if(assignee!==undefined&&task.assignee?.gid!==assignee)throw Error("Asana review task is not assigned to the verified sandbox owner");
       if(gid&&gid!==task.gid)throw Error("More than one Asana task matches this PO");
       gid=task.gid;
     }
@@ -876,7 +893,8 @@ function sandboxAsanaPaidHandoff(db,orderId,invoice){
 
 async function syncSandboxCopyrightReviewToAsana(env,order,invoice){
   const db=env.JOURNEY_DB, po=order.purchase_order, project=env.ASANA_INTAKE_PROJECT_GID;
-  if(!env.ASANA_PAT||![project,env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID,env.JOURNEY_ASANA_SMOKE_SECTION_GID]
+  const assignee=env.JOURNEY_SANDBOX_ASANA_REVIEW_OWNER_GID;
+  if(!env.ASANA_PAT||![project,env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID,env.JOURNEY_ASANA_SMOKE_SECTION_GID,assignee]
      .every(gid=>/^\d+$/.test(gid||"")))return false;
   if(await sandboxAsanaPaidHandoff(db,order.id,invoice))return true;
 
@@ -898,7 +916,7 @@ async function syncSandboxCopyrightReviewToAsana(env,order,invoice){
   const notes="Verified final invoice "+invoice.invoice_id+" for "+po+
     ". Review the draft privately before client signing. https://"+resendSandboxHost+
     "/__private/agreement-form?kind=section_4&po="+encodeURIComponent(po);
-  let review=await findAsanaTask(env,new URL(path),title,notes);
+  let review=await findAsanaTask(env,new URL(path),title,notes,assignee);
   if(!review){
     const attempt="sandbox-copyright-review-asana-"+po+"-v"+invoice.revision;
     const claim=await db.prepare(
@@ -907,7 +925,7 @@ async function syncSandboxCopyrightReviewToAsana(env,order,invoice){
     if(claim.meta?.changes!==1)return false;
     // After a timeout, later runs only reconcile the task that may already exist.
     const created=await fetch(path,{
-      method:"POST",headers,body:JSON.stringify({data:{name:title,notes}}),signal:AbortSignal.timeout(10000)
+      method:"POST",headers,body:JSON.stringify({data:{name:title,notes,assignee}}),signal:AbortSignal.timeout(10000)
     });
     if(!created.ok){
       if([400,401,403,404,422,429].includes(created.status)){
@@ -916,7 +934,7 @@ async function syncSandboxCopyrightReviewToAsana(env,order,invoice){
       return false;
     }
     const createdTask=(await created.json()).data;
-    review=await findAsanaTask(env,new URL(path),title,notes);
+    review=await findAsanaTask(env,new URL(path),title,notes,assignee);
     if(!review||review!==createdTask?.gid)return false;
   }
 
@@ -1240,6 +1258,26 @@ async function sandboxInvoiceDelivery(env,order,payment,invoice,link) {
   ).bind(payment.invoice_id,order.id,emailId,sentAt,link).run();
   return "delivery-pending";
 }
+
+async function sendSandboxPaymentNotice(env,order,invoice){
+  const db=env.JOURNEY_DB, po=order.purchase_order;
+  const attempt="sandbox-paid-notice-"+invoice.invoice_id;
+  const accepted=attempt+"-accepted";
+  if(await db.prepare("SELECT 1 FROM journey_events WHERE event_id=? AND order_id=?").bind(accepted,order.id).first())
+    return true;
+  const now=new Date().toISOString();
+  const claim=await db.prepare(
+    "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,'sandbox-payment-notice-attempt',?)"
+  ).bind(attempt,order.id,now).run();
+  if(claim.meta?.changes!==1)return false;
+  const emailId=await emailViaResend(env,resendSmokeRecipient,sandboxPaidSubjectPrefix+po,
+    "<p>The full final payment was verified for fictional PO "+escapeHtml(po)+".</p>",attempt,true);
+  if(!/^[a-f0-9-]{36}$/i.test(emailId||""))return false;
+  await db.prepare(
+    "INSERT INTO journey_events(event_id,order_id,event_type,provider_id,happened_at) VALUES (?,?,'sandbox-payment-notice-accepted',?,?)"
+  ).bind(accepted,order.id,emailId,now).run();
+  return true;
+}
 async function ownerSandboxPayPalTest(request,env,url) {
   if(!env.JOURNEY_DB||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
      env.JOURNEY_ENABLE_OUTBOUND!=="false"||env.JOURNEY_ENABLE_WEBHOOKS!=="false"||
@@ -1387,14 +1425,27 @@ async function ownerSandboxPayPalTest(request,env,url) {
     const verifiedAt=new Date().toISOString();
     await db.batch(paymentSettlementStatements(db,payment,proof,verifiedAt));
   }
+  const asanaEnabled=deliveryRun&&env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_ASANA_HANDOFF==="true";
+  const noticeEnabled=deliveryRun&&env.JOURNEY_ENABLE_SANDBOX_PAYMENT_VERIFIED_NOTICE==="true";
+  let asanaHandoff;
+  let paymentNotice;
   if(deliveryRun){
+    if(asanaEnabled)asanaHandoff="pending";
+    if(noticeEnabled)paymentNotice="pending";
     try{
       const release=await sandboxSection4Status(env,po,proof);
-      if(env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_ASANA_HANDOFF==="true"&&release.available)
-        await syncSandboxCopyrightReviewToAsana(env,order,release.invoice);
+      if(release.available){
+        const [asana,notice]=await Promise.allSettled([
+          asanaEnabled&&syncSandboxCopyrightReviewToAsana(env,order,release.invoice),
+          noticeEnabled&&sendSandboxPaymentNotice(env,order,release.invoice)
+        ]);
+        if(asana.status==="fulfilled"&&asana.value)asanaHandoff="confirmed";
+        if(notice.status==="fulfilled"&&notice.value)paymentNotice="accepted";
+      }
     }catch { /* Keep settlement intact so owner verification can reconcile the handoff later. */ }
   }
-  return response({status:"payment-verified",invoiceId:payment.invoice_id},200,request,env);
+  return response({status:"payment-verified",invoiceId:payment.invoice_id,
+    ...(asanaHandoff?{asanaHandoff}:{}),...(paymentNotice?{paymentNotice}:{})},200,request,env);
 }
 
 async function sandboxTrackingLookup(request,env,url) {

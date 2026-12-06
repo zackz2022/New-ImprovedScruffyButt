@@ -136,6 +136,8 @@ const asaParent = "12345", asaProject = "456", asaReview = "789";
 const asaOrderTitle = "[SANDBOX TEST] New Project | " + po;
 let asaTask, reviewTask;
 let parentPosts = 0, reviewPosts = 0;
+let paidNoticePosts = 0;
+const paidNoticeId = "15cf4c16-8094-4fd7-ad55-db07364c9191";
 globalThis.fetch = async (url, options) => {
   const path = new URL(url);
   if (path.origin === issuer)
@@ -143,6 +145,16 @@ globalThis.fetch = async (url, options) => {
       keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test-key" }],
     });
   outbound.push([path.host, path.pathname, options?.method ?? "GET"]);
+  if (path.host === "api.resend.com") {
+    paidNoticePosts++;
+    assert.equal(path.pathname, "/emails");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers["Idempotency-Key"], "sandbox-paid-notice-" + iid);
+    const notice = JSON.parse(options.body);
+    assert.deepEqual(notice.to, ["delivered@resend.dev"]);
+    assert.equal(notice.subject, "[SANDBOX TEST] Payment verified — " + po);
+    return Response.json({ id: paidNoticeId });
+  }
   if (path.host === "app.asana.com") {
     const method = options?.method ?? "GET";
     if (path.pathname === "/api/1.0/tasks" && method === "POST") {
@@ -160,7 +172,8 @@ globalThis.fetch = async (url, options) => {
       const data = JSON.parse(options.body).data;
       assert.equal(data.name, "[SANDBOX TEST] Review copyright transfer | " + po);
       assert.ok(data.notes.includes(iid) && data.notes.includes(copyright));
-      reviewTask = { gid: asaReview, ...data };
+      assert.equal(data.assignee, "987");
+      reviewTask = { gid: asaReview, ...data, assignee: { gid: data.assignee } };
       throw Error("Asana accepted the task but the response was lost");
     }
     return Response.json({ data: reviewTask ? [reviewTask] : [] });
@@ -370,11 +383,12 @@ Object.assign(env, {
   ASANA_INTAKE_PROJECT_GID: asaProject,
   JOURNEY_ASANA_SMOKE_WORKSPACE_GID: "321",
   JOURNEY_ASANA_SMOKE_SECTION_GID: "654",
+  JOURNEY_SANDBOX_ASANA_REVIEW_OWNER_GID: "987",
 });
 assert.equal((await verify()).status, "payment-verified");
 assert.match(await (await copyrightReview()).text(), /Waiting for the Asana handoff/);
-assert.equal((await verify()).status, "payment-verified");
-assert.equal((await verify()).status, "payment-verified");
+assert.equal((await verify()).asanaHandoff, "confirmed");
+assert.equal((await verify()).asanaHandoff, "confirmed");
 assert.equal(parentPosts, 1);
 assert.equal(reviewPosts, 1);
 assert.equal(db.prepare("SELECT final_status FROM sandbox_paypal_asana_links WHERE purchase_order=?").get(po).final_status,"verified_paid");
@@ -388,6 +402,28 @@ assert.match(draft, /id="owner-signature-date" type="date" readonly/);
 assert.match(draft, /id="client-signature-date" type="date" readonly/);
 assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
 assert.ok(outbound.every(([host]) => ["api-m.sandbox.paypal.com", "app.asana.com"].includes(host)));
+
+Object.assign(env, {
+  JOURNEY_ENABLE_SANDBOX_PAYMENT_VERIFIED_NOTICE: "true",
+  RESEND_API_KEY: "fictional-resend-key",
+  RESEND_FROM: "sandbox@example.invalid",
+});
+assert.equal((await verify()).paymentNotice, "accepted");
+assert.equal((await verify()).paymentNotice, "accepted");
+assert.equal(paidNoticePosts, 1);
+const paidNotice = JSON.stringify({type:"email.delivered",created_at:dt(1),data:{
+  to:["delivered@resend.dev"],subject:"[SANDBOX TEST] Payment verified — "+po,email_id:paidNoticeId,
+}});
+const paidEventId = "msg_fictionalPaidNotice";
+const paidNoticeSignature = createHmac("sha256", secret)
+  .update(paidEventId+"."+resendStamp+"."+paidNotice).digest("base64");
+const deliverPaidNotice = () => request("/webhooks/project-journey/resend",{
+  method:"POST", headers:{"Content-Type":"application/json","svix-id":paidEventId,
+    "svix-timestamp":resendStamp,"svix-signature":"v1,"+paidNoticeSignature},body:paidNotice,
+});
+assert.equal((await deliverPaidNotice()).status, 200);
+assert.equal((await deliverPaidNotice()).status, 200);
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_provider_events WHERE event_type='sandbox.payment-verified.email.delivered' AND outcome='verified'").get().count,1);
 
 const paidInvoice = providerInvoice;
 providerInvoice = { ...paypalBase, status: "SCHEDULED", amount: usd("915.00"), detail: { ...paidInvoice.detail, invoice_date: "2026-12-06" } };
