@@ -1,3 +1,6 @@
+import catalog from "../catalog.json" with { type: "json" };
+import { priceCheckout } from "../pricing.js";
+import { reviewReasons, savePendingReview, notifyPricingOwner } from "./pricing-review.mjs";
 import { renderAgreementReviewPage } from "./internal-agreement-review-page.mjs";
 import { buildStartProjectAsanaTask } from "./asana-start-project-task.mjs";
 // Preview-only native intake and client milestone API.
@@ -142,6 +145,23 @@ async function intake(request,env) {
       !/^[a-f0-9-]{36}$/i.test(key)) return invalid(400,request,env);
   if (!(await limitAccess(env.JOURNEY_DB,request,"intake-ip",env,15))) return invalid(429,request,env);
   if (!(await turnstile(data.turnstileToken,request,env))) return invalid(403,request,env);
+  // Structured cart requests are priced on the server before any PO is allocated.
+  // Preserve the existing free-text inquiry path.
+  if (Object.hasOwn(data,"items")) {
+    let calculated;
+    try { calculated=priceCheckout(catalog,data.items); }
+    catch { return invalid(400,request,env); }
+    const reasons=reviewReasons(catalog,calculated.selections);
+    if (reasons.length) {
+      if (!env.PRICING_REVIEW_DB) return invalid(503,request,env);
+      const review=await savePendingReview(env.PRICING_REVIEW_DB,{
+        submissionKey:"intake:"+key,clientEmail:email,calculated,reasons
+      });
+      try { await notifyPricingOwner(env,review.reviewId); }
+      catch { console.error("Pricing review notification pending"); }
+      return response({received:true,reviewRequired:true,reviewId:review.reviewId,status:review.status,message:"Your cart is awaiting pricing review. No payment has been collected."},202,request,env);
+    }
+  }
   const timestamp=new Date().toISOString();
   const fingerprint=await sha(key+"|"+email);
   const db=env.JOURNEY_DB;
