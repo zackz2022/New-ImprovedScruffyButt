@@ -1,4 +1,5 @@
 import { prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
+import { matchPayPalInvoiceAmounts, paypalUsdCents as nativeCents, verifyNativePaidInvoice } from "./native-payment-proof.mjs";
 
 // Native project webhook receiver security helpers. No legacy lead references.
 // Event notification is not payment evidence; settlement requires an independent
@@ -48,47 +49,38 @@ async function paypalSignature(request,event,env,token){
   if(!r.ok)throw Error("PayPal verification unavailable");
   return (await r.json()).verification_status==="SUCCESS";
 }
-const nativeCents=(v)=>{
-  if(v?.currency_code!=="USD"||typeof v.value!=="string"||
-     !/^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$/.test(v.value))return null;
-  const [a,b=""]=v.value.split(".");
-  return Number(a)*100+Number(b.padEnd(2,"0"));
-};
-function nativePaidProof(invoice,pending){
-  if(invoice?.id!==pending.invoice_id||invoice?.detail?.reference!==pending.purchase_order||
-     invoice?.status!=="PAID"||nativeCents(invoice.amount)!==pending.expected_cents||
-     (invoice.due_amount!==undefined&&nativeCents(invoice.due_amount)!==0)||
-     nativeCents(invoice.payments?.paid_amount)!==pending.expected_cents||
-     (invoice.refunds?.refund_amount&&nativeCents(invoice.refunds.refund_amount)!==0))return null;
-  const transactions=invoice.payments?.transactions;
-  if(!Array.isArray(transactions)||!transactions.length)return null;
-  let sum=0;const refs=[];
-  for(const t of transactions){
-    const cents=nativeCents(t?.amount);
-    if(t?.type!=="PAYPAL"||!/^[A-Z0-9]{1,22}$/.test(t.payment_id||"")||!cents)return null;
-    sum+=cents;refs.push(t.payment_id);
-  }
-  return sum===pending.expected_cents&&refs.length===new Set(refs).size?refs:null;
-}
 // The payment ledger is populated only from a fresh, independently fetched
 // PayPal invoice matching the full invoice amount. No estimated dates or amounts.
-function nativeVerifiedPaymentEntries(invoice,pending){
-  const refs=nativePaidProof(invoice,pending);
-  if(!refs)return null;
+function nativePaymentEvidence(invoice,pending){
+  const proof=verifyNativePaidInvoice(invoice,{
+    purchaseOrder:pending.purchase_order,invoiceId:pending.invoice_id,amountCents:pending.expected_cents
+  });
+  if(!proof)return null;
   const entries=[];
   for(const tx of invoice.payments.transactions){
     const paidDate=tx.payment_date_time||tx.date||tx.payment_date||"";
     const timestamp=Date.parse(paidDate);
-    const cents=nativeCents(tx.amount);
     if(typeof paidDate!=="string"||!/^20\d{2}-\d{2}-\d{2}(?:$|T)/.test(paidDate)||
-       !Number.isFinite(timestamp)||timestamp>Date.now()+300000||!cents||
-       !refs.includes(tx.payment_id))return null;
+       !Number.isFinite(timestamp)||timestamp>Date.now()+300000)return null;
     const iso=new Date(timestamp).toISOString();
     if(paidDate.length===10&&iso.slice(0,10)!==paidDate)return null;
-    entries.push({provider:"paypal",transactionId:tx.payment_id,
-      amountCents:cents,method:"PayPal",receivedAt:paidDate.length===10?paidDate:iso});
+    entries.push({transactionId:tx.payment_id,
+      amountCents:nativeCents(tx.amount),receivedAt:paidDate.length===10?paidDate:iso});
   }
-  return entries.length===refs.length?entries:null;
+  return {...proof,entries};
+}
+function paymentSettlementStatements(db,invoice,proof,verifiedAt){
+  const statements=proof.entries.map(entry=>db.prepare(
+    "INSERT INTO journey_verified_payment_ledger "+
+    "(order_id,invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at,verification_source) "+
+    "SELECT ?,?,'paypal',?,?,'USD','PayPal',?,?,'paypal-invoice-verified' "+
+    "WHERE EXISTS (SELECT 1 FROM journey_payment_invoices WHERE invoice_id=? AND settled_at IS NULL)"
+  ).bind(invoice.order_id,invoice.invoice_id,entry.transactionId,entry.amountCents,
+    entry.receivedAt,verifiedAt,invoice.invoice_id));
+  statements.push(db.prepare(
+    "UPDATE journey_payment_invoices SET settled_at=?,transaction_refs=?,verified_tip_cents=? WHERE invoice_id=? AND settled_at IS NULL"
+  ).bind(verifiedAt,JSON.stringify(proof.transactionIds),proof.tipCents,invoice.invoice_id));
+  return statements;
 }
 async function nativePayPalWebhook(request,env){
   if(request.method!=="POST")return providerResponse(405);
@@ -203,21 +195,10 @@ async function nativePayPalWebhook(request,env){
       ).bind(event.id,new Date().toISOString(),event.event_type,pending.order_id).run();
       return providerResponse(200);
     }
-    const entries=nativeVerifiedPaymentEntries(invoice,pending);
-    if(!entries)return providerResponse(200);
+    const proof=nativePaymentEvidence(invoice,pending);
+    if(!proof)return providerResponse(200);
     const verifiedAt=new Date().toISOString();
-    const refs=entries.map(x=>x.transactionId);
-    // D1 batch is atomic: never mark an invoice settled unless every verified
-    // payment entry has been registered or is an identical idempotent retry.
-    const statements=entries.map(x=>env.JOURNEY_DB.prepare(
-      "INSERT INTO journey_verified_payment_ledger "+
-      "(order_id,invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at,verification_source) "+
-      "VALUES(?,?,?,? ,?,'USD',?,?,?,?)"
-    ).bind(pending.order_id,id,x.provider,x.transactionId,x.amountCents,
-      x.method,x.receivedAt,verifiedAt,"paypal-invoice-verified"));
-    statements.push(env.JOURNEY_DB.prepare(
-      "UPDATE journey_payment_invoices SET settled_at=?,transaction_refs=? WHERE invoice_id=? AND settled_at IS NULL"
-    ).bind(verifiedAt,JSON.stringify(refs),id));
+    const statements=paymentSettlementStatements(env.JOURNEY_DB,pending,proof,verifiedAt);
     statements.push(env.JOURNEY_DB.prepare(
       "INSERT OR IGNORE INTO journey_provider_events(provider,event_id,received_at,event_type,order_id,outcome) "+
       "VALUES('paypal',?,?,?,?, 'verified')"
@@ -818,7 +799,7 @@ async function sandboxSection4Status(env,po) {
   if(order?.purchase_order!==po)return {available:false,reason:"unavailable"};
   const db=env.JOURNEY_DB;
   const invoice=await db.prepare(
-    "SELECT invoice_id,expected_cents,settled_at FROM journey_payment_invoices "+
+    "SELECT invoice_id,expected_cents,settled_at,verified_tip_cents FROM journey_payment_invoices "+
     "WHERE order_id=? AND purchase_order=? AND phase='final' ORDER BY revision DESC LIMIT 1"
   ).bind(order.id,po).first();
   if(!invoice?.settled_at)return {available:false,reason:"awaiting-payment"};
@@ -839,7 +820,8 @@ async function sandboxSection4Status(env,po) {
     "SELECT received_at,amount_cents FROM journey_verified_payment_ledger WHERE order_id=? "+
     "AND invoice_id=? AND provider='paypal' AND currency='USD'"
   ).bind(order.id,invoice.invoice_id).all();
-  if(payments.reduce((total,payment)=>total+payment.amount_cents,0)!==invoice.expected_cents)
+  const gross=payments.reduce((total,payment)=>total+payment.amount_cents,0);
+  if(gross-invoice.verified_tip_cents!==invoice.expected_cents)
     return {available:false,reason:"awaiting-payment"};
   const sent=Date.parse(delivery.sent_at),delivered=Date.parse(delivery.delivered_at);
   const verified=Date.parse(invoice.settled_at);
@@ -1036,7 +1018,7 @@ async function sandboxProviderInvoice(invoiceId,headers,order,expectedCents) {
   const invoice=await sandboxPayPalJson(reply,checkpoint);
   if(invoice.id!==invoiceId||invoice.detail?.reference!==order.purchase_order)
     throw new SandboxPayPalError("matching the invoice to the PO");
-  if(nativeCents(invoice.amount)!==expectedCents)
+  if(!matchPayPalInvoiceAmounts(invoice,expectedCents))
     throw new SandboxPayPalError("matching the invoice total");
   if(invoice.primary_recipients?.length!==1||
      invoice.primary_recipients[0]?.billing_info?.email_address!==sandboxFixtureEmail)
@@ -1266,8 +1248,8 @@ async function ownerSandboxPayPalTest(request,env,url) {
     }
     return response({invoiceId:payment.invoice_id,link,status:"published"},200,request,env);
   }
-  const entries=nativeVerifiedPaymentEntries(invoice,payment);
-  if(!entries){
+  const proof=nativePaymentEvidence(invoice,payment);
+  if(!proof){
     const providerStatus=["DRAFT","SENT","UNPAID","PAYMENT_PENDING","PARTIALLY_PAID","PAID","MARKED_AS_PAID",
       "SCHEDULED","CANCELLED","REFUNDED","PARTIALLY_REFUNDED","MARKED_AS_REFUNDED"].includes(invoice.status)?
       invoice.status:null;
@@ -1275,15 +1257,7 @@ async function ownerSandboxPayPalTest(request,env,url) {
   }
   if(!payment.settled_at){
     const verifiedAt=new Date().toISOString();
-    const refs=entries.map(x=>x.transactionId);
-    const statements=entries.map(x=>db.prepare(
-      "INSERT INTO journey_verified_payment_ledger(order_id,invoice_id,provider,transaction_id,amount_cents,currency,method_label,received_at,verified_at,verification_source) "+
-      "VALUES(?,?,'paypal',?,?,'USD','PayPal',?,?,'paypal-invoice-verified')"
-    ).bind(order.id,payment.invoice_id,x.transactionId,x.amountCents,x.receivedAt,verifiedAt));
-    statements.push(db.prepare(
-      "UPDATE journey_payment_invoices SET settled_at=?,transaction_refs=? WHERE invoice_id=? AND settled_at IS NULL"
-    ).bind(verifiedAt,JSON.stringify(refs),payment.invoice_id));
-    await db.batch(statements);
+    await db.batch(paymentSettlementStatements(db,payment,proof,verifiedAt));
   }
   return response({status:"payment-verified",invoiceId:payment.invoice_id},200,request,env);
 }
@@ -2334,7 +2308,7 @@ async function ownerAgreementFormPage(request,env){
   const initialQuote=approvedQuotes.find(x=>x.phase==="upfront");
   const finalQuote=approvedQuotes.find(x=>x.phase==="final");
   const invoiceRows=await env.JOURNEY_DB.prepare(
-    "SELECT invoice_id,phase,revision,expected_cents,settled_at,transaction_refs FROM journey_payment_invoices "+
+    "SELECT invoice_id,phase,revision,expected_cents,settled_at,transaction_refs,verified_tip_cents FROM journey_payment_invoices "+
     "WHERE order_id=? ORDER BY revision DESC,phase"
   ).bind(order.id).all();
   const paymentQuery=await env.JOURNEY_DB.prepare(
@@ -2378,17 +2352,21 @@ async function ownerAgreementFormPage(request,env){
     const adjustments=verifiedAdjustments.filter(x=>x.invoice_id===inv.invoice_id&&
       entries.some(t=>t.transaction_id===x.transaction_id));
     const gross=entries.reduce((n,x)=>n+x.amount_cents,0);
+    const tip=inv.verified_tip_cents;
+    const principal=gross-tip;
     const refunds=adjustments.filter(x=>["refund","reversal"].includes(x.adjustment_type))
       .reduce((n,x)=>n+x.amount_cents,0);
-    const credited=gross-refunds;
+    const credited=principal-refunds;
     const disputed=adjustments.some(a=>a.adjustment_type==="dispute_open"&&
       !adjustments.some(b=>b.adjustment_type==="dispute_closed"&&
         b.transaction_id===a.transaction_id&&b.effective_at>=a.effective_at));
     const valid=Number.isSafeInteger(expected)&&expected>0&&
-      Number.isSafeInteger(gross)&&gross<=expected&&refunds<=gross&&
+      Number.isSafeInteger(gross)&&Number.isSafeInteger(tip)&&tip>=0&&
+      principal>=0&&principal<=expected&&refunds<=principal&&
       Number.isSafeInteger(credited)&&credited>=0;
     // A dispute holds final acceptance; a refund reverses the verified credit.
-    const heldForRefundReview=pendingRefundReviews.length>0||pendingDisputeReviews.length>0;
+    const heldForRefundReview=pendingRefundReviews.length>0||pendingDisputeReviews.length>0||
+      (tip>0&&refunds>0);
     const settled=!!inv.settled_at&&refs.length>0&&valid&&!disputed&&
       !heldForRefundReview&&credited===expected;
     const status=settled?"Paid":valid&&credited>0&&credited<expected?
@@ -2403,7 +2381,8 @@ async function ownerAgreementFormPage(request,env){
     (inv.disputed?' (Dispute under review — not cleared)':'')+'</td>'+
     '<td>'+(Number.isSafeInteger(Number(inv.expected_cents))?safe(usd(inv.expected_cents)):"Not verified")+'</td>'+
     '<td>'+(inv.valid&&inv.entries.length?safe(usd(inv.credited)):
-      inv.settled?"Pending transaction breakdown":"No recorded credits")+'</td>'+
+      inv.settled?"Pending transaction breakdown":"No recorded credits")+
+    (inv.verified_tip_cents>0?'<br>Verified tip: '+safe(usd(inv.verified_tip_cents)):'')+'</td>'+
     '<td>'+(inv.remaining===null?"Review required":inv.disputed?
       "On hold — dispute review":safe(usd(inv.remaining)))+
     '</td></tr>'
@@ -2673,6 +2652,7 @@ async function ownerPayPalInvoiceSummary(env,order,invoices) {
       const total=nativeCents(invoice.amount);
       const due=nativeCents(invoice.due_amount);
       const paid=nativeCents(invoice.payments?.paid_amount);
+      const amounts=matchPayPalInvoiceAmounts(invoice,registered.expected_cents);
       const transactions=invoice.payments?.transactions;
       const manual=invoice.status==="MARKED_AS_PAID"||
         (Array.isArray(transactions)&&transactions.some(transaction=>transaction?.type==="EXTERNAL"));
@@ -2681,8 +2661,9 @@ async function ownerPayPalInvoiceSummary(env,order,invoices) {
         "</dd><dt>Approved amount</dt><dd>"+usd(registered.expected_cents)+
         "</dd><dt>PayPal invoice total</dt><dd>"+usd(total)+
         "</dd><dt>PayPal amount paid</dt><dd>"+usd(paid)+
+        (amounts?.tipCents>0?"</dd><dt>PayPal tip</dt><dd>"+usd(amounts.tipCents):"")+
         "</dd><dt>PayPal amount due</dt><dd>"+usd(due)+"</dd></dl>"+
-        (total===null?"<p>PayPal did not report a comparable USD total.</p>":total!==registered.expected_cents?
+        (total===null?"<p>PayPal did not report a comparable USD total.</p>":!amounts?
           "<p>PayPal total differs from the approved amount. Reconcile the invoice in owner review before proceeding.</p>":"")+
         (manual?"<p>PayPal shows an owner-recorded payment. Sandbox checkout verification is separate.</p>":"");
     }catch{return heading+"<p>PayPal Sandbox totals are temporarily unavailable.</p>";}

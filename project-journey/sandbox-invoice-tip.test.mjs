@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import worker from "./sandbox-tracking-preview.mjs";
+
+const origin = "https://journey-sandbox.scruffybuttdigitaldesigns.com",
+  issuer = "https://access.example.test";
+const po = "SBDD-2026-0000021",
+  iid = "INV2-FICTIONAL-CBEM",
+  email = "test@example.test";
+const recipient = "project-journey-test@example.invalid",
+  resendId = "ac97bb8e-b038-411a-86be-ccaedf781f21";
+const now = Date.now(),
+  dt = (age) => new Date(now - age * 1000).toISOString();
+const db = new DatabaseSync(":memory:");
+db.exec(`
+CREATE TABLE journey_orders(id INTEGER PRIMARY KEY,purchase_order TEXT,submission_key TEXT,client_name TEXT,client_email TEXT,service TEXT,description TEXT,requested_date TEXT,requested_work TEXT,created_at TEXT,stage TEXT,asana_task_gid TEXT,owner_email_id TEXT);
+CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
+CREATE TABLE journey_invoice_delivery_evidence(invoice_id TEXT PRIMARY KEY,order_id INTEGER,resend_email_id TEXT,sent_at TEXT,delivered_at TEXT,resend_event_id TEXT,sandbox_payer_url TEXT);
+CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,happened_at TEXT);
+`);
+for (const filename of [
+  "0003_native_provider_events",
+  "0008_verified_payment_ledger",
+  "0009_payment_adjustments",
+  "0010_verified_invoice_gratuity",
+]) {
+  db.exec(
+    readFileSync(
+      new URL("migrations/" + filename + ".sql", import.meta.url),
+      "utf8",
+    ),
+  );
+}
+const fixture = (key) => createHash("sha256").update(key).digest("hex");
+db.prepare(
+  "INSERT INTO journey_orders (id,purchase_order,submission_key,client_name,client_email,stage) VALUES (1,?,?,?,?,'invoice')",
+).run(
+  po,
+  fixture("sbdd-project-journey-invoice-delivery-smoke-v1"),
+  "Fictional Project Journey delivery test",
+  recipient,
+);
+db.prepare(
+  "INSERT INTO journey_payment_invoices(invoice_id,order_id,purchase_order,revision,phase,expected_cents,created_at) VALUES (?,1,?,1,'final',91500,?)",
+).run(iid, po, dt(100));
+db.prepare("INSERT INTO journey_sandbox_invoice_reviews VALUES (1,?,?,?)").run(
+  po,
+  JSON.stringify({ totalCents: 91500 }),
+  dt(100),
+);
+db.prepare(
+  "INSERT INTO journey_invoice_delivery_evidence (invoice_id,order_id,resend_email_id,sent_at,sandbox_payer_url) VALUES (?,1,?,?,?)",
+).run(iid, resendId, dt(90), "https://sandbox.paypal.com/invoice/p/fixture");
+const d1 = {
+  prepare(sql) {
+    return {
+      bind(...args) {
+        const statement = db.prepare(sql);
+        return {
+          first: async () => statement.get(...args),
+          all: async () => ({ results: statement.all(...args) }),
+          run: () => ({ meta: { changes: statement.run(...args).changes } }),
+        };
+      },
+    };
+  },
+  async batch(statements) {
+    db.exec("BEGIN");
+    try {
+      const results = statements.map((s) => s.run());
+      db.exec("COMMIT");
+      return results;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  },
+};
+const secret = "fixture-resend-signing-secret",
+  encode = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+});
+const unsigned =
+  encode({ alg: "RS256", kid: "test-key" }) +
+  "." +
+  encode({
+    iss: issuer,
+    aud: "sandbox-owner",
+    email,
+    exp: Math.floor(now / 1000) + 240,
+  });
+const jwt =
+  unsigned +
+  "." +
+  sign("RSA-SHA256", Buffer.from(unsigned), privateKey).toString("base64url");
+const env = {
+  JOURNEY_DB: d1,
+  JOURNEY_ENABLE_PRIVATE_TEST: "true",
+  JOURNEY_ENABLE_ASANA_SMOKE: "true",
+  JOURNEY_ENABLE_INTAKE: "false",
+  JOURNEY_ENABLE_ASANA: "false",
+  JOURNEY_ENABLE_OUTBOUND: "false",
+  JOURNEY_ENABLE_WEBHOOKS: "false",
+  JOURNEY_ENABLE_WEBHOOK_VERIFY_ONLY: "true",
+  JOURNEY_ENABLE_RESEND_SMOKE: "true",
+  JOURNEY_ENABLE_INVOICE_DRAFTS: "false",
+  JOURNEY_PAYPAL_ENVIRONMENT: "sandbox",
+  JOURNEY_PAYPAL_CLIENT_ID: "fixture",
+  JOURNEY_PAYPAL_CLIENT_SECRET: "fixture",
+  JOURNEY_PAYPAL_WEBHOOK_ID: "fixture",
+  JOURNEY_ACCESS_AUD: "sandbox-owner",
+  JOURNEY_ACCESS_ISS: issuer,
+  JOURNEY_ALLOWED_OWNER_EMAIL: email,
+  JOURNEY_RATE_LIMIT_SALT: "fixture-isolated-rate-limit-salt-32-bytes",
+  JOURNEY_RESEND_WEBHOOK_SECRET:
+    "whsec_" + Buffer.from(secret).toString("base64"),
+};
+
+let providerInvoice;
+const outbound = [];
+globalThis.fetch = async (url, options) => {
+  const path = new URL(url);
+  if (path.origin === issuer)
+    return Response.json({
+      keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test-key" }],
+    });
+  outbound.push([path.host, path.pathname, options?.method ?? "GET"]);
+  assert.equal(path.host, "api-m.sandbox.paypal.com");
+  if (path.pathname === "/v1/oauth2/token")
+    return Response.json({ access_token: "fixture" });
+  if (path.pathname.endsWith("/verify-webhook-signature"))
+    return Response.json({ verification_status: "SUCCESS" });
+  assert.equal(path.pathname, "/v2/invoicing/invoices/" + iid);
+  return Response.json(providerInvoice);
+};
+const request = (path, init = {}) =>
+  worker.fetch(new Request(origin + path, init), env);
+const ownerHeaders = {
+  "Cf-Access-Jwt-Assertion": jwt,
+  Origin: origin,
+  "Content-Type": "application/json",
+};
+const payPath = "/__private/project-tracking/paypal-test?run=delivery",
+  gate = "/__private/project-tracking/section-4-status?run=delivery";
+const gateStatus = async () =>
+  (await request(gate, { headers: ownerHeaders })).json();
+assert.equal((await gateStatus()).reason, "awaiting-payment");
+const { csrf } = await (
+  await request(payPath, { headers: ownerHeaders })
+).json();
+const verify = async () =>
+  (
+    await request(payPath, {
+      method: "POST",
+      headers: ownerHeaders,
+      body: JSON.stringify({ action: "verify", csrf }),
+    })
+  ).json();
+assert.equal((await verify()).status, "delivery-pending");
+const notice = JSON.stringify({
+  type: "email.delivered",
+  created_at: dt(60),
+  data: {
+    to: ["delivered@resend.dev"],
+    subject: "[SANDBOX TEST] Final invoice — " + po,
+    email_id: resendId,
+  },
+});
+const resendStamp = String(Math.floor(now / 1000)),
+  msg = "msg_fictionalDelivery";
+const sig = createHmac("sha256", secret)
+  .update(msg + "." + resendStamp + "." + notice)
+  .digest("base64");
+const deliver = (signature) =>
+  request("/webhooks/project-journey/resend", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "svix-id": msg,
+      "svix-timestamp": resendStamp,
+      "svix-signature": "v1," + signature,
+    },
+    body: notice,
+  });
+assert.equal((await deliver(Buffer.alloc(32).toString("base64"))).status, 401);
+assert.equal((await deliver(sig)).status, 200);
+assert.equal((await deliver(sig)).status, 200);
+assert.equal(
+  db
+    .prepare(
+      "SELECT count(*) AS n FROM journey_provider_events WHERE provider='resend' AND outcome='verified'",
+    )
+    .get().n,
+  1,
+);
+assert.equal(
+  (
+    await request("/webhooks/project-journey/paypal", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "paypal-auth-algo": "fixture",
+        "paypal-cert-url": "https://api-m.sandbox.paypal.com/fixture",
+        "paypal-transmission-id": "fixture",
+        "paypal-transmission-sig": "fixture",
+        "paypal-transmission-time": dt(0),
+      },
+      body: JSON.stringify({
+        id: "WH-FICTIONAL-FINAL-001",
+        event_type: "INVOICING.INVOICE.PAID",
+        resource: { id: iid },
+      }),
+    })
+  ).status,
+  200,
+);
+assert.equal(
+  db
+    .prepare(
+      "SELECT count(*) AS n FROM journey_provider_events WHERE provider='paypal'",
+    )
+    .get().n,
+  0,
+);
+const usd = (value) => ({ currency_code: "USD", value });
+const paypalBase = {
+  id: iid,
+  detail: { reference: po },
+  primary_recipients: [{ billing_info: { email_address: recipient } }],
+  status: "PAID",
+};
+providerInvoice = {
+  ...paypalBase,
+  amount: usd("823.50"),
+  due_amount: usd("91.50"),
+  payments: {
+    paid_amount: usd("823.50"),
+    transactions: [
+      {
+        type: "EXTERNAL",
+        payment_id: "MANUAL1234",
+        amount: usd("823.50"),
+        date: dt(40),
+      },
+    ],
+  },
+};
+assert.equal((await verify()).status, "provider-check-failed");
+assert.equal((await gateStatus()).reason, "awaiting-payment");
+providerInvoice = {
+  ...paypalBase,
+  amount: usd("960.75"),
+  gratuity: usd("45.75"),
+  due_amount: usd("0.00"),
+  payments: {
+    paid_amount: usd("960.75"),
+    transactions: [
+      {
+        type: "PAYPAL",
+        payment_id: "CHECKOUT1234",
+        amount: usd("960.75"),
+        date: dt(20),
+      },
+    ],
+  },
+};
+assert.equal((await verify()).status, "payment-verified");
+assert.equal((await verify()).status, "payment-verified");
+const paymentLedger = db
+  .prepare(
+    "SELECT count(*) AS count,SUM(amount_cents) AS gross FROM journey_verified_payment_ledger",
+  )
+  .get();
+const settled = db
+  .prepare(
+    "SELECT expected_cents,verified_tip_cents FROM journey_payment_invoices",
+  )
+  .get();
+assert.equal(paymentLedger.count, 1);
+assert.equal(paymentLedger.gross, 96075);
+assert.equal(settled.verified_tip_cents, 4575);
+assert.equal(
+  paymentLedger.gross - settled.verified_tip_cents,
+  settled.expected_cents,
+);
+assert.deepEqual(await gateStatus(), {
+  available: true,
+  reason: "available",
+  purchaseOrder: po,
+});
+assert.equal(
+  db.prepare("SELECT asana_task_gid FROM journey_orders").get().asana_task_gid,
+  null,
+);
+assert.ok(outbound.every(([host]) => host === "api-m.sandbox.paypal.com"));
+console.log(
+  "Signed delivery, verified checkout with gratuity, one gross ledger entry, and the Section 4 gate passed.",
+);

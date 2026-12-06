@@ -12,6 +12,28 @@ assert.equal(verifyNativePaidInvoice({...invoice,due_amount:{currency_code:"USD"
 assert.equal(verifyNativePaidInvoice({...invoice,amount:{currency_code:"EUR",value:"230.00"}},expected),null);
 assert.equal(verifyNativePaidInvoice({...invoice,payments:{...invoice.payments,paid_amount:{currency_code:"USD",value:"200.00"}}},expected),null);
 assert.equal(verifyNativePaidInvoice({...invoice,refunds:{refund_amount:{currency_code:"USD",value:"2.00"}}},expected),null);
+const usd=value=>({currency_code:"USD",value});
+const tippedExpected={...expected,amountCents:91500};
+const tipped={...invoice,amount:usd("960.75"),gratuity:usd("45.75"),
+  payments:{paid_amount:usd("960.75"),transactions:[
+    {type:"PAYPAL",payment_id:"TIPPED123",amount:usd("960.75")}
+  ]}};
+const tippedProof=verifyNativePaidInvoice(tipped,tippedExpected);
+assert.equal(tippedProof?.amountCents,91500);
+assert.equal(tippedProof?.tipCents,4575);
+assert.equal(tippedProof?.grossCents,96075);
+assert.equal(verifyNativePaidInvoice({...tipped,amount:usd("915.00")},tippedExpected)?.tipCents,4575);
+assert.equal(verifyNativePaidInvoice({...tipped,gratuity:undefined},tippedExpected),null);
+assert.equal(verifyNativePaidInvoice({...tipped,gratuity:usd("40.00")},tippedExpected),null);
+assert.equal(verifyNativePaidInvoice({...tipped,gratuity:{currency_code:"EUR",value:"45.75"}},tippedExpected),null);
+assert.equal(verifyNativePaidInvoice({...tipped,due_amount:usd("1.00")},tippedExpected),null);
+assert.equal(verifyNativePaidInvoice({...tipped,amount:usd("823.50")},tippedExpected),null);
+assert.equal(verifyNativePaidInvoice({...tipped,payments:{...tipped.payments,transactions:[
+  {...tipped.payments.transactions[0],type:"EXTERNAL"}
+]}},tippedExpected),null);
+assert.equal(verifyNativePaidInvoice({...tipped,payments:{...tipped.payments,transactions:[
+  {...tipped.payments.transactions[0],amount:usd("915.00")}
+]}},tippedExpected),null);
 assert.equal(selectNativePaymentEvent({event_type:"INVOICING.INVOICE.PAID",resource:{id:expected.invoiceId}}),expected.invoiceId);
 assert.equal(selectNativePaymentEvent({event_type:"INVOICING.INVOICE.PAID",resource:{id:"INV2-1234ABCD",invoice:{id:"INV2-DIFFERENT"}}}),null);
 console.log("Native PayPal invoice evidence tests passed");
