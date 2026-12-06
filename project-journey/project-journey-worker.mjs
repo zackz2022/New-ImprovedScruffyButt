@@ -2367,7 +2367,8 @@ async function ownerAgreementDownload(request,env) {
   if(!bytes)return response({status:"document-integrity-review-required"},409,request,env);
   return new Response(bytes,{headers:{
     "Content-Type":"application/pdf",
-    "Content-Disposition":'attachment; filename="'+params.po+"-r"+params.revision+"-"+params.kind+'.pdf"',
+    "Content-Disposition":(url.searchParams.get("preview")==="1"?"inline":"attachment")+
+      '; filename="'+params.po+"-r"+params.revision+"-"+params.kind+'.pdf"',
     "Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff",
     "X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; sandbox",
     "X-Robots-Tag":"noindex,nofollow","Vary":"Cookie"
@@ -2799,7 +2800,7 @@ async function confirmSandboxProjectDelivery(env,draft,orderId,closeout,actor){
 }
 
 function sandboxPaidRecords(db,orderId,revision){
-  return db.prepare("SELECT invoice_id,evidence_sha256,artifacts_json FROM journey_sandbox_paid_financial_records "+
+  return db.prepare("SELECT invoice_id,evidence_sha256,artifacts_json,recorded_at FROM journey_sandbox_paid_financial_records "+
     "WHERE order_id=? AND revision=?").bind(orderId,revision).first();
 }
 
@@ -2906,6 +2907,12 @@ async function fileSandboxSignedIntakeAgreements(request,env,order,draft,actor,s
     problem("A different signed pair was filed while this upload was running.",409);
 }
 
+function sandboxProjectPdf(bytes,filename,inline){
+  return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/pdf",
+    "Content-Disposition":(inline?"inline":"attachment")+'; filename="'+filename+'"',
+    "Content-Security-Policy":"default-src 'none'; sandbox; frame-ancestors 'none'"}});
+}
+
 async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,role){
   const db=env.JOURNEY_DB, po=draft.purchaseOrder, revision=draft.revision;
   const client=env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL.toLowerCase();
@@ -2934,8 +2941,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
       const key=format.replaceAll("-","_");
       const bytes=await readAndHashAgreement(env,{private_document_ref:intake[key+"_ref"],document_sha256:intake[key+"_sha256"]});
       if(!bytes)return invalid(503,request,env);
-      return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/pdf",
-        "Content-Disposition":'attachment; filename="'+po+'-'+format+'.pdf"'}});
+      return sandboxProjectPdf(bytes,po+"-"+format+".pdf",url.searchParams.get("preview")==="1");
     }
     if(request.method==="GET"&&format==="delivery-engine"&&
        (owner||(deliveryAccess&&transfer?.archive_sha256===closeout.archive_sha256))){
@@ -2952,8 +2958,7 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
       const file=JSON.parse(finance.artifacts_json)[format];
       const bytes=await readAndHashAgreement(env,{private_document_ref:file.ref,document_sha256:file.sha256});
       if(!bytes)return invalid(503,request,env);
-      return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/pdf",
-        "Content-Disposition":'attachment; filename="'+po+'-'+format+'.pdf"'}});
+      return sandboxProjectPdf(bytes,po+"-"+format+".pdf",url.searchParams.get("preview")==="1");
     }
     if(request.method==="GET"&&format==="delivery"&&closeout?.notice_id&&transfer?.archive_sha256===closeout.archive_sha256&&(owner||deliveryAccess)){
       const archive=await sandboxCloseoutArchive(env,closeout);
@@ -2964,12 +2969,12 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
         "Content-Disposition":'attachment; filename="'+po+'-sandbox-delivery.zip"'}});
     }
     if(request.method!=="GET"||format!=="copy")return invalid(404,request,env);
+    if(url.searchParams.get("download")==="1"&&(!owner||!row?.final_ref))return invalid(404,request,env);
     let bytes;
     if(row?.final_ref)bytes=await readAndHashAgreement(env,{private_document_ref:row.final_ref,document_sha256:row.final_sha256});
     else bytes=await copyrightSigningCopy(draft,row,env);
     if(!bytes)return invalid(503,request,env);
-    return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/pdf",
-      "Content-Disposition":'inline; filename="'+po+'-copyright-sandbox.pdf"'}});
+    return sandboxProjectPdf(bytes,po+"-copyright-sandbox.pdf",url.searchParams.get("download")!=="1");
   }
   if(request.method==="POST"){
     if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
@@ -3062,7 +3067,9 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
   return new Response(renderCopyrightSigningPage({role,purchaseOrder:po,nonce,csrf,action,state,
     deliveryAvailable:!!transfer&&(owner?!!closeout?.notice_id:deliveryAccess),deliveryNotified:!!transfer&&!!closeout?.notice_delivered_at,
     downloadServed:!!transfer?.served_at,downloadVerified:!!transfer?.opened_at,
-    paidRecordsAvailable:!!finance,intakeFiled:!!intake,
+    intakeFiled:!!intake,
+    fileHistory:owner?{revision,intakeFiledAt:intake?.attested_at,copyrightFiledAt:row?.final_ref?row.owner_signed_at:null,
+      paidFiledAt:finance?.recorded_at,deliveryFiledAt:transfer&&closeout?.notice_id?closeout.prepared_at:null}:null,
     deliveredBeforeIntake:!!closeout?.notice_id&&(!intake||intake.attested_at>closeout.prepared_at),
     deliveryConfirmed:!!closeout?.confirmed_at,deliveryAsanaCompleted:!!closeout?.asana_completed,
     invitationDelivered:!!row?.invite_delivered_at,ownerNoticeDelivered:!!row?.countersign_delivered_at}),{headers:{
@@ -3576,8 +3583,8 @@ async function ownerAgreementFormsIndex(request,env){
       const filed=await env.JOURNEY_DB.prepare("SELECT s.final_ref FROM journey_sandbox_copyright_signing s "+
         "JOIN journey_orders o ON o.id=s.order_id WHERE o.purchase_order=? AND s.revision=? AND s.final_ref IS NOT NULL")
         .bind(po,release.invoice.revision).first();
-      if(filed)sections+='<section><h2>Completed copyright agreement</h2><p><a href="'+
-        safe(sandboxSigningUrl("owner",po)+"&format=copy")+'">Open signed PDF</a></p></section>';
+      if(filed)sections+='<section><h2>File and Form History</h2><p><a href="'+
+        safe(sandboxSigningUrl("owner",po)+"#file-history")+'">Open File and Form History</a></p></section>';
     }
   }
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
@@ -3725,7 +3732,8 @@ async function ownerInvoiceReviewPage(request,env) {
               e.verification_state==="received";
             return '<section><b>'+safe(formName(e.agreement_kind))+' — Version '+safe(e.revision)+'</b>'+
               '<p>Status: '+safe(e.verification_state)+'</p>'+
-              '<p><a href="/__private/agreement-download'+safe(query)+'">Download Agreement PDF</a></p>'+
+              '<p><a href="/__private/agreement-download'+safe(query+'&preview=1')+'" target="_blank" rel="noopener">Preview Agreement PDF</a> · '+
+              '<a href="/__private/agreement-download'+safe(query)+'">Download Agreement PDF</a></p>'+
               (e.verification_state==="rejected"?
                 '<div><h4>Upload a Corrected Agreement Form</h4>'+
                 '<p>This form was rejected. Upload the corrected, signed form as a new version. The previous file and review are kept.</p>'+
@@ -3793,6 +3801,8 @@ async function ownerInvoiceReviewPage(request,env) {
           (!uploadReady?'<p>All real customer uploads remain disabled.</p>':'')+
           '</form></section>';
         const agreementPanel='<section><h3>Agreement Forms</h3>'+evidenceMarkup+
+          (sandboxCopyrightSigningEnabled(env)&&po===env.JOURNEY_SANDBOX_COPYRIGHT_PO?
+            '<p><a href="'+safe(sandboxSigningUrl("owner",po)+"#file-history")+'">Open File and Form History</a></p>':'')+
           '<p>Only signed forms that have been reviewed and approved meet the agreement requirements. '+
           'Uploading a form does not mean it has been approved.</p></section>';
         // Owner preview only: original main-form answers must be persisted and

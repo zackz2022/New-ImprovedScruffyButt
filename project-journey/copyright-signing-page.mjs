@@ -202,9 +202,34 @@ function bindSignedAgreementZip(zip){
   });
 }
 
+function renderFileHistory(url,history){
+  const date=new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",dateStyle:"medium"});
+  const filed=value=>value&&Number.isFinite(Date.parse(value))?date.format(new Date(value)):"Not filed";
+  const pdfs=[
+    ["Signed Customer Agreement","customer-agreement",history.intakeFiledAt],
+    ["Signed Liability Acknowledgment","liability-acknowledgment",history.intakeFiledAt],
+    ["Signed Copyright Transfer Agreement","copy",history.copyrightFiledAt],
+    ["Final invoice · Paid in full","paid-invoice",history.paidFiledAt],
+    ["Payment receipt","receipt",history.paidFiledAt]
+  ];
+  return `<section id="file-history"><h2>File and Form History</h2><p>Revision ${history.revision}</p>
+    <ul>${pdfs.map(([name,format,when])=>{
+      const file=url+"&amp;format="+format;
+      const preview=format==="copy"?file:file+"&amp;preview=1";
+      const download=format==="copy"?file+"&amp;download=1":file;
+      return `<li><strong>${name}</strong> · ${filed(when)}
+        ${when?`<p><a href="${preview}" target="_blank" rel="noopener" aria-label="Preview ${name}">Preview PDF</a> ·
+          <a href="${download}" aria-label="Download ${name}">Download PDF</a></p>`:""}</li>`;
+    }).join("")}
+      <li><strong>Encrypted delivery ZIP</strong> · ${filed(history.deliveryFiledAt)}
+        ${history.deliveryFiledAt?`<p><a href="#project-delivery">Open ZIP in browser</a> ·
+          <a href="${url}&amp;format=delivery">Download ZIP</a></p>`:""}</li>
+    </ul></section>`;
+}
+
 export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, action, state, invitationDelivered, ownerNoticeDelivered,
-  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted, paidRecordsAvailable,
-  intakeFiled, deliveredBeforeIntake}) {
+  deliveryAvailable, deliveryNotified, downloadServed, downloadVerified, deliveryConfirmed, deliveryAsanaCompleted,
+  intakeFiled, deliveredBeforeIntake, fileHistory}) {
   const owner = role === "owner";
   const showSignature = action === "sign";
   const route = owner ? "copyright-countersign" : "copyright-sign";
@@ -230,7 +255,8 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
     <style>body{max-width:46rem;margin:2rem auto;padding:0 1rem;background:#18121b;color:#fff;font:1rem/1.6 system-ui,sans-serif}a{color:#ffb8df}canvas{background:white;width:100%;aspect-ratio:32/9;display:block;touch-action:none}button,input{font:inherit}button{min-height:44px;margin:.5rem 0}fieldset{min-width:0}input[type=text]{display:block;max-width:100%;padding:.3rem}</style>
     </head><body><main><h1>Copyright Transfer Agreement</h1><p>Sandbox · ${purchaseOrder}</p>
     <p>${statuses[state]}</p><p><a href="${url}&amp;format=copy" target="_blank" rel="noopener">Open PDF signing copy</a></p>
-    ${deliveryAvailable ? `<h2>Project delivery</h2><p><a href="${url}&amp;format=delivery">Download encrypted sandbox delivery ZIP</a></p>` : ""}
+    ${fileHistory?renderFileHistory(url,fileHistory):""}
+    ${deliveryAvailable ? `<h2 id="project-delivery">Project delivery</h2>${owner?"":`<p><a href="${url}&amp;format=delivery">Download encrypted sandbox delivery ZIP</a></p>`}` : ""}
     ${deliveryAvailable ? `<form data-unlock-form><label>Purchase order number
       <input data-archive-password type="password" required maxlength="17" autocomplete="off"></label>
       <button>Unlock files in browser</button></form>
@@ -248,12 +274,9 @@ export function renderCopyrightSigningPage({role, purchaseOrder, nonce, csrf, ac
     ${downloadVerified ? "<p>The client verified they opened the encrypted ZIP.</p>" : ""}
     ${deliveryConfirmed ? (deliveryAsanaCompleted ? "<p>Delivery confirmed. The project and Asana closeout are complete.</p>" :
       "<p>Delivery confirmed. The Asana closeout is pending.</p>") : ""}
-    ${paidRecordsAvailable ? `<h2>Filed payment records</h2><p><a href="${url}&amp;format=paid-invoice">Download paid invoice copy</a> ·
-      <a href="${url}&amp;format=receipt">Download payment receipt</a></p>` : ""}
     ${owner ? `<h2>Signed project agreements</h2>
       ${deliveredBeforeIntake?"<p>The earlier sandbox release went out before both agreements were filed.</p>":""}
-      ${intakeFiled ? `<p><a href="${url}&amp;format=customer-agreement">Download signed Customer Agreement</a> ·
-        <a href="${url}&amp;format=liability-acknowledgment">Download signed Liability Acknowledgment</a></p>` :
+      ${intakeFiled ? '<p>Both signed PDFs are filed. <a href="#file-history">View them in File and Form History.</a></p>' :
         `<p>File the two signed PDFs before releasing the project.</p>
         <details><summary>Select the PDFs from a ZIP</summary>
           <p><label>Agreement ZIP <input data-intake-zip type="file" accept=".zip,application/zip"></label></p>

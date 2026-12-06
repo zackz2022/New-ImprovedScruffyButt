@@ -655,7 +655,15 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   assert.equal(initial.customer_agreement_sha256,fixture(Buffer.from(await customerPdf.arrayBuffer())));
   assert.equal(initial.liability_acknowledgment_sha256,fixture(Buffer.from(await liabilityPdf.arrayBuffer())));
   assert.equal((await getSigning(clientPath+"&format=customer-agreement",clientHeaders)).status,404);
-  assert.equal((await getSigning(ownerSigningPath+"&format=customer-agreement",ownerSigningHeaders)).status,200);
+  for(const document of ["customer-agreement","liability-acknowledgment"]){
+    const download=await getSigning(ownerSigningPath+"&format="+document,ownerSigningHeaders);
+    assert.equal(download.status,200);
+    assert.match(download.headers.get("Content-Disposition"),/^attachment/);
+    const preview=await getSigning(ownerSigningPath+"&format="+document+"&preview=1",ownerSigningHeaders);
+    assert.equal(preview.status,200);
+    assert.match(preview.headers.get("Content-Disposition"),/^inline/);
+    assert.deepEqual(Buffer.from(await download.arrayBuffer()),Buffer.from(await preview.arrayBuffer()));
+  }
   assert.equal((await getSigning(clientPath+"&format=delivery",clientHeaders)).status,404);
   const releaseCsrf=await signingCsrf(ownerSigningPath,"release");
   const releaseAction={action:"release",csrf:releaseCsrf};
@@ -719,11 +727,23 @@ if(process.env.SANDBOX_COPYRIGHT_TEST_TEMPLATE){
   for(const document of ["paid-invoice","receipt"]){
     const response=await getSigning(ownerSigningPath+"&format="+document);
     assert.equal(response.status,200);
+    assert.match(response.headers.get("Content-Disposition"),/^attachment/);
     const bytes=Buffer.from(await response.arrayBuffer());
     assert.equal(bytes.subarray(0,5).toString(),"%PDF-");
     assert.equal(paymentArtifacts[document].sha256,fixture(bytes));
+    const preview=await getSigning(ownerSigningPath+"&format="+document+"&preview=1");
+    assert.match(preview.headers.get("Content-Disposition"),/^inline/);
+    assert.deepEqual(Buffer.from(await preview.arrayBuffer()),bytes);
     assert.equal((await getSigning(clientPath+"&format="+document,clientHeaders)).status,404);
   }
+  const ownerHistory=await (await getSigning(ownerSigningPath)).text();
+  assert.match(ownerHistory,/id="file-history"/);
+  assert.match(ownerHistory,/aria-label="Preview Payment receipt"/);
+  assert.match(ownerHistory,/Download ZIP/);
+  const copyrightDownload=await getSigning(ownerSigningPath+"&format=copy&download=1");
+  assert.match(copyrightDownload.headers.get("Content-Disposition"),/^attachment/);
+  assert.deepEqual(Buffer.from(await copyrightDownload.arrayBuffer()),finalCopy);
+  assert.doesNotMatch(await (await getSigning(clientPath,clientHeaders)).text(),/id="file-history"/);
   assert.equal(paymentArtifacts["paypal-source"].sha256,fixture(files.get(paymentArtifacts["paypal-source"].ref)));
   assert.equal(db.prepare("SELECT archive_sha256 FROM journey_sandbox_project_closeout").get().archive_sha256,fixture(archive));
   assert.match(await (await getSigning(ownerSigningPath)).text(),/project and Asana closeout are complete/);
