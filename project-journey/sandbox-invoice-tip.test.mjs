@@ -19,13 +19,13 @@ CREATE TABLE journey_orders(id INTEGER PRIMARY KEY,purchase_order TEXT UNIQUE,su
 CREATE TABLE journey_sandbox_invoice_reviews(order_id INTEGER PRIMARY KEY,purchase_order TEXT,snapshot_json TEXT,created_at TEXT);
 CREATE TABLE journey_invoice_delivery_evidence(invoice_id TEXT PRIMARY KEY,order_id INTEGER,resend_email_id TEXT,sent_at TEXT,delivered_at TEXT,resend_event_id TEXT,sandbox_payer_url TEXT);
 CREATE TABLE journey_events(event_id TEXT PRIMARY KEY,order_id INTEGER,event_type TEXT,happened_at TEXT);
-CREATE TABLE sandbox_paypal_asana_links(purchase_order TEXT PRIMARY KEY,asana_task_gid TEXT,paypal_final_invoice_id TEXT,final_balance_expected_cents INTEGER,final_status TEXT);
 `);
 for (const filename of [
   "0003_native_provider_events",
   "0008_verified_payment_ledger",
   "0009_payment_adjustments",
   "0010_verified_invoice_gratuity",
+  "0011_sandbox_asana_payment_handoffs",
 ]) {
   db.exec(
     readFileSync(
@@ -130,6 +130,10 @@ const env = {
 
 let providerInvoice;
 const outbound = [];
+const asaParent = "12345", asaProject = "456", asaReview = "789";
+const asaOrderTitle = "[SANDBOX TEST] New Project | " + po;
+let asaTask, reviewTask;
+let parentPosts = 0, reviewPosts = 0;
 globalThis.fetch = async (url, options) => {
   const path = new URL(url);
   if (path.origin === issuer)
@@ -137,6 +141,28 @@ globalThis.fetch = async (url, options) => {
       keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test-key" }],
     });
   outbound.push([path.host, path.pathname, options?.method ?? "GET"]);
+  if (path.host === "app.asana.com") {
+    const method = options?.method ?? "GET";
+    if (path.pathname === "/api/1.0/tasks" && method === "POST") {
+      parentPosts++;
+      const data = JSON.parse(options.body).data;
+      assert.equal(data.name, asaOrderTitle);
+      assert.equal(data.memberships[0].project, asaProject);
+      asaTask = { gid: asaParent, name: data.name, memberships: [{ project: { gid: asaProject } }] };
+      return Response.json({ data: { gid: asaParent } }, { status: 201 });
+    }
+    if (path.pathname === "/api/1.0/tasks/" + asaParent) return Response.json({ data: asaTask });
+    assert.equal(path.pathname, "/api/1.0/tasks/" + asaParent + "/subtasks");
+    if (method === "POST") {
+      reviewPosts++;
+      const data = JSON.parse(options.body).data;
+      assert.equal(data.name, "[SANDBOX TEST] Review copyright transfer | " + po);
+      assert.ok(data.notes.includes(iid) && data.notes.includes(copyright));
+      reviewTask = { gid: asaReview, ...data };
+      throw Error("Asana accepted the task but the response was lost");
+    }
+    return Response.json({ data: reviewTask ? [reviewTask] : [] });
+  }
   assert.equal(path.host, "api-m.sandbox.paypal.com");
   if (path.pathname === "/v1/oauth2/token")
     return Response.json({ access_token: "fixture" });
@@ -320,11 +346,26 @@ assert.equal(
 );
 assert.match(await (await copyrightReview()).text(), /Waiting for the Asana handoff/);
 db.prepare("UPDATE journey_orders SET asana_task_gid=? WHERE id=1").run("12345");
-db.prepare("INSERT INTO sandbox_paypal_asana_links VALUES (?,?,?,?,?)")
-  .run(po, "12345", "INV2-WRONG-INVOICE", 91500, "verified_paid");
+db.prepare("INSERT INTO sandbox_paypal_asana_links(purchase_order,asana_task_gid,asana_project_gid,project_total_cents,deposit_expected_cents,final_balance_expected_cents,paypal_final_invoice_id,final_status,created_at,updated_at) VALUES (?,?,?,?,0,?,?,'verified_paid',?,?)")
+  .run(po, asaParent, asaProject, 91500, 91500, "INV2-WRONG-INVOICE", dt(30), dt(30));
 assert.match(await (await copyrightReview()).text(), /Waiting for the Asana handoff/);
-db.prepare("UPDATE sandbox_paypal_asana_links SET paypal_final_invoice_id=? WHERE purchase_order=?")
-  .run(iid, po);
+assert.ok(outbound.every(([host]) => host === "api-m.sandbox.paypal.com"));
+db.prepare("DELETE FROM sandbox_paypal_asana_links WHERE purchase_order=?").run(po);
+db.prepare("UPDATE journey_orders SET asana_task_gid=NULL WHERE id=1").run();
+Object.assign(env, {
+  JOURNEY_ENABLE_SANDBOX_COPYRIGHT_ASANA_HANDOFF: "true",
+  ASANA_PAT: "fictional-sandbox-token",
+  ASANA_INTAKE_PROJECT_GID: asaProject,
+  JOURNEY_ASANA_SMOKE_WORKSPACE_GID: "321",
+  JOURNEY_ASANA_SMOKE_SECTION_GID: "654",
+});
+assert.equal((await verify()).status, "payment-verified");
+assert.match(await (await copyrightReview()).text(), /Waiting for the Asana handoff/);
+assert.equal((await verify()).status, "payment-verified");
+assert.equal((await verify()).status, "payment-verified");
+assert.equal(parentPosts, 1);
+assert.equal(reviewPosts, 1);
+assert.equal(db.prepare("SELECT final_status FROM sandbox_paypal_asana_links WHERE purchase_order=?").get(po).final_status,"verified_paid");
 const draft = await (await copyrightReview()).text();
 assert.match(draft, /Draft for owner review/);
 assert.match(draft, /2026-11-27/);
@@ -334,7 +375,7 @@ assert.match(draft, /Approved &lt;revision&gt; × 2/);
 assert.match(draft, /id="owner-signature-date" type="date" readonly/);
 assert.match(draft, /id="client-signature-date" type="date" readonly/);
 assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
-assert.ok(outbound.every(([host]) => host === "api-m.sandbox.paypal.com"));
+assert.ok(outbound.every(([host]) => ["api-m.sandbox.paypal.com", "app.asana.com"].includes(host)));
 
 const fixturePath = "/__private/project-tracking/delivery-fixture";
 const legacy = await (await request(fixturePath, { headers: ownerHeaders })).json();

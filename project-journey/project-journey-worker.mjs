@@ -515,9 +515,11 @@ async function reconcileAsanaTask(env,order) {
   const project=env.ASANA_INTAKE_PROJECT_GID;
   if(!/^\d+$/.test(project||""))return null;
   const url=new URL("https://app.asana.com/api/1.0/projects/"+project+"/tasks");
+  return findAsanaTask(env,url,asanaOrderTaskName(order));
+}
+async function findAsanaTask(env,url,expected,notes){
   url.searchParams.set("limit","100");
-  url.searchParams.set("opt_fields","gid,name");
-  const expected=asanaOrderTaskName(order);
+  url.searchParams.set("opt_fields",notes===undefined?"gid,name":"gid,name,notes");
   let gid=null;
   for(let page=0;page<5;page++){
     const resp=await fetch(url,{
@@ -528,6 +530,7 @@ async function reconcileAsanaTask(env,order) {
     if(!Array.isArray(body.data))throw Error("Invalid Asana reconciliation response");
     for(const task of body.data){
       if(task.name!==expected||!/^\d+$/.test(task.gid||""))continue;
+      if(notes!==undefined&&task.notes!==notes)throw Error("Asana task details conflict with the verified invoice");
       if(gid&&gid!==task.gid)throw Error("More than one Asana task matches this PO");
       gid=task.gid;
     }
@@ -537,7 +540,7 @@ async function reconcileAsanaTask(env,order) {
       throw Error("Invalid Asana page");
     url.searchParams.set("offset",offset);
   }
-  throw Error("Asana project review is incomplete");
+  throw Error("Asana task review is incomplete");
 }
 function normalizeRequestedWork(services) {
   if(!Array.isArray(services)||!services.length||services.length>30)throw Error("Invalid services");
@@ -841,6 +844,76 @@ async function sandboxSection4Status(env,po) {
      }))return {available:false,reason:"delivery-order-unverified"};
   return {available:true,reason:"available",invoice};
 }
+
+function sandboxAsanaPaidHandoff(db,orderId,invoice){
+  return db.prepare(
+    "SELECT 1 FROM sandbox_paypal_asana_links a JOIN journey_orders o "+
+    "ON o.purchase_order=a.purchase_order AND o.asana_task_gid=a.asana_task_gid "+
+    "WHERE o.id=? AND a.paypal_final_invoice_id=? AND a.final_balance_expected_cents=? "+
+    "AND a.final_status='verified_paid'"
+  ).bind(orderId,invoice.invoice_id,invoice.expected_cents).first();
+}
+
+async function syncSandboxCopyrightReviewToAsana(env,order,invoice){
+  const db=env.JOURNEY_DB, po=order.purchase_order, project=env.ASANA_INTAKE_PROJECT_GID;
+  if(!env.ASANA_PAT||![project,env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID,env.JOURNEY_ASANA_SMOKE_SECTION_GID]
+     .every(gid=>/^\d+$/.test(gid||"")))return false;
+  if(await sandboxAsanaPaidHandoff(db,order.id,invoice))return true;
+
+  const now=new Date().toISOString(), sandboxOrder={...order,sandboxFixture:true};
+  const parent=await ensureJourneyAsanaTask(env,sandboxOrder,now);
+  if(!/^\d+$/.test(parent||""))return false;
+  const base="https://app.asana.com/api/1.0/tasks/";
+  const headers={"Authorization":"Bearer "+env.ASANA_PAT,"Content-Type":"application/json"};
+  const parentResponse=await fetch(base+parent+"?opt_fields=gid,name,memberships.project.gid",{
+    headers,signal:AbortSignal.timeout(5000)
+  });
+  if(!parentResponse.ok)return false;
+  const parentTask=(await parentResponse.json()).data;
+  if(parentTask?.gid!==parent||parentTask.name!==asanaOrderTaskName(sandboxOrder)||
+     !parentTask.memberships?.some(membership=>membership.project?.gid===project))return false;
+
+  const path=base+parent+"/subtasks";
+  const title="[SANDBOX TEST] Review copyright transfer | "+po;
+  const notes="Verified final invoice "+invoice.invoice_id+" for "+po+
+    ". Review the draft privately before client signing. https://"+resendSandboxHost+
+    "/__private/agreement-form?kind=section_4&po="+encodeURIComponent(po);
+  let review=await findAsanaTask(env,new URL(path),title,notes);
+  if(!review){
+    const attempt="sandbox-copyright-review-asana-"+po+"-v"+invoice.revision;
+    const claim=await db.prepare(
+      "INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,'sandbox-copyright-review-asana-attempt',?)"
+    ).bind(attempt,order.id,now).run();
+    if(claim.meta?.changes!==1)return false;
+    // After a timeout, later runs only reconcile the task that may already exist.
+    const created=await fetch(path,{
+      method:"POST",headers,body:JSON.stringify({data:{name:title,notes}}),signal:AbortSignal.timeout(10000)
+    });
+    if(!created.ok){
+      if([400,401,403,404,422,429].includes(created.status)){
+        await db.prepare("DELETE FROM journey_events WHERE event_id=? AND order_id=?").bind(attempt,order.id).run();
+      }
+      return false;
+    }
+    const createdTask=(await created.json()).data;
+    review=await findAsanaTask(env,new URL(path),title,notes);
+    if(!review||review!==createdTask?.gid)return false;
+  }
+
+  const current=await sandboxSection4Status(env,po);
+  if(!current.available||current.invoice.invoice_id!==invoice.invoice_id)return false;
+  await db.prepare(
+    "INSERT INTO sandbox_paypal_asana_links(purchase_order,asana_task_gid,asana_project_gid,project_total_cents,"+
+      "deposit_expected_cents,final_balance_expected_cents,paypal_final_invoice_id,final_status,created_at,updated_at) "+
+      "VALUES (?,?,?,?,0,?,?,'verified_paid',?,?) ON CONFLICT(purchase_order) DO UPDATE SET "+
+      "paypal_final_invoice_id=excluded.paypal_final_invoice_id,final_status='verified_paid',updated_at=excluded.updated_at "+
+      "WHERE asana_task_gid=excluded.asana_task_gid AND asana_project_gid=excluded.asana_project_gid "+
+      "AND final_balance_expected_cents=excluded.final_balance_expected_cents "+
+      "AND (paypal_final_invoice_id IS NULL OR paypal_final_invoice_id=excluded.paypal_final_invoice_id)"
+  ).bind(po,parent,project,invoice.expected_cents,invoice.expected_cents,invoice.invoice_id,now,now).run();
+  return !!await sandboxAsanaPaidHandoff(db,order.id,invoice);
+}
+
 async function ownerCreateSandboxDeliveryFixture(request,env,url) {
   if(!resendSmokeEnabled(request,env)||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
      !env.JOURNEY_DB)return invalid(404,request,env);
@@ -1267,6 +1340,13 @@ async function ownerSandboxPayPalTest(request,env,url) {
   if(!payment.settled_at){
     const verifiedAt=new Date().toISOString();
     await db.batch(paymentSettlementStatements(db,payment,proof,verifiedAt));
+  }
+  if(deliveryRun&&env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_ASANA_HANDOFF==="true"){
+    try{
+      const release=await sandboxSection4Status(env,po);
+      if(release.available&&release.invoice.invoice_id===payment.invoice_id)
+        await syncSandboxCopyrightReviewToAsana(env,order,release.invoice);
+    }catch { /* Keep settlement intact so owner verification can reconcile the handoff later. */ }
   }
   return response({status:"payment-verified",invoiceId:payment.invoice_id},200,request,env);
 }
@@ -2252,12 +2332,7 @@ async function ownerAgreementReview(request,env) {
 
 async function sandboxCopyrightReview(request,env,order,invoice){
   const db=env.JOURNEY_DB, po=order.purchase_order;
-  const handoff=await db.prepare(
-    "SELECT 1 FROM sandbox_paypal_asana_links a JOIN journey_orders o "+
-    "ON o.purchase_order=a.purchase_order AND o.asana_task_gid=a.asana_task_gid "+
-    "WHERE o.id=? AND a.paypal_final_invoice_id=? AND a.final_balance_expected_cents=? "+
-    "AND a.final_status='verified_paid'"
-  ).bind(order.id,invoice.invoice_id,invoice.expected_cents).first();
+  const handoff=await sandboxAsanaPaidHandoff(db,order.id,invoice);
   const safe=value=>escapeHtml(String(value));
   const heading="Copyright Transfer Agreement";
   const signingNonce=crypto.randomUUID().replace(/-/g,"");
