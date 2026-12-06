@@ -25,11 +25,13 @@ const isInt = (n) => Number.isSafeInteger(n);
 // One payment breakdown for the quotation tool and the sandbox checkout.
 // All amounts are cents. A signed-up partner must be verified before a backend
 // checkout can pass businessPartner=true; a client-supplied flag is not proof.
-function computePaymentBreakdown({ subtotal, labor, brandingFee, corporate, qualifyingScope, businessPartner = false }) {
+function computePaymentBreakdown({ subtotal, labor, brandingFee, corporate, qualifyingScope, businessPartner = false, prepaidHours = 0 }) {
+  const prepaidLabor = prepaidHours * HOURLY_CENTS;
+  labor = Math.max(labor, prepaidLabor);
   const grossTotal = subtotal + labor + brandingFee;
   const laborDiscountEligible = labor > 0 &&
     (corporate || (grossTotal >= 200000 && qualifyingScope));
-  const upfrontLabor = corporate ? labor : Math.round(labor * 0.65);
+  const upfrontLabor = prepaidHours ? prepaidLabor : corporate ? labor : Math.round(labor * 0.65);
   const laborDiscount = laborDiscountEligible ? Math.round(upfrontLabor * 0.20) : 0;
   const partnerDiscount = businessPartner && !corporate
     ? Math.round((subtotal + labor) * 0.20) : 0;
@@ -41,7 +43,7 @@ function computePaymentBreakdown({ subtotal, labor, brandingFee, corporate, qual
   const netLabor = partnerWins ? labor - Math.round(labor * 0.20) : labor;
   const total = grossTotal - discount;
   const calculatedInitial = Math.round(netBase * 0.35) +
-    (corporate ? netLabor : Math.round(netLabor * 0.65)) + brandingFee -
+    (prepaidHours ? (partnerWins ? Math.round(prepaidLabor * 0.8) : prepaidLabor) : corporate ? netLabor : Math.round(netLabor * 0.65)) + brandingFee -
     (partnerWins ? 0 : laborDiscount);
   const dueNow = total <= FULL_PAYMENT_THRESHOLD
     ? total : Math.min(total, calculatedInitial);
@@ -115,12 +117,13 @@ export function calculateServiceCart(items, options = {}) {
     else if (standaloneUnits > 1 || customizations > 0) floorHours = 6;
     else floorHours = 2;
   }
-  const totalLabor = floorHours * HOURLY_CENTS;
+  const prepaidHours = requiredPrepaidHours({ pages: websitePages, corporate: hasCorporate && standaloneUnits > 0 });
+  const totalLabor = Math.max(floorHours, prepaidHours) * HOURLY_CENTS;
   const baseAndAddons = lines.reduce((n, l) => n + l.base + l.addons, 0);
   const brandingFee = kits * BRANDING_DEPOSIT_CENTS;
   // Do not trust partner status from customer-provided checkout selections.
   const quote = computePaymentBreakdown({
-    subtotal: baseAndAddons, labor: totalLabor, brandingFee,
+    subtotal: baseAndAddons, labor: totalLabor, brandingFee, prepaidHours,
     corporate: hasCorporate && totalLabor > 0,
     qualifyingScope: standaloneUnits > 1 || customizations > 0 || websitePages >= 3,
     businessPartner: options.businessPartnerVerified === true
@@ -132,7 +135,7 @@ export function calculateServiceCart(items, options = {}) {
     payments.push({ label: "Initial project payment", cents: quote.dueNow - brandingFee });
   }
   return {
-    currency: "USD", lines, payments, totalLabor, floorHours,
+    currency: "USD", lines, payments, totalLabor, floorHours, prepaidHours,
     brandingFee, brandingBundle: kits >= 2, grossTotal: quote.grossTotal,
     discount: quote.discount, discountRule: quote.discountRule,
     discountEligible: quote.laborDiscountEligible, total: quote.total,
@@ -389,16 +392,17 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
     else { hours = 2; laborTier = "simple-service"; }
   }
   const hourlyRate = HOURLY_CENTS;
-  const labor = hours * hourlyRate;
+  const prepaidHours = requiredPrepaidHours({ pages: websitePages, corporate: corporate && serviceUnits > 0 });
+  const labor = Math.max(hours, prepaidHours) * hourlyRate;
   const brandingFee = kitCount * BRANDING_DEPOSIT_CENTS;
   const quote = computePaymentBreakdown({
-    subtotal, labor, brandingFee, corporate: corporate && labor > 0,
+    subtotal, labor, brandingFee, prepaidHours, corporate: corporate && labor > 0,
     qualifyingScope: serviceUnits > 1 || customizationUnits > 0 || websitePages >= 3,
     businessPartner
   });
   return {
     currency: "USD", subtotal, structured: true, corporate,
-    websitePages, minimumWebsitePages: websitePages, laborTier, hours, hourlyRate,
+    websitePages, minimumWebsitePages: websitePages, laborTier, hours, prepaidHours, hourlyRate,
     labor, brandingFee, kitCount, grossTotal: quote.grossTotal,
     laborDiscountEligible: quote.laborDiscountEligible,
     discount: quote.discount, discountRule: quote.discountRule,
