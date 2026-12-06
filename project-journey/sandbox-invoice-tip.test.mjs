@@ -331,6 +331,8 @@ assert.match(draft, /2026-11-27/);
 assert.match(draft, /Fictional Project Journey delivery test/);
 assert.match(draft, /Agreed site design/);
 assert.match(draft, /Approved &lt;revision&gt; × 2/);
+assert.match(draft, /id="owner-signature-date" type="date" readonly/);
+assert.match(draft, /id="client-signature-date" type="date" readonly/);
 assert.doesNotMatch(draft, /Unapproved extras|<form|signer-ack/);
 assert.ok(outbound.every(([host]) => host === "api-m.sandbox.paypal.com"));
 console.log(

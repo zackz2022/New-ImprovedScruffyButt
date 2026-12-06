@@ -1,4 +1,5 @@
 import { buildCopyrightTransferDraft, prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
+import { renderCopyrightSignaturePreview } from "./copyright-signature-preview.mjs";
 import { matchPayPalInvoiceAmounts, paypalUsdCents as nativeCents, verifyNativePaidInvoice } from "./native-payment-proof.mjs";
 
 // Native project webhook receiver security helpers. No legacy lead references.
@@ -2251,6 +2252,7 @@ async function sandboxCopyrightReview(request,env,order,invoice){
   ).bind(order.id,invoice.invoice_id,invoice.expected_cents).first();
   const safe=value=>escapeHtml(String(value));
   const heading="Copyright Transfer Agreement";
+  const signingNonce=crypto.randomUUID().replace(/-/g,"");
   let review='<p>Waiting for the Asana handoff for this final invoice.</p>';
   if(handoff){
     const row=await db.prepare(
@@ -2267,15 +2269,16 @@ async function sandboxCopyrightReview(request,env,order,invoice){
     }).join("");
     review='<h2>Draft for owner review</h2><dl>'+fields+'</dl>'+
       '<p>Confirm the covered work, rights holder, rights granted and excluded assets before approving a signing copy.</p>'+
-      '<p>Signing and filing require the approved copyright transfer document.</p>';
+      '<p>Signing and filing require the approved copyright transfer document.</p>'+
+      renderCopyrightSignaturePreview(signingNonce);
   }
   return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>'+heading+'</title>'+
-    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;background:#18121b;color:#fff}h1,a{color:#ffb8df}dt{font-weight:700;margin-top:.75rem}dd{margin:0;overflow-wrap:anywhere}</style></head><body><main>'+
+    '<style>body{font:17px/1.6 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;background:#18121b;color:#fff}h1,a{color:#ffb8df}dt{font-weight:700;margin-top:.75rem}dd{margin:0;overflow-wrap:anywhere}fieldset{margin:1rem 0;min-width:0}canvas{display:block;width:100%;height:160px;background:#fff;touch-action:none;margin-bottom:1rem}button,input{min-height:44px;font:inherit;margin:.35rem}</style></head><body><main>'+
     '<p><a href="/__private/agreement-forms?po='+encodeURIComponent(po)+'">All Agreement Forms</a></p>'+
     '<h1>'+heading+'</h1>'+review+'</main></body></html>',{headers:{...commonHeaders,
     "Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
-    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';frame-ancestors 'none'"}});
+    "Content-Security-Policy":"default-src 'none';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'"}});
 }
 
 async function ownerAgreementFormPage(request,env){
