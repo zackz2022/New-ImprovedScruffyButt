@@ -13,6 +13,12 @@ export const LABOR_CAP_MULTIPLIER = 2;
 export const FLOOR_SMALL_HOURS = 4;
 export const FLOOR_LARGE_HOURS = 14;
 
+// Prepaid hours are distinct from the agreed labor allowance.
+export function requiredPrepaidHours({ pages = 0, corporate = false, advanced = false, ecommerce = false, multiSite = false, extraEcommerce = false, corporateKit = false } = {}) {
+  const hours = Math.max(pages >= 8 || advanced || multiSite ? 116 : 0, corporate || ecommerce ? 96 : 0, pages >= 5 ? 72 : 0);
+  return hours * (extraEcommerce || corporateKit ? 2 : 1);
+}
+
 const percent = (n, p) => Math.floor((n * p + 50) / 100);
 const isInt = (n) => Number.isSafeInteger(n);
 
@@ -88,7 +94,7 @@ export function calculateServiceCart(items, options = {}) {
       standaloneUnits += quantity;
       if (["single", "standard", "complex", "website", "corporate"].includes(type)) {
         hasWebsite = true;
-        const pageMinimum = type === "complex" ? 4 : type === "standard" ? 3 : 1;
+        const pageMinimum = type === "complex" ? 5 : type === "standard" ? 3 : 1;
         websitePages += (pageMinimum + extraPages) * quantity;
       }
     }
