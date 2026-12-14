@@ -900,3 +900,54 @@ for(const row of recordedIntake){
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_ledger").get().count,1);
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_sandbox_intake_signatures").get().count,2);
 console.log("Sandbox intake: owner-first signing, replay, and same-PO signed PDF downloads passed.");
+
+const rehearsal="/__private/agreement-forms?flow=request-rehearsal";
+const oldFetch=globalThis.fetch;
+const requestTasks=[];
+const newRequestGid="99925";
+const challengeResponse=(token)=>({success:true,hostname:new URL(origin).hostname,
+  action:token==="wrong-action"?"wrong":"request_sandbox"});
+globalThis.fetch=async(url,opts)=>{
+  const path=new URL(url);
+  if(path.host==="challenges.cloudflare.com"){
+    assert.equal(opts.body.get("secret"),"isolated-turnstile-secret");
+    return Response.json(challengeResponse(opts.body.get("response")));
+  }
+  if(path.host==="app.asana.com"&&opts?.method==="POST"&&path.pathname==="/api/1.0/tasks"){
+    const work=JSON.parse(opts.body).data;
+    assert.match(work.name,/^\[SANDBOX TEST\] New Project \| SBDD-20\d\d-[1-9]\d{6}$/);
+    assert.equal(work.memberships[0].project,asaProject);
+    assert.doesNotMatch(work.notes,/example\.invalid|Fictional website Request rehearsal/);
+    requestTasks.push(work);
+    return Response.json({data:{gid:newRequestGid}},{status:201});
+  }
+  if(["api.resend.com","api-m.sandbox.paypal.com"].includes(path.host))assert.fail("No notification or payment from rehearsal");
+  return oldFetch(url,opts);
+};
+db.exec("CREATE TABLE IF NOT EXISTS journey_access_attempts(key_hash TEXT PRIMARY KEY,next_allowed_at TEXT,last_requested_at TEXT)");
+Object.assign(env,{JOURNEY_ENABLE_SANDBOX_WEBSITE_REQUEST:"true",JOURNEY_WEBSITE_REQUEST_SITEKEY:"isolated-widget-guard",
+  JOURNEY_WEBSITE_REQUEST_TURNSTILE_SECRET:"isolated-turnstile-secret",JOURNEY_WEBSITE_REQUEST_REHEARSAL_KEY:"b429e145-bd6c-4c19-9436-e49fa92eb0f2"});
+const newTest=await request(rehearsal,{headers:ownerHeaders});
+assert.equal(newTest.status,200);
+const newCsrf=(await newTest.text()).match(/JSON\.stringify\(\{csrf:"([0-9a-f.]+)"/)?.[1];
+assert.ok(newCsrf);
+const sendRehearsal=(turnstileToken,headers=ownerHeaders)=>request(rehearsal,{method:"POST",headers,
+  body:JSON.stringify({csrf:newCsrf,turnstileToken})});
+assert.equal((await sendRehearsal("valid",clientHeaders)).status,403);
+assert.equal((await sendRehearsal("wrong-action")).status,403);
+db.exec("DELETE FROM journey_access_attempts");
+const accept=await sendRehearsal("first");
+assert.equal(accept.status,202);
+const fixtureRequest=await accept.json();
+assert.match(fixtureRequest.purchaseOrder,/^SBDD-20\d\d-[1-9]\d{6}$/);
+assert.equal(fixtureRequest.asanaTask,newRequestGid);
+db.exec("DELETE FROM journey_access_attempts");
+assert.deepEqual(await (await sendRehearsal("fresh-replay")).json(),fixtureRequest);
+assert.equal(requestTasks.length,1);
+const savedRequest=db.prepare("SELECT id,stage,asana_task_gid FROM journey_orders WHERE purchase_order=?").get(fixtureRequest.purchaseOrder);
+assert.equal(savedRequest.stage,"agreement");
+assert.equal(savedRequest.asana_task_gid,newRequestGid);
+assert.equal(db.prepare("SELECT count(*) n FROM journey_agreement_drafts WHERE order_id=?").get(savedRequest.id).n,2);
+assert.equal((await request("/api/project-journey/intake",{method:"POST",headers:ownerHeaders,body:"{}"})).status,503);
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_ledger").get().count, 1);
+console.log("Private website request: security challenge, randomized PO, Asana handoff and exact replay passed.");

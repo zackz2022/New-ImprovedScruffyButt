@@ -417,7 +417,7 @@ async function readJson(request,max=8192) {
   if (encoder.encode(text).length>max) return null;
   try {const value=JSON.parse(text);return value && typeof value==="object" && !Array.isArray(value)?value:null;}catch{return null;}
 }
-async function turnstile(token,request,env) {
+async function turnstile(token,request,env,expectedAction) {
   if (!env.TURNSTILE_SECRET || typeof token!=="string" || token.length>4096 || !token) return false;
   const form = new FormData();
   form.set("secret",env.TURNSTILE_SECRET);
@@ -429,7 +429,7 @@ async function turnstile(token,request,env) {
     });
     if (!result.ok) return false;
     const value=await result.json();
-    if (!value.success) return false;
+    if (!value.success || (expectedAction && value.action!==expectedAction)) return false;
     if (env.TURNSTILE_EXPECTED_HOSTNAME && value.hostname!==env.TURNSTILE_EXPECTED_HOSTNAME) return false;
     return true;
   } catch {return false;}
@@ -687,14 +687,90 @@ async function ensureJourneyAsanaTask(env,order,timestamp){
   return asanaTask;
 }
 
-async function intake(request,env) {
-  if (env.JOURNEY_ENABLE_INTAKE!=="true" || !env.JOURNEY_DB) return invalid(503,request,env);
-  const data=await readJson(request,16384);
+// Only new native Requests use random POs. Existing imports and other sandbox runs keep theirs.
+export async function assignNativeRequestPo(db,order,draw=()=>crypto.getRandomValues(new Uint32Array(1))[0]){
+  if(order?.purchase_order)return order;
+  const year=new Date(order?.created_at).getUTCFullYear();
+  if(!Number.isInteger(year)||year<2000||year>2099||!Number.isSafeInteger(order?.id)||order.id<1)return null;
+  const bound=Math.floor(2**32/9_000_000)*9_000_000;
+  for(let i=0;i<12;i++){
+    const n=draw();
+    if(n>=bound)continue;
+    const po="SBDD-"+year+"-"+String(1_000_000+n%9_000_000);
+    await db.prepare("UPDATE OR IGNORE journey_orders SET purchase_order=? WHERE id=? AND purchase_order IS NULL")
+      .bind(po,order.id).run();
+    const saved=await db.prepare("SELECT purchase_order FROM journey_orders WHERE id=?").bind(order.id).first();
+    if(saved?.purchase_order)return {...order,purchase_order:saved.purchase_order};
+  }
+  return null;
+}
+
+const requestRehearsalPath="/__private/agreement-forms";
+async function sandboxWebsiteRequest(request,env,url){
+  if(url.hostname!==resendSandboxHost||env.JOURNEY_ENABLE_SANDBOX_WEBSITE_REQUEST!=="true"||
+     env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||env.JOURNEY_ENABLE_INTAKE!=="false"||
+     env.JOURNEY_ENABLE_ASANA!=="false"||env.JOURNEY_ENABLE_OUTBOUND!=="false"||
+     env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||!env.JOURNEY_DB||
+     !env.ASANA_PAT||![env.ASANA_INTAKE_PROJECT_GID,env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID,env.JOURNEY_ASANA_SMOKE_SECTION_GID]
+     .every(gid=>/^\d+$/.test(gid||""))||
+     !/^[a-f\d-]{36}$/i.test(env.JOURNEY_WEBSITE_REQUEST_REHEARSAL_KEY||"")||
+     !/^[a-z0-9_-]{12,100}$/i.test(env.JOURNEY_WEBSITE_REQUEST_SITEKEY||"")||
+     !env.JOURNEY_WEBSITE_REQUEST_TURNSTILE_SECRET)return invalid(404,request,env);
+  if(!await validOwnerAccessJwt(request,env))return invalid(403,request,env);
+  const key=env.JOURNEY_WEBSITE_REQUEST_REHEARSAL_KEY;
+  const scope="website-request-rehearsal:"+key;
+  if(request.method==="POST"){
+    if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+    const form=await readJson(request,5500);
+    if(!form||Object.keys(form).length!==2||!await sandboxOwnerFormToken(request,env,form.csrf,scope))
+      return invalid(403,request,env);
+    const data={
+      name:"Fictional website Request rehearsal",email:sandboxFixtureEmail,
+      service:"Fictional website design",
+      description:"Service: Fictional website design | quantity: 1\nProject instructions: Fictional Request-to-Asana integration test. No customer action.",
+      services:[{id:"sandbox-website-design",name:"Fictional website design",quantity:1,addOns:[]}],
+      submissionKey:key,turnstileToken:form.turnstileToken
+    };
+    return intake(request,env,data);
+  }
+  if(request.method!=="GET")return invalid(405,request,env);
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
+  if(!csrf)return invalid(503,request,env);
+  const nonce=crypto.randomUUID().replaceAll("-","");
+  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>Private Request-to-Asana test</title><style>body{font:17px/1.6 system-ui;max-width:700px;margin:auto;padding:16px;'+
+    'background:#18121b;color:white}a{color:#ffb8df}button{font:inherit;min-height:44px}button:focus-visible{outline:3px solid #f5d57a}</style>'+
+    '<main><h1>Private Request-to-Asana test</h1><p>This sends one fictional website request to Project Journey and creates a labeled test task in Asana.</p>'+
+    '<p>It does not reopen PO 25, send email, create an invoice or charge anything.</p>'+
+    '<form id="test"><div id="challenge"></div><button id="submit" disabled>Submit fictional Request</button></form>'+
+    '<p id="status" role="status">Waiting for the security check.</p><p id="result"></p></main>'+
+    '<script nonce="'+nonce+'">const f=document.querySelector("#test"),b=document.querySelector("#submit"),s=document.querySelector("#status"),r=document.querySelector("#result");let token="",widget;'+
+    'window.requestWidgetReady=()=>{widget=turnstile.render("#challenge",{sitekey:'+JSON.stringify(env.JOURNEY_WEBSITE_REQUEST_SITEKEY)+
+    ',action:"request_sandbox",callback:t=>{token=t;b.disabled=false;s.textContent="Security check ready.";},'+
+    '"expired-callback":()=>{token="";b.disabled=true;s.textContent="Renewing security check.";},'+
+    '"error-callback":()=>{token="";b.disabled=true;s.textContent="The security check could not load. Reload and try again."}});};'+
+    'f.addEventListener("submit",async e=>{e.preventDefault();if(!token)return;b.disabled=true;s.textContent="Checking Project Journey and Asana…";'+
+    'try{const a=await fetch(location.pathname+location.search,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({csrf:'+
+    JSON.stringify(csrf)+',turnstileToken:token})});const d=await a.json();if(!a.ok){s.textContent=d.message||"The request could not be verified. Reload and try again.";return;}'+
+    'r.replaceChildren(document.createTextNode(d.purchaseOrder+" · "+(d.asanaLinked?"Asana linked":"Asana not yet linked")));'+
+    'if(d.asanaLinked&&/^\\d+$/.test(d.asanaTask)){const link=document.createElement("a");link.href="https://app.asana.com/0/0/"+d.asanaTask;link.textContent="Open test task in Asana";r.append(" · ",link);}'+
+    'b.textContent="Replay the same Request";s.textContent="Pass a fresh security check for the replay.";}catch{s.textContent="Reload and retry; the same request key is preserved.";}'+
+    'finally{token="";b.disabled=true;if(widget!==undefined)turnstile.reset(widget);}});</script>'+
+    '<script nonce="'+nonce+'" src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=requestWidgetReady&amp;render=explicit" async defer></script></html>',
+    {headers:{...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
+      "Content-Security-Policy":"default-src 'none';connect-src 'self' https://challenges.cloudflare.com;frame-src https://challenges.cloudflare.com;"+
+      "style-src 'unsafe-inline';script-src 'nonce-"+nonce+"' https://challenges.cloudflare.com;frame-ancestors 'none';form-action 'none'"}});
+}
+
+async function intake(request,env,fixtureData) {
+  const fixture=!!fixtureData;
+  if ((!fixture&&env.JOURNEY_ENABLE_INTAKE!=="true") || !env.JOURNEY_DB) return invalid(503,request,env);
+  const data=fixtureData??await readJson(request,16384);
   if (!data) return invalid(400,request,env);
   const name=clean(data.name), email=clean(data.email).toLowerCase();
   const service=clean(data.service), description=clean(data.description), date=clean(data.requestedDate);
   const key=clean(data.submissionKey);
-  const draftsEnabled=env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true";
+  const draftsEnabled=fixture||env.JOURNEY_ENABLE_AGREEMENT_DRAFTS==="true";
   const phone=clean(data.phone)||null;
   if((data.phone!==undefined&&typeof data.phone!=="string")||
      (phone&&(!/^[+0-9().\s#xext-]{3,40}$/i.test(phone)||!/[0-9]/.test(phone)))||
@@ -707,10 +783,12 @@ async function intake(request,env) {
       !description||description.length>limits.description||
       (date && !/^\d{4}-\d{2}-\d{2}$/.test(date))||
       !/^[a-f0-9-]{36}$/i.test(key)) return invalid(400,request,env);
-  if (!(await limitAccess(env.JOURNEY_DB,request,"intake-ip",env,15))) return invalid(429,request,env);
-  if (!(await turnstile(data.turnstileToken,request,env))) return invalid(403,request,env);
+  if (!(await limitAccess(env.JOURNEY_DB,request,fixture?"website-rehearsal-ip":"intake-ip",env,fixture?2:15))) return invalid(429,request,env);
+  const security=fixture?{TURNSTILE_SECRET:env.JOURNEY_WEBSITE_REQUEST_TURNSTILE_SECRET,
+    TURNSTILE_EXPECTED_HOSTNAME:resendSandboxHost}:env;
+  if (!(await turnstile(data.turnstileToken,request,security,fixture?"request_sandbox":undefined))) return invalid(403,request,env);
   const timestamp=new Date().toISOString();
-  const fingerprint=await sha(key+"|"+email);
+  const fingerprint=await sha((fixture?"isolated-website-rehearsal|":"")+key+"|"+email);
   const workJson=JSON.stringify(work);
   const db=env.JOURNEY_DB;
   const loadOrder=()=>loadJourneyOrder(db,fingerprint);
@@ -738,17 +816,17 @@ async function intake(request,env) {
     if((saved?.phone??null)!==phone||(saved?.nda_requested??null)!==nda)return invalid(409,request,env);
   }
   if (!order.purchase_order) {
-    order=await ensureJourneyPurchaseOrder(db,order);
+    order=await assignNativeRequestPo(db,order);
     if (!order?.purchase_order) return invalid(503,request,env);
   }
   order=await startJourneyProject(db,order,timestamp,draftsEnabled);
   if(!order)return invalid(503,request,env);
   // IMPORTANT: Provisioning is opt-in sandbox only. No live sending until tests pass.
   // The Asana/email sync is never assumed complete based on this response.
-  const asanaTask=env.JOURNEY_ENABLE_ASANA==="true"
-    ? await ensureJourneyAsanaTask(env,order,timestamp):order.asana_task_gid;
+  const asanaTask=(fixture||env.JOURNEY_ENABLE_ASANA==="true")
+    ? await ensureJourneyAsanaTask(env,fixture?{...order,sandboxFixture:true}:order,timestamp):order.asana_task_gid;
   // Start Project is actionable only when the PO's Asana task is linked in D1.
-  if (asanaTask && env.JOURNEY_ENABLE_OUTBOUND==="true" && env.RESEND_API_KEY && !order.owner_email_id) {
+  if (!fixture && asanaTask && env.JOURNEY_ENABLE_OUTBOUND==="true" && env.RESEND_API_KEY && !order.owner_email_id) {
     const eventId="owner-email-"+order.purchase_order;
     const lock=await db.prepare("INSERT OR IGNORE INTO journey_events(event_id,order_id,event_type,happened_at) VALUES (?,?,?,?)")
       .bind(eventId,order.id,"owner-email-attempted",timestamp).run();
@@ -759,7 +837,8 @@ async function intake(request,env) {
       } catch {/* Keep attempt visible for owner reconciliation. */ }
     }
   }
-  return response({received:true,purchaseOrder:order.purchase_order},202,request,env);
+  return response({received:true,purchaseOrder:order.purchase_order,
+    ...(fixture?{asanaLinked:!!asanaTask,asanaTask:asanaTask??null}:{})},202,request,env);
 }
 async function requestAccess(request,env) {
   if (env.JOURNEY_ENABLE_ACCESS!=="true" || !env.JOURNEY_DB) return invalid(503,request,env);
@@ -4201,6 +4280,7 @@ export default {
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
     if(url.pathname==="/__private/resend-smoke")return ownerResendSmoke(request,env);
     if(url.pathname==="/__private/asana-smoke")return ownerAsanaSmoke(request,env);
+    if(url.pathname===requestRehearsalPath&&url.searchParams.get("flow")==="request-rehearsal")return sandboxWebsiteRequest(request,env,url);
     if(url.pathname==="/__private/create-sandbox-invoice-draft")return ownerCreateSandboxInvoiceDraft(request,env);
     if(url.pathname==="/__private/invoice-review")return ownerInvoiceReviewPage(request,env);
     if(url.pathname==="/__private/agreement-forms")return ownerAgreementFormsIndex(request,env);
