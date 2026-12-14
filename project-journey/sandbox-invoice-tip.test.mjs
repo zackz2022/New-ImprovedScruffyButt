@@ -39,6 +39,7 @@ for (const filename of [
   "0016_sandbox_delivery_download_evidence",
   "0017_sandbox_paid_financial_records",
   "0018_sandbox_signed_intake_agreements",
+  "0019_sandbox_intake_signatures",
 ]) {
   db.exec(
     readFileSync(
@@ -838,3 +839,64 @@ assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_
 console.log(
   "Signed delivery, verified checkout with gratuity, one gross ledger entry, and the Section 4 gate passed.",
 );
+
+delete env.JOURNEY_SANDBOX_INVOICE_DELIVERY_RUN;
+env.JOURNEY_ENABLE_SANDBOX_COPYRIGHT_SIGNING="true";
+env.JOURNEY_ENABLE_SANDBOX_INTAKE_PDFS="true";
+const rehearsalR2=new Map();
+env.JOURNEY_PRIVATE_AGREEMENTS={
+  get:async key=>{
+    const bytes=rehearsalR2.get(key);
+    return bytes?{size:bytes.length,arrayBuffer:async()=>Uint8Array.from(bytes).buffer}:null;
+  },
+  put:async (key,bytes)=>rehearsalR2.set(key,Uint8Array.from(bytes))
+};
+
+for(const kind of ["customer-agreement","liability-acknowledgment"]){
+  db.prepare("INSERT INTO journey_agreement_drafts VALUES (1,1,?,?,?,?)")
+    .run(kind,"sandbox",JSON.stringify({purchaseOrder:po,revision:1,services:[{name:"Fictional web design",quantity:1}]}),dt(50));
+}
+const intakeOwner=ownerSigningPath+"&flow=intake", intakeClient=clientPath+"&flow=intake";
+const intakeStatus=async(path,headers)=>await (await getSigning(path,headers)).text();
+const tokenOn=text=>text.match(/const p=\{csrf:"([0-9a-f.]+)"/)?.[1];
+const ownerIntakeHtml=await intakeStatus(intakeOwner,ownerSigningHeaders);
+const ownerIntakeCsrf=tokenOn(ownerIntakeHtml);
+assert.ok(ownerIntakeCsrf,ownerIntakeHtml.slice(0,500));
+assert.match(ownerIntakeHtml,/Preview draft PDF/);
+assert.match(await intakeStatus(intakeClient,clientHeaders),/The owner must sign first/);
+assert.equal((await getSigning(intakeClient+"&format=customer-agreement&copy=draft",clientHeaders)).status,403);
+assert.equal((await getSigning(intakeOwner,clientHeaders)).status,403);
+assert.equal((await getSigning(intakeOwner.replace(po,"SBDD-2026-0000099"),ownerSigningHeaders)).status,404);
+const beforeSign=await getSigning(intakeOwner+"&format=customer-agreement&copy=draft",ownerSigningHeaders);
+assert.equal(beforeSign.status,200);
+assert.match(beforeSign.headers.get("Content-Disposition"),/^inline;/);
+assert.ok((await pdf.PDFDocument.load(await beforeSign.arrayBuffer())).getPageCount()>=1);
+assert.equal((await getSigning(intakeOwner+"&format=customer-agreement",ownerSigningHeaders)).status,409);
+const intakeOwnerForm={action:"sign",name:"Fictional Studio",consent:true,csrf:ownerIntakeCsrf};
+assert.equal((await signingPost(intakeOwner,ownerSigningHeaders,{...intakeOwnerForm,consent:false})).status,400);
+assert.equal((await signingPost(intakeOwner,{...ownerSigningHeaders,Origin:"https://example.test"},intakeOwnerForm)).status,403);
+assert.equal((await signingPost(intakeOwner,ownerSigningHeaders,intakeOwnerForm)).status,200);
+assert.equal((await signingPost(intakeOwner,ownerSigningHeaders,intakeOwnerForm)).status,200);
+assert.equal((await signingPost(intakeOwner,ownerSigningHeaders,{...intakeOwnerForm,name:"Another Owner"})).status,409);
+const clientIntakeCsrf=tokenOn(await intakeStatus(intakeClient,clientHeaders));
+assert.ok(clientIntakeCsrf);
+const clientIntakeForm={action:"sign",name:"Fictional Client",consent:true,csrf:clientIntakeCsrf};
+assert.equal((await signingPost(intakeClient,clientHeaders,clientIntakeForm)).status,200);
+assert.equal((await signingPost(intakeClient,clientHeaders,clientIntakeForm)).status,200);
+const recordedIntake=db.prepare("SELECT * FROM journey_sandbox_intake_pdfs ORDER BY template_id").all();
+assert.equal(recordedIntake.length,2);
+assert.notEqual(recordedIntake[0].document_sha256,recordedIntake[1].document_sha256);
+for(const row of recordedIntake){
+  assert.ok(row.document_ref.includes(po+"/intake-revision-1/"));
+  const dl=await getSigning(intakeOwner+"&format="+row.template_id,ownerSigningHeaders);
+  const preview=await getSigning(intakeClient+"&format="+row.template_id+"&preview=1",clientHeaders);
+  assert.equal(dl.status,200);
+  assert.equal(preview.status,200);
+  assert.match(dl.headers.get("Content-Disposition"),/^attachment;/);
+  assert.match(preview.headers.get("Content-Disposition"),/^inline;/);
+  assert.equal(fixture(Buffer.from(await dl.arrayBuffer())),row.document_sha256);
+  assert.equal(fixture(Buffer.from(await preview.arrayBuffer())),row.document_sha256);
+}
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_verified_payment_ledger").get().count,1);
+assert.equal(db.prepare("SELECT COUNT(*) AS count FROM journey_sandbox_intake_signatures").get().count,2);
+console.log("Sandbox intake: owner-first signing, replay, and same-PO signed PDF downloads passed.");

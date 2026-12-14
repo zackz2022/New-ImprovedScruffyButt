@@ -1,3 +1,4 @@
+import { cleanIntakeName, intakeConsent, intakePacket, renderIntakePdf } from "./sandbox-intake-pdfs.mjs";
 import { buildCopyrightTransferDraft, prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
 import { buildCopyrightPreviewPdf, renderCopyrightSignaturePreview } from "./copyright-signature-preview.mjs";
 import { renderCopyrightSigningPage } from "./copyright-signing-page.mjs";
@@ -3187,6 +3188,133 @@ async function sandboxCopyrightReview(request,env,order,release,role=null){
     "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+signingNonce+"';frame-ancestors 'none'"}});
 }
 
+async function sandboxIntakeSigning(request,env,url,po,owner,order){
+  // Use the same distinct Access applications as the sandbox copyright signers.
+  // This rehearsal does not backdate evidence or change stages, invoices, or Section 4.
+  if(env.JOURNEY_ENABLE_SANDBOX_INTAKE_PDFS!=="true"||env.JOURNEY_ENABLE_PRIVATE_TEST!=="true"||env.JOURNEY_ENABLE_INTAKE!=="false"||
+     env.JOURNEY_ENABLE_OUTBOUND!=="false"||env.JOURNEY_PAYPAL_ENVIRONMENT!=="sandbox"||
+     !env.JOURNEY_PRIVATE_AGREEMENTS)return invalid(404,request,env);
+  const fixture=await sandboxApprovalFixture(env,true);
+  if(!fixture||fixture.id!==order.id)return invalid(404,request,env);
+  const db=env.JOURNEY_DB,role=owner?"owner":"client";
+  const ownerEmail=env.JOURNEY_ALLOWED_OWNER_EMAIL?.toLowerCase();
+  const clientEmail=env.JOURNEY_SANDBOX_COPYRIGHT_CLIENT_EMAIL?.toLowerCase();
+  if(!ownerEmail||!clientEmail||ownerEmail===clientEmail)return invalid(403,request,env);
+  const actor=owner?ownerEmail:clientEmail;
+  const {results:drafts}=await db.prepare(
+    "SELECT template_id,revision,values_json FROM journey_agreement_drafts WHERE order_id=? AND revision=1 AND "+
+    "template_id IN ('customer-agreement','liability-acknowledgment') ORDER BY template_id"
+  ).bind(order.id).all();
+  const packet=intakePacket(po,drafts||[],fixture.description);
+  if(!packet)return invalid(404,request,env);
+  const packetHash=await sha(JSON.stringify({packet,consent:intakeConsent,ownerEmail,clientEmail}));
+  const scope="sandbox-intake-pdf:"+po+":"+role+":"+packetHash;
+  const rows=async()=>{
+    const {results}=await db.prepare("SELECT role,packet_sha256,signer_name,actor_email,signed_at "+
+      "FROM journey_sandbox_intake_signatures WHERE order_id=? AND revision=1 ORDER BY role DESC").bind(order.id).all();
+    return results||[];
+  };
+  let existing=await rows();
+  const conflict=list=>list.some(s=>s.packet_sha256!==packetHash||s.actor_email!==(s.role==="owner"?ownerEmail:clientEmail));
+  const error=(message,status)=>response({message},status,request,env);
+  if(conflict(existing))return error("The reviewed draft changed. No earlier signatures were reused.",409);
+  const ownerSigned=existing.some(s=>s.role==="owner");
+  const hasSigned=existing.some(s=>s.role===role);
+  const format=url.searchParams.get("format");
+  const fileRows=async()=>{
+    const {results}=await db.prepare("SELECT template_id,packet_sha256,document_ref AS private_document_ref,document_sha256 "+
+      "FROM journey_sandbox_intake_pdfs WHERE order_id=? AND revision=1").bind(order.id).all();
+    return (results||[]).filter(row=>row.packet_sha256===packetHash);
+  };
+  if(format!==null){
+    if(request.method!=="GET"||(!owner&&!ownerSigned))return invalid(403,request,env);
+    const spec=packet.specs.find(s=>s.kind===format);
+    if(!spec)return invalid(404,request,env);
+    const isDraft=url.searchParams.get("copy")==="draft";
+    if(isDraft)return sandboxProjectPdf(await renderIntakePdf(spec,[],packetHash),po+"-draft-"+format+".pdf",true);
+    if(existing.length!==2)return invalid(409,request,env);
+    const filed=(await fileRows()).find(row=>row.template_id===format);
+    if(!filed)return error("Signed PDF is not yet filed. Use Retry filing on the signing page.",409);
+    const bytes=await readAndHashAgreement(env,filed);
+    if(!bytes)return invalid(503,request,env);
+    return sandboxProjectPdf(bytes,po+"-signed-"+format+".pdf",url.searchParams.get("preview")==="1");
+  }
+  if(request.method==="POST"){
+    if(request.headers.get("Origin")!==url.origin||(!owner&&!ownerSigned))return invalid(403,request,env);
+    const form=await readJson(request,1500);
+    if(!form||!await sandboxOwnerFormToken(request,env,form.csrf,scope))return invalid(403,request,env);
+    if(form.action==="file"){
+      if(existing.length!==2)return invalid(409,request,env);
+    } else {
+      const name=cleanIntakeName(form.name);
+      if(form.action!=="sign"||form.consent!==true||!name||Object.keys(form).length!==4)
+        return error("Enter your name and affirm the sandbox consent.",400);
+      await db.prepare("INSERT OR IGNORE INTO journey_sandbox_intake_signatures(order_id,revision,role,packet_sha256,"+
+        "signer_name,actor_email,signed_at) SELECT ?,1,?,?,?,?,? WHERE ?='owner' OR EXISTS "+
+        "(SELECT 1 FROM journey_sandbox_intake_signatures WHERE order_id=? AND revision=1 AND role='owner' AND packet_sha256=?)"
+      ).bind(order.id,role,packetHash,name,actor,new Date().toISOString(),role,order.id,packetHash).run();
+      existing=await rows();
+      if(conflict(existing)||existing.find(s=>s.role===role)?.signer_name!==name)
+        return error("A different signature is already recorded for this role.",409);
+    }
+    if(existing.length===2){
+      for(const spec of packet.specs){
+        const saved=(await fileRows()).find(row=>row.template_id===spec.kind);
+        if(saved){
+          if(!await readAndHashAgreement(env,saved))return error("A previously filed PDF could not be verified.",503);
+          continue;
+        }
+        const bytes=await renderIntakePdf(spec,existing,packetHash);
+        const digest=hex(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)));
+        const ref="sandbox/"+po+"/intake-revision-1/"+spec.kind+"/"+digest+".pdf";
+        await env.JOURNEY_PRIVATE_AGREEMENTS.put(ref,bytes,{httpMetadata:{contentType:"application/pdf"},
+          customMetadata:{sha256:digest,purchaseOrder:po}});
+        if(!await readAndHashAgreement(env,{private_document_ref:ref,document_sha256:digest}))
+          return error("Signature saved. The PDF could not be verified; retry filing.",503);
+        await db.prepare("INSERT OR IGNORE INTO journey_sandbox_intake_pdfs "+
+          "(order_id,revision,template_id,packet_sha256,document_sha256,document_ref) VALUES (?,1,?,?,?,?)"
+        ).bind(order.id,spec.kind,packetHash,digest,ref).run();
+      }
+      if((await fileRows()).length!==2)return error("Signature saved. The PDF pair is not fully filed; retry filing.",503);
+    }
+    return response({saved:true,filed:existing.length===2},200,request,env);
+  }
+  const esc=escapeHtml;
+  const allowed=owner||ownerSigned;
+  const filed=existing.length===2?await fileRows():[];
+  const base=esc(url.pathname+"?po="+encodeURIComponent(po)+"&flow=intake");
+  const documentCards=allowed?packet.specs.map(spec=>'<section><h2>'+esc(spec.title)+'</h2>'+
+    spec.lines.map(line=>'<p>'+esc(line)+'</p>').join("")+
+    '<p><a href="'+base+'&amp;format='+spec.kind+'&amp;copy=draft">Preview draft PDF</a></p>'+
+    (filed.some(row=>row.template_id===spec.kind)?'<p><a href="'+base+'&amp;format='+spec.kind+
+      '&amp;preview=1">Preview signed '+esc(spec.title)+'</a> · <a href="'+base+'&amp;format='+spec.kind+
+      '">Download signed '+esc(spec.title)+'</a></p>':"")+'</section>').join(""):"";
+  const status=!allowed?"The owner must sign first.":!hasSigned?"Review both documents and sign below.":
+    existing.length===1?"Owner signature saved. Open the test client link using the designated test client account.":
+    filed.length===2?"Both signed PDFs are filed.":"Both signatures are saved. Retry filing the PDF pair.";
+  const nonce=crypto.randomUUID().replaceAll("-","");
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
+  if(!csrf)return invalid(503,request,env);
+  const form=allowed&&!hasSigned?'<form id="intake"><label>Type your name <input name="name" required maxlength="80" autocomplete="name"></label><p><label>'+
+    '<input name="consent" type="checkbox" required> '+esc(intakeConsent)+'</label></p><button>Sign both sandbox documents</button></form>':
+    existing.length===2&&filed.length!==2?'<form id="intake" data-file="yes"><button>Retry filing the signed PDFs</button></form>':"";
+  const clientLink=owner&&ownerSigned&&existing.length===1?
+    '<p><a href="'+esc(copyrightClientPath+"?po="+encodeURIComponent(po)+"&flow=intake")+'">Open designated test client link</a></p>':"";
+  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>Sandbox intake signatures</title><style>body{font:17px/1.55 system-ui;max-width:720px;margin:auto;padding:1rem;color:#fff;background:#18121b}'+
+    'a{color:#ffb8df}a:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid #f5d57a}section{margin:1em 0;padding:1em;border:1px solid #d4af37}'+
+    'input:not([type=checkbox]),button{min-height:44px;font:inherit}</style><main><h1>Sandbox intake signatures</h1><p>'+esc(po)+' · Revision 1</p>'+
+    '<p>This sandbox exercise does not change the project timeline, charge, or release Section 4.</p>'+
+    '<p role="status" id="intake-status">'+esc(status)+'</p>'+documentCards+form+clientLink+'</main>'+
+    (form?'<script nonce="'+nonce+'">const f=document.querySelector("#intake");f.addEventListener("submit",async(e)=>{e.preventDefault();'+
+      'const b=f.querySelector("button"),s=document.querySelector("#intake-status");b.disabled=true;try{const p={csrf:'+JSON.stringify(csrf)+
+      ',action:f.dataset.file?"file":"sign"};if(p.action==="sign"){p.name=f.elements.name.value;p.consent=f.elements.consent.checked;}' +
+      'const r=await fetch(location.href,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});'+
+      'if(r.ok){location.reload();return;} const d=await r.json();s.textContent=d.message||"Could not save; reload to check.";}catch{s.textContent="Reload to check whether it saved."}finally{b.disabled=false;}});</script>':"")+
+    '</html>',{headers:{...commonHeaders,"Content-Type":"text/html; charset=utf-8","Vary":"Cookie",
+    "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+nonce+"';frame-ancestors 'none';form-action 'none'"}});
+}
+
 async function sandboxCopyrightSigningRoute(request,env,url){
   const po=url.searchParams.get("po");
   if(url.hostname!==resendSandboxHost||!sandboxCopyrightSigningEnabled(env)||!env.JOURNEY_DB||
@@ -3204,6 +3332,7 @@ async function sandboxCopyrightSigningRoute(request,env,url){
   const order=await env.JOURNEY_DB.prepare("SELECT id,purchase_order,client_name,client_email,service,requested_date,requested_work,created_at "+
     "FROM journey_orders WHERE purchase_order=? AND client_email=?").bind(po,sandboxFixtureEmail).first();
   if(!order)return invalid(404,request,env);
+  if(url.searchParams.get("flow")==="intake")return sandboxIntakeSigning(request,env,url,po,owner,order);
   const release=await sandboxSection4Status(env,po);
   if(!release.available)return invalid(404,request,env);
   return sandboxCopyrightReview(request,env,order,release,owner?"owner":"client");
@@ -3587,6 +3716,9 @@ async function ownerAgreementFormsIndex(request,env){
         safe(sandboxSigningUrl("owner",po)+"#file-history")+'">Open File and Form History</a></p></section>';
     }
   }
+  if(env.JOURNEY_ENABLE_SANDBOX_INTAKE_PDFS==="true"&&sandboxCopyrightSigningEnabled(env)&&po===env.JOURNEY_SANDBOX_COPYRIGHT_PO)
+    sections+='<section><h2>Sandbox intake PDFs</h2><p><a href="'+
+      safe(sandboxSigningUrl("owner",po)+"&flow=intake")+'">Review, sign, and download the two sandbox intake PDFs</a></p></section>';
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'+
     '<title>Agreement Forms</title><style>body{font:17px/1.55 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;color:#fff;background:#18121b}h1{color:#ff8dca}a{color:#ffb8df}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}</style>'+
