@@ -1,5 +1,6 @@
 import catalog from "./catalog.json" with { type: "json" };
 import { priceCheckout } from "./pricing.js";
+import { reviewReasons, savePendingReview, notifyPricingOwner } from "./custom-orders/pricing-review.mjs";
 
 const paypalBase = "https://api-m.sandbox.paypal.com";
 const money = cents => (cents / 100).toFixed(2);
@@ -52,9 +53,17 @@ function paypalRequest(token, path, options = {}) {
 }
 
 function configured(env) {
-  return env.PAYPAL_ENVIRONMENT === "sandbox" && Boolean(
-    env.CHECKOUT_DB && env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.CHECKOUT_RETURN_URL
-  );
+  if (env.PAYPAL_ENVIRONMENT !== "sandbox" ||
+      !env.CHECKOUT_DB || !env.PAYPAL_CLIENT_ID || !env.PAYPAL_CLIENT_SECRET ||
+      !env.CHECKOUT_ORIGIN || !env.CHECKOUT_RETURN_URL) return false;
+  try {
+    const allowedOrigin = new URL(env.CHECKOUT_ORIGIN);
+    const returnUrl = new URL(env.CHECKOUT_RETURN_URL);
+    return allowedOrigin.protocol === "https:" &&
+      allowedOrigin.origin === env.CHECKOUT_ORIGIN &&
+      returnUrl.protocol === "https:" &&
+      returnUrl.origin === allowedOrigin.origin;
+  } catch { return false; }
 }
 
 function validateRequestId(id) {
@@ -207,7 +216,8 @@ async function sendReceipts(env, id = null) {
         subject: "Sandbox payment receipt – Scruffy Butt Digital Designs",
         text: [
           "Test payment receipt", ...charges,
-          `Labor minimum adjustment: $${money(summary.laborAdjustment)}`,
+          `Agreed labor allowance: ${money(summary.laborAdjustment)}`,
+          `Nonrefundable branding-kit fee: ${money(summary.brandingFee || 0)}`,
           `Discount: $${money(summary.discount)}`,
           `Order total: $${money(summary.total)}`,
           `Amount captured: $${money(summary.dueNow)}`,
@@ -260,6 +270,22 @@ export default {
         calculated = priceCheckout(catalog, body?.items);
       } catch (error) {
         throw new CheckoutError(error.message);
+      }
+      const reasons = reviewReasons(catalog, calculated.selections);
+      if (reasons.length) {
+        validateRequestId(body.request_id);
+        const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+          return reply({ error: "A valid email is required for pricing review.", reviewRequired: true }, 409);
+        if (!env.PRICING_REVIEW_DB)
+          return reply({ error: "Pricing review is temporarily unavailable. No payment has been collected.", reviewRequired: true }, 503);
+        const review = await savePendingReview(env.PRICING_REVIEW_DB, {
+          submissionKey: "checkout:" + body.request_id, clientEmail: email, calculated, reasons
+        });
+        ctx.waitUntil(notifyPricingOwner(env, review.reviewId).catch(() => console.error("Pricing review notification pending")));
+        // Fail closed until authenticated approval and customer confirmation are implemented.
+        return reply({ reviewRequired: true, reviewId: review.reviewId, status: review.status,
+          message: "Your cart is awaiting pricing review. No payment has been collected." }, 202);
       }
       return reply(await startCheckout(env, body, calculated));
     } catch (error) {

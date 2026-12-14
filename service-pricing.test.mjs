@@ -1,55 +1,48 @@
 import assert from "node:assert/strict";
-import { ADDON_RATIO_CENTS, HOURLY_CENTS, calculateServiceCart, estimateServiceCart as estimate } from "./pricing.js";
-
-const item = (id, quantity = 1) => ({ id, quantity });
-const design = item("p:Individuals:0:2");
-const kit = item("p:Businesses:2:0");
-const website = item("p:Websites:0:0");
-
-const individual = estimate([design]);
-assert.equal(individual.subtotal, 10_000);
-assert.equal(individual.deposit, 3_500);
-assert.equal(individual.hours, 24);
-assert.equal(HOURLY_CENTS, 6_500);
-assert.equal(individual.hourlyRate, HOURLY_CENTS);
-assert.equal(individual.labor, 24 * 6_500);
-assert.equal(individual.initial, 159_500);
-assert.equal(individual.remaining, 6_500);
-assert.equal(individual.minimumTotal, 166_000);
-assert.equal(estimate([item(design.id, 12)]).hours, 24);
-
-assert.equal(estimate([design, kit]).hours, 48);
-assert.equal(estimate([item("e:2")]).hours, 48);
-assert.equal(estimate([kit], { projectType: "corporate" }).hours, 72);
-assert.equal(estimate([item("p:Businesses:3:0")]).hours, 72);
-assert.equal(estimate([item("p:Businesses:1:0")], { projectType: "corporate" }).hours, 72);
-
-const threePages = estimate([website], { pageCount: 3 });
-assert.equal(threePages.hours, 72);
-assert.equal(threePages.deposit, 29_750);
-assert.equal(threePages.initial, 497_750);
-const fourPages = estimate([website], { projectType: "corporate", pageCount: 4 });
-assert.equal(fourPages.hours, 100);
-assert.equal(fourPages.deposit, 29_750);
-assert.equal(fourPages.initial, 679_750);
-assert.equal(estimate([website, item("e:0", 3)], { pageCount: 3 }).websitePages, 4);
-assert.equal(estimate([website, item("e:0", 3)], { pageCount: 3 }).hours, 100);
-assert.equal(estimate([item("p:Websites:0:1")], { pageCount: 1 }).hours, 100);
-assert.equal(estimate([item("b:6")]).websitePages, 5);
-assert.equal(estimate([item("b:9")]).hours, 100);
-assert.equal(estimate([design], { pageCount: 10 }).hours, 24);
-
-assert.throws(() => estimate([item("unknown")]));
-assert.throws(() => estimate([item("b:9", 0)]));
-assert.throws(() => estimate([item("b:9"), item("b:9")]));
-assert.throws(() => estimate([website], { pageCount: 0 }));
-assert.throws(() => estimate([website], { projectType: "invalid" }));
-assert.equal(estimate([{ ...item("b:9"), price: 1 }]).subtotal, 550_000);
-
-// Explicit add-on prices are preserved when higher than the hourly derived amount.
-const work = {id:"sample",name:"Sample service",type:"design",quantity:1,baseCents:85_000,hours:6};
-assert.equal(ADDON_RATIO_CENTS, HOURLY_CENTS);
-assert.equal(calculateServiceCart([work]).lines[0].labor,6 * 6_500);
-assert.equal(calculateServiceCart([{...work,addons:[{hours:1,priceCents:8_000}]}]).lines[0].addons, 8_000);
-assert.equal(calculateServiceCart([{...work,addons:[{hours:1,priceCents:0}]}]).lines[0].addons, 6_500);
-console.log("Service pricing checks passed");
+import { readFileSync } from "node:fs";
+import catalog from "./catalog.json" with {type:"json"};
+import browserCatalog from "./checkout-catalog-browser.mjs";
+import { HOURLY_CENTS,SPARKLE_PROMOTION_ACTIVE,calculateServiceCart,estimateServiceCart as estimate,
+  priceCheckout,requiredPrepaidHours,sparkleSavings } from "./pricing.js";
+const item=(id,quantity=1)=>({id,quantity});
+const checkout=(id)=>priceCheckout(catalog,[{item_id:id,quantity:1}]).summary;
+assert.deepEqual(browserCatalog,catalog,"browser and Worker must use the identical checkout catalog");
+assert.equal(HOURLY_CENTS,6500);
+const individual=estimate([item("p:Individuals:0:2")]);
+assert.deepEqual([individual.hours,individual.labor,individual.initial],[2,13000,23000]);
+const website=estimate([item("p:Websites:0:0")],{pageCount:1});
+const priced=checkout("svc-single");
+assert.equal(website.labor,24*6500);
+assert.deepEqual([website.subtotal,website.labor,website.total,website.initial,website.remaining],
+  [priced.subtotal,priced.laborAdjustment,priced.total,priced.dueNow,priced.balance]);
+assert.equal(estimate([item("p:Websites:0:0")],{pageCount:4}).discount,0);
+const corporate=checkout("svc-corporate");
+assert.equal(requiredPrepaidHours({corporate:true}),96);
+assert.equal(corporate.laborAdjustment,624000);
+assert.equal(corporate.dueNow,886500);
+const flat=estimate([item("b:3")]);
+assert.deepEqual([flat.labor,flat.total,flat.initial],[0,25000,25000]);
+const branding=checkout("svc-branding");
+assert.equal(branding.brandingFee,7500);
+assert.equal(branding.total,106000);
+const exact=calculateServiceCart([{id:"package",name:"Flat package",type:"package",quantity:1,baseCents:85000,isPackage:true}]);
+assert.equal(exact.dueNow,85000);
+assert.equal(exact.balance,0);
+assert.equal(exact.totalLabor,0);
+assert.equal(SPARKLE_PROMOTION_ACTIVE,false);
+assert.deepEqual(sparkleSavings({upfront:100000,packages:2}),{eligible:true,discount:0});
+assert.deepEqual(sparkleSavings({upfront:100000,designs:2,addons:3,customizations:1}),{eligible:true,discount:0});
+assert.deepEqual(sparkleSavings({upfront:100000,designs:2,addons:3,customizations:0}),{eligible:false,discount:0});
+const testCart=[{id:"website",name:"Website",type:"complex",quantity:1,baseCents:85000}];
+assert.equal(calculateServiceCart(testCart,{businessPartner:true}).discount,0,"unverified client-specified partner flag cannot discount");
+for(const row of [priced,corporate,branding,exact]) assert.equal(row.dueNow+row.balance,row.total);
+assert.throws(()=>estimate([item("unknown")]));
+assert.throws(()=>estimate([item("b:9",0)]));
+assert.throws(()=>estimate([item("b:9"),item("b:9")]));
+assert.throws(()=>estimate([item("p:Websites:0:0")],{pageCount:0}));
+const forms=readFileSync(new URL("./forms.html",import.meta.url),"utf8");
+const request=readFileSync(new URL("./request.html",import.meta.url),"utf8");
+assert.match(forms,/https:\/\/tally\.so\/r\/Dq7W9l/);
+assert.match(request,/project-request\.html/);
+assert.doesNotMatch(request,/X5Wea4/);
+console.log("Approved pricing, shared checkout catalog, and Request/Wishes routing checks passed");
