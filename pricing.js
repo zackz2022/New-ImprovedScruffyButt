@@ -2,7 +2,7 @@
 // estimateServiceCart for Creative Cart quotes. Monetary results are integer cents.
 
 export const HOURLY_CENTS = 6500;            // $65/hr labor
-export const ADDON_RATIO_CENTS = 10000;      // $100/hr add-on ratio
+export const ADDON_RATIO_CENTS = HOURLY_CENTS; // Hour-based add-ons use the standard labor rate
 export const FULL_PAYMENT_THRESHOLD = 85000; // $850
 export const UPFRONT_PERCENT = 65;
 export const FEE_PERCENT = 15;
@@ -374,7 +374,7 @@ export function estimateServiceCart(items, { projectType = "individual", pageCou
   }
 
   const deposit = Math.round(subtotal * 35 / 100);
-  const hourlyRate = 10_000;
+  const hourlyRate = HOURLY_CENTS;
   const labor = hours * hourlyRate;
   return {
     currency: "USD",

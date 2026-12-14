@@ -1,4 +1,4 @@
-import { estimateServiceCart, serviceCatalog } from "./pricing.js";
+import { estimateServiceCart, HOURLY_CENTS, serviceCatalog } from "./pricing.js";
 
 const key = "scruffy-creative-cart-v1";
 const scopeKey = "scruffy-creative-cart-scope-v1";
@@ -68,7 +68,7 @@ function render({ updateRows = true } = {}) {
     "Due upfront: " + money(initial),
     "Remaining base balance: " + money(remaining),
     "Minimum total: " + money(minimumTotal),
-    "Estimate only. Prepaid labor is $100/hour. Final approval required."
+    "Estimate only. Standard labor is " + money(HOURLY_CENTS) + "/hour. Final approval required."
   ].join("\n");
   $("cart-totals").textContent = "Subtotal " + money(subtotal) + " | Due upfront " + money(initial) +
     " | Remaining base " + money(remaining) + " | Prepaid labor " + hours + " hrs (" + money(labor) +
