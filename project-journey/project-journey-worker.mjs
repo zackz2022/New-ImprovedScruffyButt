@@ -1,3 +1,4 @@
+import { makeSandboxOwnerArchive, ownerArchiveHash, restoreSandboxOwnerArchive } from "./sandbox-owner-archive.mjs";
 import { cleanIntakeName, intakeConsent, intakePacket, renderIntakePdf } from "./sandbox-intake-pdfs.mjs";
 import { buildCopyrightTransferDraft, prepareInitialAgreementDrafts } from "./native-agreement-drafts.mjs";
 import { buildCopyrightPreviewPdf, renderCopyrightSignaturePreview } from "./copyright-signature-preview.mjs";
@@ -3026,6 +3027,10 @@ async function sandboxCopyrightSigningAction(request,env,order,draft,draftHash,r
           return problem("The paid invoice and receipt need payment verification before filing.",409);
         if(!await confirmSandboxProjectDelivery(env,draft,order.id,closeout,actor))
           return problem("Reload to check the saved delivery confirmation and retry the Asana handoff.",503);
+        if(sandboxOwnerArchiveEnabled(env)){
+          try{if(!await fileSandboxOwnerArchive(env,order,revision))throw Error("archive not filed");}
+          catch{return problem("Project is complete. Use Private owner Completed ZIP to retry archive filing without resending delivery.",503);}
+        }
       }else if(owner&&form.action==="notify"&&row?.client_signature){
         await notifySandboxCopyrightCountersign(env,draft,row,order.id);
       }else if(owner&&form.action==="file"&&row?.owner_signature){
@@ -3315,6 +3320,131 @@ async function sandboxIntakeSigning(request,env,url,po,owner,order){
     "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+nonce+"';frame-ancestors 'none';form-action 'none'"}});
 }
 
+function sandboxOwnerArchiveEnabled(env){
+  return env.JOURNEY_ENABLE_SANDBOX_OWNER_ARCHIVE==="true"&&env.JOURNEY_ENABLE_PRIVATE_TEST==="true"&&
+    env.JOURNEY_ENABLE_INTAKE==="false"&&env.JOURNEY_ENABLE_OUTBOUND==="false"&&
+    env.JOURNEY_PAYPAL_ENVIRONMENT==="sandbox"&&!!env.JOURNEY_PRIVATE_AGREEMENTS;
+}
+
+async function getSandboxOwnerArchiveRecord(db,orderId,revision){
+  return db.prepare("SELECT * FROM journey_sandbox_owner_completed_archives WHERE order_id=? AND revision=?")
+    .bind(orderId,revision).first();
+}
+
+async function readSandboxOwnerArchive(env,row,po){
+  if(!row||row.archive_ref!=="sandbox/"+po+"/revision-"+row.revision+"/Completed/"+
+    row.archive_sha256+".zip")return null;
+  const stored=await env.JOURNEY_PRIVATE_AGREEMENTS.get(row.archive_ref);
+  if(!stored||stored.size<22||stored.size>32000000)return null;
+  const bytes=new Uint8Array(await stored.arrayBuffer());
+  if(await ownerArchiveHash(bytes)!==row.archive_sha256)return null;
+  return bytes;
+}
+
+async function fileSandboxOwnerArchive(env,order,revision){
+  if(!sandboxOwnerArchiveEnabled(env)||order.purchase_order!==env.JOURNEY_SANDBOX_COPYRIGHT_PO)return null;
+  const db=env.JOURNEY_DB,po=order.purchase_order;
+  const current=await db.prepare("SELECT stage FROM journey_orders WHERE id=? AND purchase_order=?")
+    .bind(order.id,po).first();
+  const closeout=await sandboxCloseoutRecord(db,order.id,revision);
+  const transfer=await sandboxDownloadEvidence(db,order.id,revision);
+  if(current?.stage!=="completed"||!closeout?.confirmed_at||!closeout.asana_completed||
+     !closeout.notice_delivered_at||!transfer?.served_at||!transfer?.opened_at||!transfer.owner_notice_delivered_at||
+     transfer.archive_sha256!==closeout.archive_sha256)return null;
+  const prior=await getSandboxOwnerArchiveRecord(db,order.id,revision);
+  if(prior)return prior.completed_at===closeout.confirmed_at&&await readSandboxOwnerArchive(env,prior,po)?prior:null;
+  const intake=await sandboxSignedIntakeAgreements(db,order.id,revision);
+  const finance=await sandboxPaidRecords(db,order.id,revision);
+  const signed=await db.prepare("SELECT final_ref,final_sha256,owner_signed_at,client_signed_at FROM journey_sandbox_copyright_signing "+
+    "WHERE order_id=? AND revision=?").bind(order.id,revision).first();
+  if(!intake||!finance||!signed?.owner_signed_at||!signed.client_signed_at||signed.final_sha256!==closeout.agreement_sha256)return null;
+  const files=JSON.parse(finance.artifacts_json);
+  const read=(ref,hash,folder)=>{
+    if(typeof ref!=="string"||!ref.startsWith("sandbox/"+po+"/")||!ref.includes(folder)||!/^[a-f0-9]{64}$/.test(hash||""))
+      return null;
+    return readAndHashAgreement(env,{private_document_ref:ref,document_sha256:hash});
+  };
+  const [customerAgreement,liability,copyright,invoice,receipt,customerArchive]=await Promise.all([
+    read(intake.customer_agreement_ref,intake.customer_agreement_sha256,"/agreements/"),
+    read(intake.liability_acknowledgment_ref,intake.liability_acknowledgment_sha256,"/agreements/"),
+    read(signed.final_ref,signed.final_sha256,"/"),
+    read(files["paid-invoice"]?.ref,files["paid-invoice"]?.sha256,"/invoices/"),
+    read(files.receipt?.ref,files.receipt?.sha256,"/invoices/"),
+    sandboxCloseoutArchive(env,closeout)
+  ]);
+  if(![customerAgreement,liability,copyright,invoice,receipt,customerArchive].every(Boolean))return null;
+  const evidence={purchaseOrder:po,revision,invoiceId:finance.invoice_id,customerArchiveSHA256:closeout.archive_sha256,
+    downloadReceiptSHA256:transfer.receipt_sha256,deliveryNoticeDeliveredAt:closeout.notice_delivered_at,
+    downloadServedAt:transfer.served_at,openedAt:transfer.opened_at,ownerNoticeDeliveredAt:transfer.owner_notice_delivered_at,
+    completedAt:closeout.confirmed_at};
+  const bytes=await makeSandboxOwnerArchive({po,revision,customerAgreement,liability,copyright,invoice,receipt,
+    customerArchive:new Uint8Array(customerArchive),evidence});
+  const hash=await ownerArchiveHash(bytes);
+  const ref="sandbox/"+po+"/revision-"+revision+"/Completed/"+hash+".zip";
+  const row={revision,archive_ref:ref,archive_sha256:hash};
+  if(!await readSandboxOwnerArchive(env,row,po))
+    await env.JOURNEY_PRIVATE_AGREEMENTS.put(ref,bytes,{onlyIf:{etagDoesNotMatch:"*"},
+      httpMetadata:{contentType:"application/zip"},customMetadata:{sha256:hash,purchaseOrder:po,visibility:"private-owner"}});
+  const restored=await readSandboxOwnerArchive(env,row,po);
+  if(!restored)return null;
+  // Read back the stored object and extract it from scratch before claiming success.
+  await restoreSandboxOwnerArchive(restored,po,revision);
+  const now=new Date().toISOString();
+  await db.prepare("INSERT OR IGNORE INTO journey_sandbox_owner_completed_archives "+
+    "(order_id,revision,archive_ref,archive_sha256,completed_at,stored_at,restore_verified_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(order.id,revision,ref,hash,closeout.confirmed_at,now,now).run();
+  const saved=await getSandboxOwnerArchiveRecord(db,order.id,revision);
+  return saved?.completed_at===closeout.confirmed_at&&await readSandboxOwnerArchive(env,saved,po)?saved:null;
+}
+
+async function sandboxOwnerArchivePage(request,env,url,order){
+  if(!sandboxOwnerArchiveEnabled(env))return invalid(404,request,env);
+  const db=env.JOURNEY_DB,po=order.purchase_order;
+  const latest=await db.prepare("SELECT revision,confirmed_at FROM journey_sandbox_project_closeout "+
+    "WHERE order_id=? AND confirmed_at IS NOT NULL AND asana_completed=1 ORDER BY revision DESC LIMIT 1")
+    .bind(order.id).first();
+  if(!latest)return invalid(409,request,env);
+  const {revision}=latest;
+  const scope="owner-completed-archive:"+po+":"+revision;
+  const record=await getSandboxOwnerArchiveRecord(db,order.id,revision);
+  if(url.searchParams.get("format")==="zip"){
+    if(request.method!=="GET")return invalid(405,request,env);
+    if(record?.completed_at!==latest.confirmed_at)return invalid(404,request,env);
+    const bytes=await readSandboxOwnerArchive(env,record,po);
+    if(!bytes)return invalid(503,request,env);
+    return new Response(bytes,{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"application/zip",
+      "Content-Disposition":'attachment; filename="'+po+'-private-owner-completed.zip"'}});
+  }
+  if(request.method==="POST"){
+    if(request.headers.get("Origin")!==url.origin)return invalid(403,request,env);
+    const form=await readJson(request,200);
+    if(!form||Object.keys(form).length!==1||!await sandboxOwnerFormToken(request,env,form.csrf,scope))
+      return invalid(403,request,env);
+    try{
+      const saved=await fileSandboxOwnerArchive(env,order,revision);
+      if(!saved)return response({message:"The completed project or its filed source records could not be verified."},409,request,env);
+      return response({saved:true,restoreVerifiedAt:saved.restore_verified_at},200,request,env);
+    }catch{return response({message:"Could not verify the owner archive. No delivery or payment was repeated."},503,request,env);}
+  }
+  const nonce=crypto.randomUUID().replaceAll("-","");
+  const csrf=await sandboxOwnerFormToken(request,env,undefined,scope);
+  if(!csrf)return invalid(503,request,env);
+  const link=escapeHtml(url.pathname+"?po="+encodeURIComponent(po)+"&flow=owner-archive&format=zip");
+  return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>Private owner Completed ZIP</title><style>body{max-width:720px;margin:auto;padding:16px;font:17px/1.5 system-ui;background:#18121b;color:white}'+
+    'a{color:#ffb8df}button{min-height:44px;font:inherit}a:focus-visible,button:focus-visible{outline:3px solid #f5d57a}</style><main>'+
+    '<h1>Private owner Completed ZIP</h1><p>'+escapeHtml(po)+' · Revision '+revision+' · Sandbox</p>'+
+    '<p>This is separate from the customer ZIP. Keep it in an owner-only location.</p>'+
+    (record?'<p>Stored privately and verified by reopening the saved ZIP and checking the files.</p><p><a href="'+link+'">Download private owner Completed ZIP</a></p>':
+      '<button type="button" id="archive">Build and verify owner archive</button><p role="status" id="archive-status"></p>'+
+      '<script nonce="'+nonce+'">const b=document.querySelector("#archive"),s=document.querySelector("#archive-status");b.addEventListener("click",async()=>{'+
+      'b.disabled=true;try{const r=await fetch(location.href,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({csrf:'+
+      JSON.stringify(csrf)+'})});if(r.ok){location.reload();return;}const d=await r.json();s.textContent=d.message||"Could not verify the archive.";}'+
+      'catch{s.textContent="Reload to check whether the archive saved."}finally{b.disabled=false;}});</script>')+
+    '</main></html>',{headers:{...commonHeaders,"Vary":"Cookie","Content-Type":"text/html; charset=utf-8",
+      "Content-Security-Policy":"default-src 'none';connect-src 'self';style-src 'unsafe-inline';script-src 'nonce-"+nonce+"';frame-ancestors 'none'"}});
+}
+
 async function sandboxCopyrightSigningRoute(request,env,url){
   const po=url.searchParams.get("po");
   if(url.hostname!==resendSandboxHost||!sandboxCopyrightSigningEnabled(env)||!env.JOURNEY_DB||
@@ -3333,6 +3463,7 @@ async function sandboxCopyrightSigningRoute(request,env,url){
     "FROM journey_orders WHERE purchase_order=? AND client_email=?").bind(po,sandboxFixtureEmail).first();
   if(!order)return invalid(404,request,env);
   if(url.searchParams.get("flow")==="intake")return sandboxIntakeSigning(request,env,url,po,owner,order);
+  if(url.searchParams.get("flow")==="owner-archive")return owner?sandboxOwnerArchivePage(request,env,url,order):invalid(403,request,env);
   const release=await sandboxSection4Status(env,po);
   if(!release.available)return invalid(404,request,env);
   return sandboxCopyrightReview(request,env,order,release,owner?"owner":"client");
@@ -3719,6 +3850,9 @@ async function ownerAgreementFormsIndex(request,env){
   if(env.JOURNEY_ENABLE_SANDBOX_INTAKE_PDFS==="true"&&sandboxCopyrightSigningEnabled(env)&&po===env.JOURNEY_SANDBOX_COPYRIGHT_PO)
     sections+='<section><h2>Sandbox intake PDFs</h2><p><a href="'+
       safe(sandboxSigningUrl("owner",po)+"&flow=intake")+'">Review, sign, and download the two sandbox intake PDFs</a></p></section>';
+  if(sandboxOwnerArchiveEnabled(env)&&sandboxCopyrightSigningEnabled(env)&&po===env.JOURNEY_SANDBOX_COPYRIGHT_PO)
+    sections+='<section><h2>Owner closeout</h2><p><a href="'+
+      safe(sandboxSigningUrl("owner",po)+"&flow=owner-archive")+'">Private owner Completed ZIP</a></p></section>';
   const html='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'+
     '<title>Agreement Forms</title><style>body{font:17px/1.55 system-ui,sans-serif;max-width:760px;margin:auto;padding:22px;color:#fff;background:#18121b}h1{color:#ff8dca}a{color:#ffb8df}section{border:1px solid #d8ac61;border-radius:12px;padding:18px;margin:18px 0}</style>'+
