@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scruffy Butt Request delivery check</title>
+<h1>Request delivery check</h1><p>One fictional corporate request. No email, invoice or payment.</p>
+<div id="verify"></div><button id="submit" disabled>Send fictional request</button><p id="result" role="status">Verifying browser…</p>
+<script>
+const status=document.getElementById("result"), button=document.getElementById("submit");
+const endpoint="https://request-api.scruffybuttdigitaldesigns.com/api/project-journey/intake";
+let token="",widget,accepted=false;
+window.startRequestCheck=()=>{
+ if(Date.now()>1797316068536){status.textContent="This release check has expired.";return;}
+ widget=turnstile.render("#verify",{sitekey:"0x4AAAAAAGgwpr8UR5OhpwXB",action:"project_request",callback:value=>{token=value;button.disabled=false;if(!accepted)status.textContent="Ready for a fictional request.";},
+ "expired-callback":()=>{token="";button.disabled=true;}, "error-callback":()=>{status.textContent="Browser verification is unavailable.";}});
+};
+button.onclick=async()=>{
+ if(!token||Date.now()>1797316068536)return;
+ button.disabled=true;status.textContent="Verifying delivery to Asana…";
+ try{
+  const res=await fetch(endpoint,{method:"POST",redirect:"error",credentials:"omit",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   name:"Fictional release verification",email:"request-verification@example.test",requestedDate:"",
+   submissionKey:"bab7f9b2-e03b-441a-a5c6-bf2545baa08a",turnstileToken:token,
+   service:"Corporate website verification (fictional)",
+   description:"Service: Corporate website verification (fictional) | quantity: 1\nProject instructions: Project type: Corporate\nWebsite pages: 11\nFixture note: lavender lighthouse; no customer work.",
+   services:[{id:"release-fixture",name:"Corporate website verification (fictional)",quantity:1,addOns:[]}]
+  })});
+  const r=await res.json();
+  accepted=res.status===202&&r.received===true;
+  status.textContent=(accepted?"Asana delivery confirmed: ":"Not confirmed: HTTP "+res.status+" ")+(r.purchaseOrder||"");
+  if(accepted)button.textContent="Verify retry";
+ }catch{status.textContent="Could not reach the intake service.";}
+ finally{token="";turnstile.reset(widget);}
+};
+</script><script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=startRequestCheck" async defer></script></html>
