@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { preliminaryInvoiceFields, showPreliminaryInvoice } from "./preliminary-invoice-preview.mjs";
+const request={name:"Test Customer",email:"test@example.invalid",service:"Website design",description:"Fictional three-page site",requestedDate:"2027-01-31"};
+const po="SBDD-2026-0000012";
+assert.equal(preliminaryInvoiceFields(po,request).purchaseOrder,po);
+const elements=Object.fromEntries(["preview-po","preview-name","preview-email","preview-service","preview-description","preview-date","preview-cost","preview-due"].map(id=>[id,{textContent:""}]));
+const section={hidden:true,querySelector:selector=>elements[selector.slice(1)]||null};
+showPreliminaryInvoice(section,po,request);
+assert.equal(section.hidden,false);
+assert.equal(elements["preview-po"].textContent,po);
+assert.equal(elements["preview-cost"].textContent,"To be determined after review");
+assert.equal(elements["preview-due"].textContent,"$0.00 due at request submission");
+assert.equal(elements["preview-description"].textContent,request.description);
+assert.throws(()=>preliminaryInvoiceFields("invalid",request),/purchase order/);
+assert.throws(()=>preliminaryInvoiceFields(po,{...request,service:""}),/Incomplete request/);
+console.log("PASS: preliminary invoice is visibly nonpayable and linked to accepted purchase order");

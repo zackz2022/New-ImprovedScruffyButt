@@ -36,15 +36,30 @@ const env = {
 const requestId = crypto.randomUUID();
 const orderId = "TEST-ORDER";
 const captureId = "TEST-CAPTURE";
-const items = [
-  { item_id: "svc-single", quantity: 1, addon_ids: ["addon-extra-page"] },
-  { item_id: "svc-design", quantity: 2 }
-];
+const items = [{ item_id: "svc-single", quantity: 1 }];
+const mixed = [{item_id:"svc-single",quantity:1},{item_id:"svc-design",quantity:2}];
 const { summary } = priceCheckout(catalog, items);
-assert.ok(summary.discount > 0);
+assert.equal(summary.discount, 0); // Sparkle & Save must stay off in preview.
 assert.equal(summary.lines.reduce((sum, line) => sum + line.total, 0) + summary.laborAdjustment - summary.discount, summary.total);
 assert.equal(summary.dueNow + summary.balance, summary.total);
 assert.equal(priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1 }]).summary.discount, 0);
+// Regression: quote and checkout share payment calculations and explicit fees.
+const branding = priceCheckout(catalog, [{ item_id: "svc-branding", quantity: 1 }]).summary;
+assert.equal(branding.brandingFee, 7500);
+assert.equal(branding.laborAdjustment, 14 * 6500);
+assert.equal(branding.total, 106000);
+assert.equal(branding.dueNow + branding.balance, branding.total);
+const simpleDesign = priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1 }]).summary;
+assert.equal(simpleDesign.total, 18000);
+assert.equal(simpleDesign.dueNow, simpleDesign.total);
+assert.equal(simpleDesign.balance, 0);
+const corporateWebsite = priceCheckout(catalog, [{ item_id: "svc-corporate", quantity: 1 }]).summary;
+assert.equal(corporateWebsite.laborAdjustment, 96 * 6500);
+assert.equal(corporateWebsite.discount, 0);
+assert.equal(corporateWebsite.dueNow, 886500);
+assert.equal(corporateWebsite.dueNow + corporateWebsite.balance, corporateWebsite.total);
+assert.equal(summary.subtotal + summary.laborAdjustment + summary.brandingFee - summary.discount, summary.total);
+
 assert.throws(() => priceCheckout(catalog, [{ item_id: "svc-design", quantity: 1, addon_ids: ["addon-revision", "addon-revision"] }]));
 
 const fetchOriginal = globalThis.fetch;
@@ -95,10 +110,39 @@ function call(path, body, settings = env, callingOrigin = origin) {
 
 try {
   const order = { request_id: requestId, items, expected_total: summary.total, expected_due_now: summary.dueNow };
+  // Sandbox must fail closed if the preview origin and return URL disagree.
+  // Requests with a missing or different origin are forbidden first.
+  for (const invalidOrigin of [
+    { ...env, CHECKOUT_ORIGIN: "" },
+    { ...env, CHECKOUT_ORIGIN: "http://checkout.example" }
+  ]) {
+    assert.equal((await call("/api/checkout", order, invalidOrigin)).status, 403);
+  }
+  // Matching origin, but invalid backend configuration, must stay unavailable.
+  for (const misconfigured of [
+    { ...env, CHECKOUT_RETURN_URL: "" },
+    { ...env, CHECKOUT_RETURN_URL: "https://wrong-preview.example/service-checkout.html" },
+    { ...env, PAYPAL_CLIENT_SECRET: "" }
+  ]) {
+    assert.equal((await call("/api/checkout", order, misconfigured)).status, 503);
+  }
   assert.equal((await call("/api/checkout", order, { ...env, PAYPAL_ENVIRONMENT: "live" })).status, 503);
   assert.equal((await call("/api/checkout", order, env, "https://other.example")).status, 403);
   assert.equal((await call("/api/checkout", { ...order, expected_due_now: 1 })).status, 409);
   assert.equal(creates, 0);
+  const review = {request_id:crypto.randomUUID(),items:mixed,email:"fixture@example.test"};
+  assert.equal((await call("/api/checkout", review)).status,503); // Missing review storage fails closed.
+  db.exec(readFileSync(new URL("./custom-orders/pricing-review-schema.sql",import.meta.url),"utf8"));
+  const reviewEnv={...env,PRICING_REVIEW_DB:checkoutDb,PRICING_REVIEW_ENABLE_OUTBOUND:"false"};
+  const held=await call("/api/checkout",review,reviewEnv);
+  assert.equal(held.status,202);
+  const pending=await held.json();
+  assert.equal(pending.reviewRequired,true);
+  assert.equal(pending.approvalUrl,undefined);
+  assert.equal((await (await call("/api/checkout",review,reviewEnv)).json()).reviewId,pending.reviewId);
+  assert.equal(db.prepare("SELECT count(*) n FROM pricing_reviews").get().n,1);
+  assert.equal(creates,0);
+  await Promise.all(jobs.splice(0));
   assert.deepEqual((await (await call("/api/checkout", order)).json()).summary, summary);
   assert.equal((await call("/api/checkout", order)).status, 200);
   assert.equal(creates, 1);
