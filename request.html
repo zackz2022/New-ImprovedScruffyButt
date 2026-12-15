@@ -17,9 +17,11 @@ a{color:#ffcf83} :focus-visible{outline:3px solid #ff7dbb} .hint{font-size:.9rem
 <label>Email <input name="email" type="email" maxlength="254" required autocomplete="email"></label>
 <label>Requested date (optional) <input name="requestedDate" type="date"></label></fieldset>
 <fieldset><legend>Requested services</legend><p>Your services are listed below. Add any extra details in Project instructions.</p><div id="selected-services"></div>
+<label>Project type <select name="projectType" required><option value="">Select project type</option><option value="individual">Individual / non-corporate</option><option value="corporate">Corporate</option></select></label>
+<label>Number of website pages (if applicable) <input name="websitePages" type="number" min="1" max="999" step="1"></label>
 <h2>Customizations and add-on services</h2><div id="add-ons"></div>
 <button type="button" id="add-customization">Add customization</button>
-<label>Project instructions <textarea name="notes" rows="5" maxlength="1500"></textarea></label></fieldset>
+<label>Project instructions <textarea name="notes" rows="5" maxlength="1400"></textarea></label></fieldset>
 <fieldset><legend>Submit request</legend><div id="turnstile-widget"></div>
 <button type="submit" id="submit-request" disabled>Submit project request</button>
 <p id="request-status" role="status" aria-live="polite">Loading request form…</p>

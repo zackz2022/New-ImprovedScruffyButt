@@ -89,8 +89,20 @@ function render({ updateRows = true } = {}) {
   }
   $("cart-back").disabled = step === 0;
   $("cart-next").hidden = step === 2;
-  $("cart-stage").textContent = ["Customize", "Review", "Payment review"][step];
+  $("cart-stage").textContent = ["Customize", "Review", "Request a quote"][step];
 }
+
+$("cart-inquiry").addEventListener("click", () => {
+  const estimate = estimateServiceCart(Object.entries(cart).map(([id, quantity]) => ({id, quantity})),
+    {projectType, pageCount});
+  try {
+    const snapshot = {at: Date.now(), cart, projectType: estimate.corporate || projectType === "corporate" ? "corporate" : "individual",
+      pages: estimate.websitePages || null, notes: $("cart-notes").value.slice(0, 1400)};
+    sessionStorage.setItem("scruffy-request-cart-handoff-v1", JSON.stringify(snapshot));
+  } catch {
+    // The request form asks for scope and notes when transfer is unavailable.
+  }
+});
 
 function renderRows(entries) {
   $("cart-items").replaceChildren();

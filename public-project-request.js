@@ -12,9 +12,15 @@ const button=document.querySelector("#submit-request");
 const query=new URLSearchParams(location.search);
 const packageName=query.get("package");
 let services=[];
+let cartTransfer=null;
 if(query.get("from")==="cart"){
   try {
-    const cart=JSON.parse(localStorage.getItem("scruffy-creative-cart-v1")||"{}");
+    const key="scruffy-request-cart-handoff-v1";
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(key)||"null");
+      if(Number.isFinite(saved?.at)&&Date.now()>=saved.at&&Date.now()-saved.at<30*60*1000)cartTransfer=saved;
+    } catch { /* Still try the saved cart. */ }
+    const cart=cartTransfer?.cart||JSON.parse(localStorage.getItem("scruffy-creative-cart-v1")||"{}");
     services=Object.entries(cart).filter(([id,n])=>serviceCatalog.has(id)&&Number.isInteger(n)&&n>=1&&n<=20)
       .map(([id,quantity])=>({id,name:serviceCatalog.get(id).name,quantity}));
   } catch { /* No stored cart; use general request. */ }
@@ -22,6 +28,13 @@ if(query.get("from")==="cart"){
 if(!services.length){
   services=[{id:packageNames.has(packageName)?"selected-package":"design-request",
     name:packageNames.has(packageName)?packageName:"Custom Design Request",quantity:1}];
+}
+if(cartTransfer&&services.some(item=>item.id!=="design-request")){
+  const type=cartTransfer.projectType;
+  if(type==="corporate"||type==="individual")form.elements.projectType.value=type;
+  const pages=cartTransfer.pages;
+  if(Number.isSafeInteger(pages)&&pages>=1&&pages<=999)form.elements.websitePages.value=String(pages);
+  if(typeof cartTransfer.notes==="string")form.elements.notes.value=cartTransfer.notes.slice(0,1400);
 }
 for(const item of services){
   const p=document.createElement("p");
@@ -81,9 +94,17 @@ form.addEventListener("submit",async event=>{
       serviceId:row.querySelector(".addon-service").value,name:row.querySelector(".addon-name").value.trim(),
       quantity:Number(row.querySelector(".addon-qty").value),details:row.querySelector(".addon-details").value.trim()
     }));
+    const projectType=form.elements.projectType.value==="corporate"?"Corporate":"Individual / non-corporate";
+    const pages=form.elements.websitePages.value;
+    const scope=["Project type: "+projectType,...(pages?["Website pages: "+pages]:[])].join("\n");
+    const notes=form.elements.notes.value.trim();
+    if(services[0].id==="design-request"&&!notes){
+      status.textContent="Add a short description of the work you’d like.";
+      form.elements.notes.focus();return;
+    }
     payload=buildNativeIntakeRequest({name:form.elements.name.value,email:form.elements.email.value,
       requestedDate:form.elements.requestedDate.value,submissionKey,turnstileToken:token,services,addOns,
-      notes:form.elements.notes.value});
+      notes:[scope,notes].filter(Boolean).join("\n")});
   }catch(err){status.textContent=err.message;return;}
   inFlight=true;updateButton();status.textContent="Submitting request…";
   try{
@@ -92,7 +113,7 @@ form.addEventListener("submit",async event=>{
     const result=await response.json();
     if(response.status===202&&result.received===true&&/^SBDD-20\d{2}-[1-9]\d{6}$/.test(result.purchaseOrder||"")){
       finished=true;
-      try{sessionStorage.removeItem(storageKey);}catch{}
+      try{sessionStorage.removeItem(storageKey);sessionStorage.removeItem("scruffy-request-cart-handoff-v1");}catch{}
       status.textContent="Request received. Your reference is "+result.purchaseOrder+". No payment was taken.";
     }else if(response.status===503&&/^SBDD-20\d{2}-[1-9]\d{6}$/.test(result.purchaseOrder||"")){
       status.textContent="Your request was saved as "+result.purchaseOrder+", but delivery isn’t confirmed. Try again without changing the details.";

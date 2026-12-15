@@ -41,7 +41,7 @@ globalThis.fetch=async(url,opts)=>{
 };
 const body=buildNativeIntakeRequest({name:"Fictional requester",email:"request@example.test",
   submissionKey:"a2345678-1234-4234-8234-123456789012",turnstileToken:"valid",
-  services:[{id:"design-request",name:"Custom Design Request",quantity:1}],addOns:[],notes:"Fictional request"});
+  services:[{id:"design-request",name:"Custom Design Request",quantity:1}],addOns:[],notes:"Project type: Corporate\nWebsite pages: 11\nFixture note: lavender lighthouse"});
 const send=(overrides={},source=origin)=>worker.fetch(new Request(endpoint,{method:"POST",
   headers:{Origin:source,"Content-Type":"application/json"},body:JSON.stringify({...body,...overrides})}),env);
 const advance=()=>db.exec("UPDATE journey_access_attempts SET next_allowed_at='2000-01-01T00:00:00.000Z'");
@@ -67,9 +67,10 @@ try{
   assert.equal(second.status,202);
   assert.deepEqual(await second.json(),{received:true,purchaseOrder:pending.purchaseOrder});
   assert.equal(asanaPosts,1);
-  const rows=db.prepare("SELECT asana_task_gid FROM journey_orders").all();
+  const rows=db.prepare("SELECT asana_task_gid,description FROM journey_orders").all();
   assert.equal(rows.length,1);
   assert.equal(rows[0].asana_task_gid,"222222");
+  assert.match(rows[0].description,/Project type: Corporate\nWebsite pages: 11\nFixture note: lavender lighthouse/);
   advance();
   assert.equal((await send({name:"Changed request"})).status,409);
 }finally{globalThis.fetch=realFetch;db.close();}
