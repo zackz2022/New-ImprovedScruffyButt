@@ -1,15 +1,26 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="0; url=https://tally.so/r/X5Wea4">
-  <title>Design Project Inquiry Form</title>
-<link rel="icon" type="image/png" href="logo.png">
-  <link rel="canonical" href="https://zackz2022.github.io/New-ImprovedScruffyButt/request.html">
-  <meta name="description" content="Request a custom design project from Scruffy Butt Digital Designs.">
-</head>
-<body>
-  <p><a href="https://tally.so/r/X5Wea4">📬 Open the Design Project Inquiry Form</a></p>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Request | Scruffy Butt Digital Designs</title>
+<link rel="stylesheet" href="styles.css"><style>
+body{background:#140913;color:#fff3fa;font-family:Jost,Arial,sans-serif}main{max-width:810px;margin:2rem auto;padding:1.5rem}
+h1,h2{color:#ffdf86}fieldset,.panel{border:1px solid #d5af66;border-radius:12px;padding:1rem;margin:1rem 0}
+label{display:block;margin:.8rem 0}input,textarea,select{display:block;padding:.65rem;width:100%;max-width:100%;box-sizing:border-box}
+button{padding:.75rem 1.2rem;border-radius:8px;background:#f2ca75;color:#140913;border:0;font-weight:700}
+button:disabled{opacity:.5;cursor:not-allowed}.addon{border:1px solid #9b6a8e;padding:1rem;margin:1rem 0;border-radius:8px}
+a{color:#ffcf83} :focus-visible{outline:3px solid #ff7dbb} .hint{font-size:.9rem;color:#f2cddf}
+</style></head><body><main><p><a href="creative-cart.html">← Back to Creative Cart</a></p>
+<h1>Request a Design Project</h1>
+<p>Tell us what you have in mind. We’ll review your request and follow up about your quote. This form doesn’t collect payment.</p>
+<form id="native-project-request" method="post" novalidate>
+<fieldset><legend>Customer information</legend>
+<label>Customer or business name <input name="name" maxlength="100" required autocomplete="name"></label>
+<label>Email <input name="email" type="email" maxlength="254" required autocomplete="email"></label>
+<label>Requested date (optional) <input name="requestedDate" type="date"></label></fieldset>
+<fieldset><legend>Requested services</legend><p>Your services are listed below. Add any extra details in Project instructions.</p><div id="selected-services"></div>
+<h2>Customizations and add-on services</h2><div id="add-ons"></div>
+<button type="button" id="add-customization">Add customization</button>
+<label>Project instructions <textarea name="notes" rows="5" maxlength="1500"></textarea></label></fieldset>
+<fieldset><legend>Submit request</legend><div id="turnstile-widget"></div>
+<button type="submit" id="submit-request" disabled>Submit project request</button>
+<p id="request-status" role="status" aria-live="polite">Loading request form…</p>
+</fieldset></form><p>Need help? <a href="mailto:misshannah@scruffybuttdigitaldesigns.com">Email the studio</a>.</p><noscript><p>Enable JavaScript to submit a request, or email <a href="mailto:misshannah@scruffybuttdigitaldesigns.com">the studio</a>.</p></noscript></main><script type="module" src="public-project-request.js"></script></body></html>

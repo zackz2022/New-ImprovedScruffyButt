@@ -532,6 +532,10 @@ async function createAsanaTask(env,order) {
   if(order.sandboxFixture){
     task.workspace=env.JOURNEY_ASANA_SMOKE_WORKSPACE_GID;
     task.memberships=[{project:env.ASANA_INTAKE_PROJECT_GID,section:env.JOURNEY_ASANA_SMOKE_SECTION_GID}];
+  }else if(env.JOURNEY_PRODUCTION_REQUEST==="true"){
+    task.memberships=[{project:env.ASANA_INTAKE_PROJECT_GID,section:env.ASANA_PRODUCTION_REQUEST_SECTION_GID}];
+    task.notes="New design request. PO "+order.purchase_order+". No payment collected. Private request details: https://"+
+      productionRequestReviewHost+productionRequestReviewPath+"?po="+encodeURIComponent(order.purchase_order);
   }else task.projects=[env.ASANA_INTAKE_PROJECT_GID];
   const resp=await fetch("https://app.asana.com/api/1.0/tasks",{
     method:"POST",headers:{"Authorization":"Bearer "+env.ASANA_PAT,"Content-Type":"application/json"},
@@ -817,7 +821,7 @@ async function intake(request,env,fixtureData) {
   if (!(await limitAccess(env.JOURNEY_DB,request,fixture?"website-rehearsal-ip":"intake-ip",env,fixture?2:15))) return invalid(429,request,env);
   const security=fixture?{TURNSTILE_SECRET:env.JOURNEY_WEBSITE_REQUEST_TURNSTILE_SECRET,
     TURNSTILE_EXPECTED_HOSTNAME:resendSandboxHost}:env;
-  if (!(await turnstile(data.turnstileToken,request,security,fixture?"request_sandbox":undefined))) return invalid(403,request,env);
+  if (!(await turnstile(data.turnstileToken,request,security,fixture?"request_sandbox":env.JOURNEY_PRODUCTION_REQUEST==="true"?"project_request":undefined))) return invalid(403,request,env);
   const timestamp=new Date().toISOString();
   const fingerprint=await sha((fixture?"isolated-website-rehearsal|":"")+key+"|"+email);
   const workJson=JSON.stringify(work);
@@ -868,6 +872,8 @@ async function intake(request,env,fixtureData) {
       } catch {/* Keep attempt visible for owner reconciliation. */ }
     }
   }
+  if(env.JOURNEY_PRODUCTION_REQUEST==="true"&&!asanaTask)
+    return response({received:false,purchaseOrder:order.purchase_order},503,request,env);
   return response({received:true,purchaseOrder:order.purchase_order,
     ...(fixture?{asanaLinked:!!asanaTask,asanaTask:asanaTask??null}:{})},202,request,env);
 }
@@ -4436,9 +4442,57 @@ async function ownerApproveSandboxQuote(request,env) {
   return Response.redirect(url.origin+"/__private/invoice-review?po="+encodeURIComponent(po),303);
 }
 
+const productionRequestHost="request-api.scruffybuttdigitaldesigns.com";
+const productionRequestOrigin="https://www.scruffybuttdigitaldesigns.com";
+const productionRequestPath="/api/project-journey/intake";
+const productionRequestReviewPath="/__private/live-request-review";
+const productionRequestReviewHost="journey-request-check.scruffybuttdigitaldesigns.com";
+
+export async function handleProductionRequest(request,env,url=new URL(request.url)){
+  const scoped={...env,JOURNEY_ALLOWED_ORIGIN:productionRequestOrigin,JOURNEY_DB:env.JOURNEY_PRODUCTION_REQUEST_DB,
+    JOURNEY_ENABLE_INTAKE:"true",JOURNEY_ENABLE_ASANA:"true",JOURNEY_ENABLE_OUTBOUND:"false",
+    JOURNEY_ENABLE_AGREEMENT_DRAFTS:"false",TURNSTILE_EXPECTED_HOSTNAME:new URL(productionRequestOrigin).hostname,
+    ASANA_PRODUCTION_REQUEST_SECTION_GID:"1221188403998553",JOURNEY_PRODUCTION_REQUEST:"true"};
+  if(url.protocol!=="https:"||url.host!==productionRequestHost||url.pathname!==productionRequestPath||url.search)
+    return invalid(404,request,scoped);
+  if(request.headers.get("Origin")!==productionRequestOrigin)return invalid(403,request,scoped);
+  if(request.method==="OPTIONS"){
+    if(request.headers.get("Access-Control-Request-Method")!=="POST")return invalid(405,request,scoped);
+    return new Response(null,{status:204,headers:{...commonHeaders,Vary:"Origin",
+      "Access-Control-Allow-Origin":productionRequestOrigin,"Access-Control-Allow-Methods":"POST",
+      "Access-Control-Allow-Headers":"Content-Type"}});
+  }
+  if(request.method!=="POST")return invalid(405,request,scoped);
+  if(!scoped.JOURNEY_DB||!env.TURNSTILE_SECRET||!env.ASANA_PAT||!env.JOURNEY_RATE_LIMIT_SALT||
+      env.ASANA_INTAKE_PROJECT_GID!=="1221188616871208")return invalid(503,request,scoped);
+  try{return await intake(request,scoped);}catch{return invalid(503,request,scoped);}
+}
+
+export async function reviewProductionRequest(request,env,url=new URL(request.url)){
+  if(url.protocol!=="https:"||url.host!==productionRequestReviewHost||
+     url.pathname!==productionRequestReviewPath||request.method!=="GET")return invalid(404);
+  if(!await validOwnerAccessJwt(request,env))return invalid(403);
+  const po=url.searchParams.get("po")||"";
+  if(!/^SBDD-20[0-9]{2}-[1-9][0-9]{6}$/.test(po))return invalid(400);
+  try{
+    const order=await env.JOURNEY_PRODUCTION_REQUEST_DB.prepare(
+      "SELECT client_name,client_email,description,requested_date,asana_task_gid FROM journey_orders WHERE purchase_order=?"
+    ).bind(po).first();
+    if(!order)return invalid(404);
+    const body="<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"+
+      "<title>Private project request</title><main><h1>"+escapeHtml(po)+"</h1><dl>"+
+      [["Name",order.client_name],["Email",order.client_email],["Requested date",order.requested_date||"Not supplied"],
+       ["Asana delivery",order.asana_task_gid?"Linked":"Pending"]].map(([k,v])=>"<dt>"+k+"</dt><dd>"+escapeHtml(v)+"</dd>").join("")+
+      "</dl><h2>Project details</h2><ul>"+order.description.split("\n").map(line=>"<li>"+escapeHtml(line)+"</li>").join("")+"</ul></main></html>";
+    return new Response(body,{headers:{...commonHeaders,"Content-Type":"text/html; charset=utf-8"}});
+  }catch{return invalid(503);}
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url), origin=request.headers.get("Origin");
+    if(url.hostname===productionRequestHost)return handleProductionRequest(request,env,url);
+    if(url.hostname===productionRequestReviewHost&&url.pathname===productionRequestReviewPath)return reviewProductionRequest(request,env,url);
     // Provider endpoints bypass browser Origin checks but require authenticated signatures.
     if(url.pathname==="/webhooks/project-journey/paypal")return nativePayPalWebhook(request,env);
     if(url.pathname==="/webhooks/project-journey/resend")return nativeResendWebhook(request,env);
